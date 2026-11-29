@@ -104,11 +104,12 @@
   line-height: 1.45;
 }
 .round-run-desk [data-console-state]:empty, .round-lineup-desk [data-status]:empty { display: none; }
-.round-phase-actions, .lineup-result .field-rounds-actions {
+.round-phase-actions, .lineup-result .field-rounds-actions, .lineup-result-choices {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
   gap: .6rem;
 }
+.lineup-result-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .round-phase-actions .btn-primary, .round-lineup-desk .btn-primary { font-weight: 750; }
 .round-run-desk + .round-lineup-desk { margin-block-start: 1rem; }
 .round-run-desk footer, .lineup-adjustments { border-top: 1px solid var(--desk-line); }
@@ -145,8 +146,10 @@
   border-inline-start: 4px solid var(--team-mark);
   border-radius: .6rem;
 }
-.round-lineup-desk [data-team="camo"], .round-lineup-desk [data-win="camo"], .lineup-result[data-side="camo"] { --team-mark: var(--desk-yellow); }
-.round-lineup-desk [data-team="solid"], .round-lineup-desk [data-win="solid"], .lineup-result[data-side="solid"] { --team-mark: var(--desk-blue); }
+.round-lineup-desk [data-team="camo"], .round-lineup-desk [data-win="camo"], .lineup-result[data-result="camo"] { --team-mark: var(--desk-yellow); }
+.round-lineup-desk [data-team="solid"], .round-lineup-desk [data-win="solid"], .lineup-result[data-result="solid"] { --team-mark: var(--desk-blue); }
+.round-lineup-desk [data-win="both_win"], .lineup-result[data-result="both_win"] { --team-mark: var(--desk-success); }
+.round-lineup-desk [data-win="both_loss"], .lineup-result[data-result="both_loss"] { --team-mark: var(--desk-error); }
 .round-lineup-desk .lineup-teams summary, .round-lineup-desk .lineup-adjustments summary {
   padding: .65rem .7rem;
   border: 0;
@@ -215,7 +218,7 @@
   border-radius: .65rem;
   background: var(--desk-inset);
 }
-.lineup-result[data-side] { border-inline-start: 4px solid var(--team-mark); }
+.lineup-result[data-result] { border-inline-start: 4px solid var(--team-mark); }
 .lineup-result h3 { margin: 0; }
 .lineup-result ul { margin: 0; padding-inline-start: 1.3rem; }
 .round-lineup-desk .lineup-result [data-win] {

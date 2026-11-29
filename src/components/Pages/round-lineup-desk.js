@@ -1,8 +1,14 @@
 // Used by both USAW round desks. A closed round can be scored from any staff device.
 const sides = { camo: 'Yellow / Camo', solid: 'Blue / Solid' };
+const results = {
+  camo: { choice: 'Review ' + sides.camo + ' win', preview: sides.camo + ' wins', recorded: sides.camo + ' won' },
+  solid: { choice: 'Review ' + sides.solid + ' win', preview: sides.solid + ' wins', recorded: sides.solid + ' won' },
+  both_win: { choice: 'Both teams win', preview: 'Both teams win', recorded: 'Both teams won' },
+  both_loss: { choice: 'Both teams lose', preview: 'Both teams lose', recorded: 'Both teams lost' },
+};
 const fieldTime = new Intl.DateTimeFormat('en-US', { timeZone:'America/Los_Angeles', month:'short', day:'numeric', hour:'numeric', minute:'2-digit' });
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-const amount = (number, word) => number + ' ' + word + (number === 1 ? '' : 's');
+const amount = (number, word, plural = word + 's') => number + ' ' + (number === 1 ? word : plural);
 const count = value => Number.isSafeInteger(value) && value >= 0;
 const validPlayer = row => row && typeof row.playerId === 'string' && typeof row.displayName === 'string'
   && Object.hasOwn(sides, row.side) && typeof row.member === 'boolean';
@@ -15,14 +21,14 @@ function checked(data, expected, expectedRound) {
   if (!data.game?.id || (expected && data.game.id !== expected) || !count(data.revision)
     || !Array.isArray(data.players) || !data.players.every(validPlayer)
     || !Array.isArray(data.candidates) || !data.candidates.every(validPlayer)
-    || (data.winner !== null && !Object.hasOwn(sides, data.winner))
+    || (data.winner !== null && !Object.hasOwn(results, data.winner))
     || !data.progress || !['saved','remaining','failed'].every(key => count(data.progress[key]))
     || !Array.isArray(data.failures)) throw Error('Could not verify this round lineup. Refresh before recording a result.');
   const {roundNumber = 1, rounds} = data;
   if (expectedRound && expectedRound !== 'latest' && roundNumber !== expectedRound) throw Error('A different round was returned.');
   if (rounds !== undefined || data.roundNumber !== undefined) {
     if (!Array.isArray(rounds) || !Number.isSafeInteger(roundNumber) || roundNumber < 1 || roundNumber > rounds.length
-      || !rounds.every((leg, i) => leg?.roundNumber === i + 1 && (leg.winner === null || Object.hasOwn(sides, leg.winner)))
+      || !rounds.every((leg, i) => leg?.roundNumber === i + 1 && (leg.winner === null || Object.hasOwn(results, leg.winner)))
       || rounds[roundNumber - 1].winner !== data.winner) throw Error('Could not verify the results for this game.');
   }
   return {...data, roundNumber};
@@ -86,7 +92,7 @@ export function mountRoundLineup(root, { request, scoresUrl }) {
     let html = '';
     if (model.rounds?.length > 1) {
       html += '<label class="field lineup-round-field">Round to review<select data-round-number>' + model.rounds.map(leg => {
-        const label = [roundLabel(leg.roundNumber), startingEnds(leg.roundNumber), leg.winner ? sides[leg.winner] + ' won' : 'Awaiting result'];
+        const label = [roundLabel(leg.roundNumber), startingEnds(leg.roundNumber), leg.winner ? results[leg.winner].recorded : 'Awaiting result'];
         return '<option value="' + leg.roundNumber + '"' + (leg.roundNumber === number ? ' selected' : '') + '>' + label.join(' · ') + '</option>';
       }).join('') + '</select></label>';
     }
@@ -98,12 +104,12 @@ export function mountRoundLineup(root, { request, scoresUrl }) {
     html += '<div class="lineup-summary"><h3>' + roundLabel(number) + ' lineup</h3><p>' + amount(members, 'member') + ' · ' + amount(walkOns, 'walk-on') + '</p></div>'
       + '<div class="lineup-teams">' + sideList(players, 'camo', byId, switched ? model.game.solidSpawn : model.game.camoSpawn)
       + sideList(players, 'solid', byId, switched ? model.game.camoSpawn : model.game.solidSpawn) + '</div>';
-    const selectedSide = model.winner || review;
-    html += '<div class="lineup-result"' + (selectedSide ? ' data-side="' + selectedSide + '"' : '') + '>';
+    const selectedResult = model.winner || review;
+    html += '<div class="lineup-result"' + (selectedResult ? ' data-result="' + selectedResult + '"' : '') + '>';
     if (model.winner) {
       const progress = model.progress;
       const unfinished = progress.remaining > 0 || progress.failed > 0;
-      html += '<h3 tabindex="-1" data-recorded>' + roundLabel(number) + ' · ' + sides[model.winner] + ' won</h3><p>' + (unfinished
+      html += '<h3 tabindex="-1" data-recorded>' + roundLabel(number) + ' · ' + results[model.winner].recorded + '</h3><p>' + (unfinished
         ? progress.saved + ' saved · ' + progress.remaining + ' remaining' : 'Round result recorded.') + '</p>';
       if (progress.failed) {
         html += '<ul aria-label="Players needing a retry">' + model.failures.map(row => '<li>' + escape(row.displayName) + ' · ' + escape(row.error) + '</li>').join('') + '</ul>';
@@ -114,18 +120,18 @@ export function mountRoundLineup(root, { request, scoresUrl }) {
       }
       if (scoresUrl) html += '<p><a data-scores>Individual score corrections and MVP awards</a></p>';
     } else if (model.game.status !== 'ended' && !(model.game.status === 'live' && model.rounds && (multiRound || number > 1))) {
-      html += '<p>End the game to record the winner.</p>';
+      html += '<p>End the game to record the result.</p>';
     } else if (!players.length) {
-      html += '<p>Add the players who took part before recording a winner.</p>';
+      html += '<p>Add the players who took part before recording a result.</p>';
     } else if (review) {
-      const winCount = players.filter(player => player.side === review && player.member).length;
-      html += '<h3>' + roundLabel(number) + ' · ' + sides[review] + ' wins</h3><p>' + amount(winCount, 'member win') + ' · ' + (members - winCount)
-        + (members - winCount === 1 ? ' member loss · ' : ' member losses · ') + amount(walkOns, 'walk-on') + ' in this lineup</p>'
+      const winCount = players.filter(player => player.member && (review === 'both_win' || review === player.side)).length;
+      html += '<h3>' + roundLabel(number) + ' · ' + results[review].preview + '</h3><p>' + amount(winCount, 'member win')
+        + ' · ' + amount(members - winCount, 'member loss', 'member losses') + ' · ' + amount(walkOns, 'walk-on') + ' in this lineup</p>'
         + '<div class="field-rounds-actions"><button type="button" class="btn btn-primary" data-confirm>Confirm round result</button>'
-        + '<button type="button" class="btn btn-secondary" data-back>Change winner</button></div>';
+        + '<button type="button" class="btn btn-secondary" data-back>Change result</button></div>';
     } else {
-      html += '<h3 tabindex="-1" data-winner-heading>Who won round ' + number + '?</h3><div class="field-rounds-actions">'
-        + Object.entries(sides).map(([side, label]) => '<button type="button" class="btn btn-secondary" data-win="' + side + '">Review ' + label + ' win</button>').join('')
+      html += '<h3 tabindex="-1" data-winner-heading>Choose the result for round ' + number + '</h3><div class="lineup-result-choices">'
+        + Object.entries(results).map(([key, result]) => '<button type="button" class="btn btn-secondary" data-win="' + key + '">' + result.choice + '</button>').join('')
         + '</div>';
     }
     html += '</div>';
@@ -170,7 +176,7 @@ export function mountRoundLineup(root, { request, scoresUrl }) {
         const data = checked(await request(body, current.signal), body.gameId, body.roundNumber);
         clearTimeout(timeout);
         if (current.signal.aborted) return;
-        if (resultCommand && data.winner !== body.winner) throw Error('The selected winner was not confirmed. Refresh the lineup.');
+        if (resultCommand && data.winner !== body.winner) throw Error('The saved result differs from your selection. Refresh the lineup.');
         model = data;
         chosen = model.game?.id;
         review = null;
@@ -183,7 +189,7 @@ export function mountRoundLineup(root, { request, scoresUrl }) {
       }
       status.dataset.tone = resultCommand && model.progress.failed ? 'error' : 'done';
       status.textContent = body.action === 'lineupAdd' ? 'Player added to this round.' : body.action === 'lineupRemove' ? 'Player excluded from this round.'
-        : body.action === 'lineupNextRound' ? roundLabel(model.roundNumber) + ' is ready. Review who played, then choose the winning team.'
+        : body.action === 'lineupNextRound' ? roundLabel(model.roundNumber) + ' is ready. Review who played, then choose the result.'
         : resultCommand && model.progress.failed ? 'Some results still need attention. Review the players above and retry.' : '';
     } catch (error) {
       if (controller !== current || (current.signal.aborted && !timedOut)) return;
@@ -258,7 +264,7 @@ export function mountRoundLineup(root, { request, scoresUrl }) {
     } else if (button.hasAttribute('data-remove')) {
       const playerId = find('[data-exclude]').value;
       if (model.players.some(person => person.playerId === playerId)) void run({action:'lineupRemove',gameId:chosen,playerId,revision:model.revision,...round});
-    } else if (button.dataset.win && Object.hasOwn(sides, button.dataset.win)) {
+    } else if (button.dataset.win && Object.hasOwn(results, button.dataset.win)) {
       review = button.dataset.win; show(); find('[data-confirm]')?.focus();
     } else if (button.hasAttribute('data-back')) {
       const prior = review; review = null; show(); find('[data-win="' + prior + '"]')?.focus();
