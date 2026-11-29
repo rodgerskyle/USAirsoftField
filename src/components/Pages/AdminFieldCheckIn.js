@@ -1,5 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
+import { flushSync } from 'react-dom';
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { faMagnifyingGlass, faUserPlus } from '@fortawesome/free-solid-svg-icons';
+
 import { isLegacyCardName, readScannedMemberCard, readScannedPlayerProfile } from '../constants/scoreCards';
 import DeskWaiting from './DeskWaiting';
 import { StaffCardScanner } from './StaffCardScanner';
@@ -112,8 +116,6 @@ function assignmentMessage({ outcome, player }) {
 }
 
 const checkInSections = [
-  ['admin-checkin-find', 'Members'],
-  ['admin-checkin-walk-on', 'Walk-ons'],
   ['admin-checkin-waiting', 'Finish later'],
   ['admin-checkin-arrivals', 'Arriving groups'],
   ['admin-checkin-roster', 'Roster'],
@@ -302,6 +304,7 @@ export default function AdminFieldCheckIn({ request }) {
   const [selected, setSelected] = useState(null);
   const [rentalRequested, setRentalRequested] = useState(false);
   const [matches, setMatches] = useState([]);
+  const [entryMode, setEntryMode] = useState('member');
   const [walkOnWaiverQuery, setWalkOnWaiverQuery] = useState(null);
   const [working, setWorking] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -493,6 +496,7 @@ export default function AdminFieldCheckIn({ request }) {
           return;
         }
         if (data.player.membershipStatus !== 'active') arrival.current.rapid = false;
+        setEntryMode(data.player.membershipStatus === 'guest' ? 'walk-in' : 'member');
         setSelected({ date: data.date, rosterVersion: data.rosterVersion, player: data.player, experienceEdited: guest && input.experienceBand !== undefined });
         setStatus(data.player.side ? 'This player is already checked in.' : data.player.waiverStatus === 'signed' ? 'Choose a side to check in.' : 'Verify the player’s signed waiver below.');
       } else if (data.matches?.length) {
@@ -617,11 +621,23 @@ export default function AdminFieldCheckIn({ request }) {
     });
   }
 
+  function focusEntry(mode, options) {
+    // Reveal the field during the tap so iPad Safari can open its keyboard.
+    if (mode !== entryMode) flushSync(() => setEntryMode(mode));
+    (mode === 'member' ? memberInput : guestInput).current?.focus(options);
+  }
+
+  function chooseEntry(mode) {
+    if (checkInLocked || operation.current) return;
+    if (mode !== entryMode) resetLookup();
+    focusEntry(mode);
+  }
+
   function nextPlayer() {
     resetLookup();
     memberInput.current.value = '';
     if (guestInput.current) guestInput.current.value = '';
-    memberInput.current.focus();
+    focusEntry('member');
   }
 
   function assign(side) {
@@ -663,7 +679,7 @@ export default function AdminFieldCheckIn({ request }) {
           setStatus(assignmentMessage(data) + ' ' + deskSide(data.player.side) + admissionTime(data.player.checkedInAt) + ' · Next stop · Barracks for briefing. Ready for the next card.');
           return;
         }
-        const input = newGuest ? guestInput.current : memberInput.current;
+        const input = player.membershipStatus === 'guest' ? guestInput.current : memberInput.current;
         if (input) {
           input.value = '';
           if (window.matchMedia?.('(pointer:fine)').matches) input.focus({ preventScroll: true });
@@ -715,7 +731,7 @@ export default function AdminFieldCheckIn({ request }) {
         if (guestInput.current) guestInput.current.value = '';
         setClearConfirmation(null);
         setStatus(`Cleared ${countFormat.format(data.clearedCount)} ${data.clearedCount === 1 ? 'check-in' : 'check-ins'} for today.`);
-        memberInput.current?.focus({ preventScroll: true });
+        focusEntry('member', { preventScroll: true });
       } catch (failure) {
         if (signal.aborted) return;
         if (failure.data?.counts && failure.data?.players) setBoard(current => putResult(current, failure.data));
@@ -860,43 +876,35 @@ export default function AdminFieldCheckIn({ request }) {
 
   return (
     <div className="admin-checkin">
-      <FieldSectionLinks label="Check-in sections" items={checkInSections} />
       <p className="admin-checkin__date">{dateLabel}</p>
       <div className="admin-checkin__columns">
-        <section className="admin-checkin__card" aria-labelledby="admin-checkin-find">
-          <h2 id="admin-checkin-find" tabIndex={-1}>Member search</h2>
-          <form className="admin-checkin__form admin-checkin__member-form" role="search" aria-labelledby="admin-checkin-find" onSubmit={submitLookup}>
-            <label htmlFor="admin-checkin-player">
-              Member name, ID or card link
-              <input id="admin-checkin-player" ref={memberInput} type="search" enterKeyHint="search" maxLength={500} autoCapitalize="none" autoComplete="off" autoCorrect="off" spellCheck={false} required readOnly={checkInLocked} onChange={resetLookup} />
-            </label>
-            <button className="btn btn-primary" type="submit" disabled={checkInLocked}>Search members</button>
-          </form>
-          <div className="admin-checkin__scan-tools">
-            <StaffCardScanner verifyLegacyCards continuous disabled={checkInLocked} paused={Boolean(selected || matches.length || walkOnWaiverQuery !== null)}
-              onScan={input => lookup({ ...input, deskScan: true })} />
-            {!selected && <button type="button" className="btn btn-outline-secondary admin-checkin__find-waiver" disabled={checkInLocked}
-              aria-expanded={walkOnWaiverQuery !== null} aria-controls="admin-checkin-waiver-search"
-              onClick={() => {
-                const open = walkOnWaiverQuery === null;
-                resetLookup();
-                if (open) setWalkOnWaiverQuery(memberInput.current.value.trim());
-              }}>Find a waiver</button>}
+        <section className="admin-checkin__card" aria-label="Player intake">
+          <div className="admin-checkin__entry-actions" role="group" aria-label="Player check-in options">
+            <button id="admin-checkin-find" type="button" aria-label="Find a member" aria-describedby="admin-checkin-find-hint"
+              aria-pressed={entryMode === 'member'} aria-controls="admin-checkin-member-entry"
+              disabled={checkInLocked} onClick={() => chooseEntry('member')}>
+              <FontAwesomeIcon icon={faMagnifyingGlass} aria-hidden="true" />
+              <strong>Find a member</strong>
+              <small id="admin-checkin-find-hint">Search or scan an ID card</small>
+            </button>
+            <button id="admin-checkin-walk-on" type="button" aria-label="Create a walk-in" aria-describedby="admin-checkin-guest-hint"
+              aria-pressed={entryMode === 'walk-in'} aria-controls="admin-checkin-guest-entry"
+              disabled={checkInLocked} onClick={() => chooseEntry('walk-in')}>
+              <FontAwesomeIcon icon={faUserPlus} aria-hidden="true" />
+              <strong>Create a walk-in</strong>
+              <small id="admin-checkin-guest-hint">Enter a name or callsign</small>
+            </button>
           </div>
-          {status && <p className="admin-checkin__status" role="status">{status}</p>}
-          {error && <p className="alert alert-danger" role="alert">{error}</p>}
-          {matches.length > 0 && <><PlayerRows players={matches} onSelect={input => lookup({ ...input, ...(arrival.current.rapid && { deskScan: true }) })} disabled={checkInLocked} />
-            <button className="btn btn-outline-secondary" type="button" disabled={checkInLocked} onClick={nextPlayer}>Back to search</button></>}
-          {selected && <SelectedPlayer player={visibleSelection} date={selected.date} rentalRequested={rentalRequested} onRentalChange={setRentalRequested} suggestion={recommendation} working={checkInLocked} request={request} onRound={event => openRound(selected.player, event.currentTarget)}
-            onPause={pauseVisit} rapid={arrival.current.rapid} nextStop={selected.nextStop} onWaiver={match => verifySelected(match.ref)} onRetry={() => verifySelected()} onAssessment={updateAssessment} onAssign={assign} onRename={renameWalkOn} onNext={nextPlayer} />}
-          {walkOnWaiverQuery !== null && !selected && <section id="admin-checkin-waiver-search" aria-labelledby="admin-checkin-waiver-title">
-            <h3 id="admin-checkin-waiver-title">Check in a walk-on by waiver</h3>
-            <p>Choose the participant’s signed waiver to review their walk-on check-in.</p>
-            <StaffWaiverPicker request={request} name={walkOnWaiverQuery} autoSearch focus disabled={checkInLocked}
-              onChoose={match => lookup({ displayName: match.name, waiverRef: match.ref }, true)} />
-          </section>}
-          <details className="admin-checkin__walk-on">
-            <summary id="admin-checkin-walk-on">Add a walk-on</summary>
+          <div id="admin-checkin-member-entry" hidden={entryMode !== 'member'}>
+            <form className="admin-checkin__form admin-checkin__member-form" role="search" aria-label="Member search" onSubmit={submitLookup}>
+              <label htmlFor="admin-checkin-player">
+                Member name, ID or card link
+                <input id="admin-checkin-player" ref={memberInput} type="search" enterKeyHint="search" maxLength={500} autoCapitalize="none" autoComplete="off" autoCorrect="off" spellCheck={false} required readOnly={checkInLocked} onChange={resetLookup} />
+              </label>
+              <button className="btn btn-primary" type="submit" disabled={checkInLocked}>Search members</button>
+            </form>
+          </div>
+          <div id="admin-checkin-guest-entry" hidden={entryMode !== 'walk-in'}>
             <form className="admin-checkin__form" onSubmit={event => {
               event.preventDefault();
               lookup({ displayName: guestInput.current.value.trim() }, true);
@@ -912,7 +920,34 @@ export default function AdminFieldCheckIn({ request }) {
                   if (event.currentTarget.form.reportValidity()) lookup({ displayName: guestInput.current.value.trim() }, true, undefined, true);
                 }}>Continue with rental</button>
             </form>
-          </details>
+          </div>
+          <div className="admin-checkin__scan-tools">
+            {entryMode === 'member' && <StaffCardScanner verifyLegacyCards continuous disabled={checkInLocked} paused={Boolean(selected || matches.length || walkOnWaiverQuery !== null)}
+              onScan={input => lookup({ ...input, deskScan: true })} />}
+            {!selected && <button type="button" className="btn btn-outline-secondary admin-checkin__find-waiver" disabled={checkInLocked}
+              aria-expanded={walkOnWaiverQuery !== null} aria-controls="admin-checkin-waiver-search"
+              onClick={() => {
+                const open = walkOnWaiverQuery === null;
+                resetLookup();
+                if (open) {
+                  const field = entryMode === 'member' ? memberInput : guestInput;
+                  setWalkOnWaiverQuery(field.current.value.trim());
+                }
+              }}>Find a waiver</button>}
+          </div>
+          {status && <p className="admin-checkin__status" role="status">{status}</p>}
+          {error && <p className="alert alert-danger" role="alert">{error}</p>}
+          {matches.length > 0 && <><PlayerRows players={matches} onSelect={input => lookup({ ...input, ...(arrival.current.rapid && { deskScan: true }) })} disabled={checkInLocked} />
+            <button className="btn btn-outline-secondary" type="button" disabled={checkInLocked} onClick={nextPlayer}>Back to search</button></>}
+          {selected && <SelectedPlayer player={visibleSelection} date={selected.date} rentalRequested={rentalRequested} onRentalChange={setRentalRequested} suggestion={recommendation} working={checkInLocked} request={request} onRound={event => openRound(selected.player, event.currentTarget)}
+            onPause={pauseVisit} rapid={arrival.current.rapid} nextStop={selected.nextStop} onWaiver={match => verifySelected(match.ref)} onRetry={() => verifySelected()} onAssessment={updateAssessment} onAssign={assign} onRename={renameWalkOn} onNext={nextPlayer} />}
+          {walkOnWaiverQuery !== null && !selected && <section id="admin-checkin-waiver-search" aria-labelledby="admin-checkin-waiver-title">
+            <h3 id="admin-checkin-waiver-title">Check in a walk-on by waiver</h3>
+            <p>Choose the participant’s signed waiver to review their walk-on check-in.</p>
+            <StaffWaiverPicker request={request} name={walkOnWaiverQuery} autoSearch focus disabled={checkInLocked}
+              onChoose={match => lookup({ displayName: match.name, waiverRef: match.ref }, true)} />
+          </section>}
+          <FieldSectionLinks label="Check-in sections" items={checkInSections} />
           <DeskWaiting request={request} ticket={pausedTicket} disabled={checkInLocked} onResume={resumeVisit} revision={checkInRevision} />
           <StaffGroupLookup request={request} onSelect={lookup} disabled={working || Boolean(clearConfirmation || rosterEdit)}
             rosterVersion={board?.rosterVersion} checkInRevision={checkInRevision} onWorking={setGroupWorking}

@@ -65,7 +65,7 @@ test('a walk-on can leave the desk with a private QR and staff must resume their
     return {...board,player:{...guest,side:'camo',waiverStatus:'signed',checkedInAt:stamp},outcome:'checked-in'};
   };
   render(<AdminFieldCheckIn request={request}/>);
-  fireEvent.click(screen.getByText('Add a walk-on'));
+  fireEvent.click(screen.getByRole('button', { name: 'Create a walk-in' }));
   fireEvent.change(screen.getByLabelText('Player name or callsign'),{target:{value:'Falcon'}});
   fireEvent.click(screen.getByRole('button',{name:'Continue'}));
   fireEvent.click(await screen.findByRole('button',{name:'Finish later'}));

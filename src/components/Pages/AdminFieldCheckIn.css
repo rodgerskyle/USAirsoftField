@@ -62,7 +62,7 @@
 .admin-checkin__unverified { margin: .55rem 0 0; }
 
 .admin-checkin__explanation { margin-block: .75rem 1rem; }
-.admin-checkin__explanation summary, .admin-checkin__walk-on summary { cursor: pointer; font-weight: 700; }
+.admin-checkin__explanation summary { cursor: pointer; font-weight: 700; }
 .admin-checkin__explanation p { max-width: 76ch; margin: .45rem 0 0; }
 
 .admin-checkin__form {
@@ -87,15 +87,43 @@
   color: var(--usaw-text, #172335);
 }
 
-.admin-checkin__walk-on {
-  margin-top: .9rem;
-  padding: .6rem .75rem;
-  border: 1px solid var(--usaw-line, #ccd6e1);
-  border-radius: .5rem;
-  background: var(--usaw-raised, #f0f4f8);
+.admin-checkin__entry-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .65rem;
+  margin-bottom: 1rem;
 }
-
-.admin-checkin__walk-on summary { min-height: 30px; line-height: 30px; }
+.admin-checkin__entry-actions button {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  gap: .3rem;
+  min-width: 0;
+  min-height: 4.75rem;
+  padding: clamp(.6rem, 2vw, .9rem);
+  border: 1px solid var(--admin-border-strong, #a5b8ca);
+  border-radius: .65rem;
+  background: var(--admin-surface, #fff);
+  color: var(--admin-text, #172335);
+  text-align: left;
+  line-height: 1.25;
+}
+.admin-checkin__entry-actions button[aria-pressed="true"] {
+  border-color: var(--admin-accent, #185bac);
+  box-shadow: inset 0 -3px var(--admin-accent, #185bac);
+  background: var(--admin-accent-soft, #eaf1f8);
+}
+.admin-checkin__entry-actions button:is(:hover, :focus-visible) { border-color: var(--admin-accent, #185bac); }
+.admin-checkin__entry-actions button:focus-visible { outline: 3px solid var(--admin-focus, #176cb3); outline-offset: 2px; }
+.admin-checkin__entry-actions button:disabled { opacity: .65; }
+.admin-checkin__entry-actions svg { color: var(--admin-accent-text, #185bac); }
+.admin-checkin__entry-actions strong { font-size: clamp(1rem, 2vw, 1.2rem); }
+.admin-checkin__entry-actions small { color: var(--admin-subtext, #48566a); }
+.admin-checkin .field-section-links {
+  margin-top: 1rem;
+  padding-top: .85rem;
+  border-top: 1px solid var(--admin-border, #ccd6e1);
+}
 .admin-checkin__hint { font-size: .88rem; }
 .admin-checkin__selection { border-top: 1px solid var(--usaw-line, #ccd6e1); padding-top: .85rem; margin-top: .9rem; }
 .admin-checkin__selection h3 { font-size: 1.25rem; }
@@ -187,7 +215,6 @@
   background: var(--admin-surface);
 }
 .field-tools .admin-checkin__card:first-child { border-top: 3px solid var(--admin-accent); }
-.field-tools .admin-checkin__walk-on { padding: 0; border: 0; background: transparent; }
 .field-tools .admin-checkin details > summary { background-color: var(--admin-surface-muted); }
 .field-tools .admin-checkin details > summary:is(:hover, :focus-visible) { border-color: var(--admin-accent); }
 .field-tools .admin-checkin__player-select {
@@ -240,6 +267,7 @@
 .admin-checkin__scan-tools > .field-staff-scanner { display: contents; }
 .admin-checkin__scan-tools .field-staff-scanner > button { grid-area: 1 / 1; }
 .admin-checkin__find-waiver { grid-area: 1 / 2; }
+.admin-checkin__find-waiver:only-child { grid-column: 1 / -1; }
 .admin-checkin__scan-tools :is(video, .field-staff-scanner__status) { grid-column: 1 / -1; }
 .admin-checkin__scan-tools video { max-height: 14rem; width: 100%; }
 .admin-checkin__scan-tools [data-session="review"] video { max-height: 5rem; }
