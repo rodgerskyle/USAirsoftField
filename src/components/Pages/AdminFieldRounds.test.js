@@ -603,11 +603,16 @@ test('an existing nomination vote only disables the optional end-and-nominate ac
     expect(panel.getByRole('button', { name: 'End game & open MVP nominations' })).toBeDisabled();
 });
 
-test('ending a game opens its saved lineup and requires separate winner review and confirmation', async () => {
+test.each([
+    ['Review Yellow / Camo win', 'camo', '1 member win · 1 member loss', 'Yellow / Camo won'],
+    ['Both teams win', 'both_win', '2 member wins · 0 member losses', 'Both teams won'],
+    ['Both teams lose', 'both_loss', '0 member wins · 2 member losses', 'Both teams lost'],
+])('ending a game lets a ref review and confirm “%s”', async (choice, winner, counts, recorded) => {
     let ended = false;
     const lineup = {
         game: { ...playing, status:'ended', startedAt:serverNow }, recentGames: [{ ...playing, startedAt:serverNow }],
         players:[{playerId:'member-a',displayName:'Avery',side:'camo',member:true},
+            {playerId:'member-c',displayName:'Cal',side:'solid',member:true},
             {playerId:'guest-b',displayName:'Jordan',side:'solid',member:false}],
         candidates:[], revision:4, winner:null, progress:{saved:0,remaining:0,failed:0}, failures:[],
     };
@@ -615,8 +620,8 @@ test('ending a game opens its saved lineup and requires separate winner review a
         if (path === ROUND_CATALOG_PATH) return catalog;
         if (path === '/api/round-roster') {
             if (options.body.action === 'lineupResult') {
-                expect(options.body).toEqual({action:'lineupResult',gameId:playing.id,winner:'camo',revision:4});
-                return {...lineup, winner:'camo', progress:{saved:1,remaining:0,failed:0}};
+                expect(options.body).toEqual({action:'lineupResult',gameId:playing.id,winner,revision:4});
+                return {...lineup, winner, progress:{saved:2,remaining:0,failed:0}};
             }
             expect(options.body).toEqual({action:'lineup',gameId:playing.id,roundNumber:'latest'});
             return lineup;
@@ -632,13 +637,14 @@ test('ending a game opens its saved lineup and requires separate winner review a
         render(<AdminFieldRounds request={request} />);
         fireEvent.click(await screen.findByRole('button',{name:'End round'}));
         const desk = within(await screen.findByRole('region',{name:'Round lineup and result'}));
-        const winnerButton = await desk.findByRole('button',{name:'Review Yellow / Camo win'});
+        const resultButton = await desk.findByRole('button',{name:choice});
         expect(desk.getByRole('heading', {name:'Team wins & losses'})).toHaveFocus();
-        fireEvent.click(winnerButton);
-        expect(desk.getByText(/1 member win.*0 member loss.*1 walk-on/)).toBeVisible();
+        fireEvent.click(resultButton);
+        expect(desk.getByText(counts + ' · 1 walk-on', {exact:false})).toBeVisible();
         expect(request.mock.calls.filter(([,options]) => options.body?.action === 'lineupResult')).toHaveLength(0);
         fireEvent.click(desk.getByRole('button',{name:'Confirm round result'}));
         expect(await desk.findByText('Round result recorded.')).toBeVisible();
+        expect(desk.getByRole('heading', {name:'Round 1 · ' + recorded})).toBeVisible();
         expect(desk.getByRole('link',{name:'Individual score corrections and MVP awards'})).toHaveAttribute('href','/admin/scores');
     } finally { confirm.mockRestore(); }
 });
