@@ -43,6 +43,60 @@ const clearedRoster = {
   classifications: { camo: emptyTierCounts, solid: emptyTierCounts },
 };
 
+test('puts both intake actions first and focuses the chosen field without submitting a check-in', async () => {
+  let finishSearch;
+  const request = jest.fn().mockResolvedValueOnce(versionedRoster)
+    .mockImplementationOnce(() => new Promise(resolve => { finishSearch = resolve; }));
+  render(<AdminFieldCheckIn request={request} />);
+  await screen.findByText('2 checked in');
+  const actions = screen.getByRole('group', { name: 'Player check-in options' });
+  const find = within(actions).getByRole('button', { name: 'Find a member', pressed: true });
+  const create = within(actions).getByRole('button', { name: 'Create a walk-in', pressed: false });
+  const member = screen.getByRole('searchbox', { name: 'Member name, ID or card link' });
+  const sections = screen.getByRole('navigation', { name: 'Check-in sections' });
+  expect(actions.compareDocumentPosition(sections) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.queryByRole('textbox', { name: 'Player name or callsign' })).toBeNull();
+  fireEvent.click(find);
+  expect(member).toHaveFocus();
+  fireEvent.change(member, { target: { value: 'Harper' } });
+  fireEvent.click(create);
+  const guestName = screen.getByRole('textbox', { name: 'Player name or callsign' });
+  expect(guestName).toHaveFocus();
+  expect(create).toHaveAttribute('aria-pressed', 'true');
+  expect(member).not.toBeVisible();
+  fireEvent.change(guestName, { target: { value: 'Wolf' } });
+  fireEvent.click(find);
+  expect(member).toHaveFocus();
+  expect(member).toHaveValue('Harper');
+  expect(request).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Search members' }));
+  expect(create).toBeDisabled();
+  fireEvent.click(create);
+  await act(async () => { finishSearch({ date, matches: [checkedInPlayer] }); });
+  const matches = screen.getByRole('list', { name: 'Matching players' });
+  expect(member.compareDocumentPosition(matches) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(matches.compareDocumentPosition(sections) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(create);
+  expect(guestName).toHaveFocus();
+  expect(guestName).toHaveValue('Wolf');
+  expect(matches).not.toBeInTheDocument();
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+test('opening a member from the roster in walk-in mode returns to member intake and focuses their details', async () => {
+  const request = jest.fn().mockResolvedValueOnce(versionedRoster)
+    .mockResolvedValueOnce({ ...versionedRoster, player: checkedInPlayer });
+  render(<AdminFieldCheckIn request={request} />);
+  const roster = await screen.findByRole('list', { name: 'Checked-in players' });
+  fireEvent.click(screen.getByRole('button', { name: 'Create a walk-in' }));
+  fireEvent.click(within(roster).getByRole('button', { name: /^Registered Member/ }));
+  const member = await screen.findByRole('heading', { name: checkedInPlayer.displayName });
+  expect(member).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'Find a member', pressed: true })).toBeVisible();
+  expect(screen.getByRole('searchbox', { name: 'Member name, ID or card link' })).toBeVisible();
+});
+
 test('shows the checked-in walk-on experience while keeping the separate logged-game tier', async () => {
   const saved = { ...guest, side: 'solid', experienceBand: 'veteran', balanceScore: 125, revision: 1 };
   const withGuest = {
@@ -66,7 +120,7 @@ test('shows the checked-in walk-on experience while keeping the separate logged-
 
   render(<AdminFieldCheckIn request={request} />);
   await screen.findByText('2 checked in');
-  fireEvent.click(screen.getByText('Add a walk-on'));
+  fireEvent.click(screen.getByRole('button', { name: 'Create a walk-in' }));
   fireEvent.change(screen.getByLabelText('Player name or callsign'), { target: { value: 'Field Guest' } });
   fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
 
@@ -243,7 +297,7 @@ test('clears both sides and the current lookup without letting an older refresh 
   fireEvent.change(input, { target: { value: 'Registered Member' } });
   fireEvent.click(screen.getByRole('button', { name: 'Search members' }));
   await screen.findByRole('heading', { name: checkedInPlayer.displayName });
-  fireEvent.click(screen.getByText('Add a walk-on'));
+  fireEvent.click(screen.getByRole('button', { name: 'Create a walk-in' }));
   const walkOn = screen.getByLabelText('Player name or callsign');
   fireEvent.change(walkOn, { target: { value: 'A draft walk-on' } });
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
@@ -312,7 +366,7 @@ test.each(['veteran', 'unrated'])('keeps an explicit %s walk-on estimate through
     .mockResolvedValueOnce({ ...versionedRoster, player: { ...guest, experienceBand: band, side: 'solid' }, outcome: 'checked-in' });
   render(<AdminFieldCheckIn request={request} />);
   await screen.findByText('2 checked in');
-  fireEvent.click(screen.getByText('Add a walk-on'));
+  fireEvent.click(screen.getByRole('button', { name: 'Create a walk-in' }));
   fireEvent.change(screen.getByLabelText('Player name or callsign'), { target: { value: 'Field Guest' } });
   fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
   expect(await screen.findByRole('button', { name: 'Check in as Solid' })).toBeDisabled();
@@ -355,7 +409,7 @@ test('starts an individual walk-on from a waiver even when no account matches', 
   expect(field).toHaveFocus();
   fireEvent.click(await screen.findByRole('button', { name: /Jordan Smith ·/ }));
   const selected = await screen.findByRole('region', { name: waiverMatch.name });
-  expect(selected.compareDocumentPosition(screen.getByText('Add a walk-on')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Create a walk-in', pressed: true }).compareDocumentPosition(selected) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(selected.compareDocumentPosition(screen.getByText('Find an arriving group')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(within(selected).getByText('Verification pending')).toBeVisible();
   expect(within(selected).getByLabelText('Walk-on experience')).toHaveValue('regular');
@@ -447,8 +501,8 @@ test('opens rental paperwork only after the server confirms a signed walk-on che
   try {
     render(<AdminFieldCheckIn request={request} />);
     await screen.findByText('2 checked in');
-    fireEvent.click(screen.getByRole('link', { name: 'Walk-ons' }));
-    expect(screen.getByText('Add a walk-on')).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Create a walk-in' }));
+    expect(screen.getByRole('textbox', { name: 'Player name or callsign' })).toHaveFocus();
     fireEvent.change(screen.getByLabelText('Player name or callsign'), { target: { value: guest.displayName } });
     fireEvent.click(screen.getByRole('button', { name: 'Continue with rental' }));
     expect(await screen.findByLabelText('Open rental form after check-in')).toBeChecked();
