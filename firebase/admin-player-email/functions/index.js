@@ -40,3 +40,20 @@ exports.permanentlyDeletePlayerAccount = onCall({
     removeAvatar: uid => getStorage(app).bucket(bucket).file(`images/${uid}/profilepic.png`).delete({ ignoreNotFound: true }),
   });
 });
+
+const { defineSecret } = require('firebase-functions/params');
+const { sendPartyOrganizerText } = require('./party-organizer-text');
+const accountSid = defineSecret('TWILIO_ACCOUNT_SID');
+const authToken = defineSecret('TWILIO_AUTH_TOKEN');
+const messagingServiceSid = defineSecret('TWILIO_MESSAGING_SERVICE_SID');
+
+exports.sendPartyOrganizerText = onCall({
+  region: 'us-central1', timeoutSeconds: 45, secrets: [accountSid, authToken, messagingServiceSid],
+}, request => {
+  if (process.env.FUNCTIONS_EMULATOR === 'true') {
+    throw new HttpsError('failed-precondition', 'Business texting is disabled in the local emulator.');
+  }
+  return sendPartyOrganizerText(request, { db: services().db, config: {
+    accountSid: accountSid.value(), authToken: authToken.value(), messagingServiceSid: messagingServiceSid.value(),
+  } });
+});

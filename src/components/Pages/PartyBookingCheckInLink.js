@@ -5,6 +5,7 @@ import { ADMIN, WAIVER } from '../constants/roles';
 import { fieldStaffPaths, requestStaffFieldTool } from '../constants/fieldStaffApi';
 import { isGroupCode } from '../constants/groupCode';
 import { normalizePartyBooking, partyBookingKey } from '../constants/partyBookingKey';
+import { normalizeOrganizerPhone } from '../constants/partyCalendarRecords';
 import './PartyBookingCheckInLink.css';
 import { PartyReadinessSummary, CopyPartyLink, partyChecklistLink } from './PartyReadiness';
 
@@ -18,7 +19,51 @@ function CheckInLink({ date, partyKey }) {
   </a>;
 }
 
-function CodeControls({ firebase, uid, date, partyKey, isAdmin }) {
+function OrganizerText({ firebase, uid, date, partyKey, token, booking, contactChanged }) {
+  const [state, setState] = useState('ready');
+  const [error, setError] = useState('');
+  const sending = useRef(false);
+  const phone = normalizeOrganizerPhone(booking.organizerPhone);
+  const name = booking.organizerFirstName?.trim();
+  const lastFour = phone?.slice(-4);
+  const ready = Boolean(phone && name && !contactChanged);
+
+  async function send() {
+    if (!ready || sending.current || state === 'accepted') return;
+    sending.current = true;
+    setState('sending');
+    setError('');
+    try {
+      if (firebase.auth.currentUser?.uid !== uid) throw new Error('Sign in again to text the organizer.');
+      const { data } = await firebase.sendPartyOrganizerText()({
+        date, partyKey, expectedPhone: phone, expectedFirstName: name, expectedOrganizerToken: token,
+      });
+      if (data?.status !== 'accepted' || data.lastFour !== lastFour) {
+        throw new Error('The texting service did not confirm the request. Check its status before trying again.');
+      }
+      setState('accepted');
+    } catch (failure) {
+      setState('ready');
+      setError(failure.code === 'functions/internal' || failure.code === 'functions/not-found'
+        ? 'Organizer texting is unavailable. Use Copy organizer link or try again later.'
+        : failure.message || 'Could not confirm the text request. Check the connection and try again.');
+    } finally {
+      sending.current = false;
+    }
+  }
+
+  return <div>
+    <button type="button" className="btn btn-primary" onClick={send} disabled={!ready || state !== 'ready'}>
+      {state === 'sending' ? 'Sending…' : 'Text organizer link'}
+    </button>
+    {contactChanged ? <p>Save the booking changes before texting.</p>
+      : !ready ? <p>Save the organizer’s first name and mobile number on this booking to text the private checklist.</p>
+      : <p role="status">{state === 'accepted' ? 'Text accepted for ' : 'Recipient: '}{name} · number ending in {lastFour}.</p>}
+    {error && <p role="alert">{error}</p>}
+  </div>;
+}
+
+function CodeControls({ firebase, uid, date, partyKey, isAdmin, booking, organizerContactChanged }) {
   const [group, setGroup] = useState(undefined);
   const [needsReview, setNeedsReview] = useState(false);
   const [code, setCode] = useState('');
@@ -95,6 +140,9 @@ function CodeControls({ firebase, uid, date, partyKey, isAdmin }) {
         <PartyReadinessSummary readiness={group.readiness} />
         <CopyPartyLink url={partyChecklistLink('join', group.code)} label="Copy guest invitation" privateLink={false} />
         {partyChecklistLink('organizer', group.organizerToken) && <>
+          <OrganizerText key={JSON.stringify([group.organizerToken, booking.organizerFirstName, booking.organizerPhone])}
+            firebase={firebase} uid={uid} date={date} partyKey={partyKey} token={group.organizerToken}
+            booking={booking} contactChanged={organizerContactChanged} />
           <CopyPartyLink url={partyChecklistLink('organizer', group.organizerToken)} label="Copy organizer link" />
           <small>Share privately with the party organizer so they can prepare the guest list before arrival.</small>
         </>}
@@ -122,7 +170,7 @@ function CodeControls({ firebase, uid, date, partyKey, isAdmin }) {
   </div>;
 }
 
-export default function PartyBookingCheckInLink({ firebase, booking, afterSave = false }) {
+export default function PartyBookingCheckInLink({ firebase, booking, afterSave = false, organizerContactChanged = false }) {
   const account = useContext(AuthUserContext);
   const isAdmin = Boolean(account?.roles?.[ADMIN]);
   const canEdit = isAdmin || Boolean(account?.roles?.[WAIVER]);
@@ -144,7 +192,7 @@ export default function PartyBookingCheckInLink({ firebase, booking, afterSave =
   return <section className="party-booking-code" aria-label="Party group check-in">
     <h3>{afterSave ? 'Party saved' : 'Group check-in'}</h3>
     {afterSave && <p>{booking.title}</p>}
-    {selected?.key ? <CodeControls key={uid + selected.key} firebase={firebase} uid={uid} isAdmin={isAdmin} date={selected.date} partyKey={selected.key} /> : <p role="status">{selected || !normalizePartyBooking(booking) ? 'A valid saved booking is needed to manage its group code. Reopen the Party Calendar entry to check its details.' : 'Opening group details…'}</p>}
+    {selected?.key ? <CodeControls key={uid + selected.key} firebase={firebase} uid={uid} isAdmin={isAdmin} booking={booking} organizerContactChanged={organizerContactChanged} date={selected.date} partyKey={selected.key} /> : <p role="status">{selected || !normalizePartyBooking(booking) ? 'A valid saved booking is needed to manage its group code. Reopen the Party Calendar entry to check its details.' : 'Opening group details…'}</p>}
     {isAdmin && selected && <CheckInLink date={selected.date} partyKey={selected.key} />}
   </section>;
 }

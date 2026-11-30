@@ -27,7 +27,7 @@ import { isPartyType, partyTypeLabel } from '../constants/partyBookingKey';
 import { mutatePartyCalendar, newPartyBookingId } from '../constants/partyCalendarRecords';
 
 function samePartyBooking(left, right) {
-    return Boolean(left && right && ['bookingId', 'title', 'size', 'start', 'end'].every(field => left[field] === right[field]));
+    return Boolean(left && right && ['bookingId', 'title', 'size', 'start', 'end', 'organizerFirstName', 'organizerPhone'].every(field => left[field] === right[field]));
 }
 
 function PartyTypeSelect({ value, onChange }) {
@@ -80,6 +80,8 @@ class Birthday extends Component {
             showDialog: false,
             editDialog: false,
             title: '',
+            organizerFirstName: '',
+            organizerPhone: '',
             size: '',
             partyType: 'airsoft',
             receipt: null,
@@ -112,6 +114,8 @@ class Birthday extends Component {
         this.setState({
             lastSaved: null, index: event.index,
             title: event.title ?? '',
+            organizerFirstName: event.organizerFirstName ?? '',
+            organizerPhone: event.organizerPhone ?? '',
             partyType: isPartyType(event.partyType) ? event.partyType : '',
             size: event.size ?? '',
             notes: event.notes ?? '',
@@ -162,7 +166,11 @@ class Birthday extends Component {
             this.setState({ saveError: 'Sign in again to update the Party Calendar.' });
             return;
         }
-        const values = { title, size, ...(partyType && { partyType }), receipt, deposit, depositAmt, notes, start: start?.toJSON(), end: end?.toJSON() };
+        const contact = {
+            organizerFirstName: this.state.organizerFirstName.trim() || null,
+            organizerPhone: this.state.organizerPhone.trim() || null,
+        };
+        const values = { title, size, ...contact, ...(partyType && { partyType }), receipt, deposit, depositAmt, notes, start: start?.toJSON(), end: end?.toJSON() };
         this.writePending = true;
         this.setState({ saving: true, saveError: '' });
         try {
@@ -174,7 +182,7 @@ class Birthday extends Component {
             if (this.mounted) {
                 this.resetDialog();
                 if (action !== 'remove') this.setState({ lastSaved: {
-                    bookingId: savedId, title, size, ...(partyType && { partyType }), start: values.start, end: values.end,
+                    bookingId: savedId, title, size, ...contact, ...(partyType && { partyType }), start: values.start, end: values.end,
                 } });
             }
             for (const bookingId of refreshBookingIds) await this.refreshLinkedGroups(bookingId, uid);
@@ -196,7 +204,7 @@ class Birthday extends Component {
         this.draftBookingId = null;
         this.setState({
             showDialog: false, editDialog: false, savedBooking: null, originalCalendar: null, saveError: '',
-            title: '', size: '', partyType: 'airsoft', receipt: null, deposit: false, depositAmt: 0, notes: '',
+            title: '', size: '', organizerFirstName: '', organizerPhone: '', partyType: 'airsoft', receipt: null, deposit: false, depositAmt: 0, notes: '',
             index: null, start: null, end: null,
             startTimeHours: '', startTimeMinutes: '', endTimeHours: '', endTimeMinutes: '',
         });
@@ -285,10 +293,26 @@ class Birthday extends Component {
     render() {
         const localizer = momentLocalizer(moment)
         const {
-            events, loading, showDialog, start, deposit,
-            notes, editDialog, title, size, receipt, depositAmt,
+            events, loading, showDialog, start, end, deposit,
+            notes, editDialog, title, size, receipt, depositAmt, organizerFirstName, organizerPhone, savedBooking,
             startTimeHours, startTimeMinutes, endTimeHours, endTimeMinutes
         } = this.state
+        const bookingChanged = savedBooking && (
+            organizerFirstName.trim() !== (savedBooking.organizerFirstName || '') ||
+            organizerPhone.trim() !== (savedBooking.organizerPhone || '') ||
+            title !== savedBooking.title || String(size) !== String(savedBooking.size ?? '') ||
+            start?.getTime() !== Date.parse(savedBooking.start) || end?.getTime() !== Date.parse(savedBooking.end)
+        );
+        const organizerFields = <Row className="mb-2">
+            <Col>
+                <TextField label="Organizer first name" value={organizerFirstName} fullWidth autoComplete="off"
+                    inputProps={{ maxLength: 60 }} onChange={event => this.setState({ organizerFirstName: event.target.value })} />
+            </Col>
+            <Col>
+                <TextField label="Organizer mobile number" value={organizerPhone} fullWidth autoComplete="off" type="tel"
+                    inputProps={{ maxLength: 32 }} onChange={event => this.setState({ organizerPhone: event.target.value })} />
+            </Col>
+        </Row>;
         const VM = Views.MONTH
         return (
             <div className="admin-container admin-compact-page admin-birthday-page">
@@ -380,6 +404,7 @@ class Birthday extends Component {
                                                 variant="outlined" />
                                         </Col>
                                     </Row>
+                                    {organizerFields}
                                     <Row className="row-notes-birthday">
                                         <Col>
                                             <TextField
@@ -448,7 +473,7 @@ class Birthday extends Component {
                                 <DialogContent className="content-create-birthday">
                                     {this.state.saveError && <p role="alert" className="alert alert-warning">{this.state.saveError}</p>}
                                     {editDialog && (samePartyBooking(this.state.savedBooking, this.state.obj?.[this.state.index])
-                                        ? <PartyBookingCheckInLink firebase={this.props.firebase} booking={this.state.savedBooking} />
+                                        ? <PartyBookingCheckInLink firebase={this.props.firebase} booking={savedBooking} organizerContactChanged={bookingChanged} />
                                         : <p role="status">The saved party changed. Reopen it on the calendar to manage its group code.</p>)}
                                     <PartyTypeSelect value={this.state.partyType} onChange={partyType => this.setState({ partyType })} />
                                     <div className="desk-booking-times">
@@ -478,6 +503,7 @@ class Birthday extends Component {
                                                 variant="outlined" />
                                         </Col>
                                     </Row>
+                                    {organizerFields}
                                     <Row className="row-notes-birthday">
                                         <Col>
                                             <TextField

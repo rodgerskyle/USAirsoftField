@@ -58,3 +58,20 @@ A mutation supplies the selected player's `uid`, new `email` and the `expectedEm
 If the call has an uncertain outcome, retry with the same values. A request can resume immediately after a confirmed Auth write with a failed profile save. An ambiguous Auth write holds the operation for up to two minutes before retry. A different change can replace an expired operation when both stored addresses agree with the expected or requested address. If an unexpected address appeared, reload the player and have the account owner confirm the actual sign-in address before editing again. Firebase Authentication and Realtime Database have separate commits. The operation marker coordinates calls through this function; external account editors should avoid making simultaneous changes to the same player.
 
 For local end-to-end testing, use a `demo-` project and set the Functions, Auth and Realtime Database emulator environment. Emulator mode requires both `FIREBASE_AUTH_EMULATOR_HOST` and `FIREBASE_DATABASE_EMULATOR_HOST` and never needs production credentials.
+
+## Party Calendar organizer texts
+
+The `sendPartyOrganizerText` callable sends one transactional checklist text from USAW’s Twilio Messaging Service. Bind the active USAW account and its messaging service with an SMS-capable, registered sender. Use the interactive prompts to store the values in Secret Manager. From this directory:
+
+```sh
+firebase functions:secrets:set TWILIO_ACCOUNT_SID --project usairsoftfield
+firebase functions:secrets:set TWILIO_AUTH_TOKEN --project usairsoftfield
+firebase functions:secrets:set TWILIO_MESSAGING_SERVICE_SID --project usairsoftfield
+npm ci --prefix functions
+npm test --prefix functions
+firebase deploy --config firebase.json --project usairsoftfield --only functions:admin-player-email:sendPartyOrganizerText
+```
+
+The runtime service account needs to read the official calendar and staff roles and read/write `_partyOrganizerTexts`. Restrict calendar contacts to staff and dispatch receipts to the backend in the official Realtime Database rules, including inherited permissions. The callable verifies the staff member’s active calendar role, fetches the current private checklist through Companion using the caller’s ID token, and checks the saved name, number and field date against the selection. It sends only to the saved organizer contact.
+
+An accepted result means Twilio accepted the message. Find its delivery status in Twilio Messaging Logs with the message SID from `_partyOrganizerTexts/{partyKey}/{messageFingerprint}`. A second click for the same booking, recipient and message reuses the receipt. An explicit provider rejection releases the receipt to allow a retry. A timeout or interrupted save leaves a pending receipt. Wait for the function invocation to finish, then reconcile the receipt against the Twilio log using the saved recipient, last four digits and start time. If Twilio accepted the message, set its receipt to `status: accepted` with the matching SID. If the provider confirms no message was sent or delivery definitively failed, remove only that receipt to permit a new attempt. The automated tests use an in-process mock sender.

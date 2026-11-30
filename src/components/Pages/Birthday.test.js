@@ -65,6 +65,8 @@ test('starts a booking from a date and saves the selected start and end times', 
   fireEvent.change(await screen.findByLabelText('Booking date'), { target: { value: '2026-12-12' } });
   fireEvent.click(screen.getByRole('button', { name: 'Add booking' }));
   fireEvent.change(screen.getByLabelText('Group Name'), { target: { value: 'Saturday party' } });
+  fireEvent.change(screen.getByLabelText('Organizer first name'), { target: { value: 'Jamie' } });
+  fireEvent.change(screen.getByLabelText('Organizer mobile number'), { target: { value: '(530) 555-0140' } });
   expect(screen.getByLabelText('Party type')).toHaveValue('airsoft');
   fireEvent.change(screen.getByLabelText('Party type'), { target: { value: 'nerf' } });
   const start = within(screen.getByRole('group', { name: 'Start time' }));
@@ -76,15 +78,18 @@ test('starts a booking from a date and saves the selected start and end times', 
   fireEvent.click(screen.getByRole('button', { name: 'Create' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   const [booking] = Object.values(records);
-  expect(booking.partyType).toBe('nerf');
+  expect(booking).toMatchObject({ partyType: 'nerf', organizerFirstName: 'Jamie', organizerPhone: '(530) 555-0140' });
   expect(screen.getByRole('button', { name: 'Saturday party' })).toHaveAttribute('title', 'Nerf · Saturday party');
   fireEvent.click(screen.getByRole('button', { name: 'Saturday party' }));
+  expect(screen.getByLabelText('Organizer first name')).toHaveValue('Jamie');
+  expect(screen.getByLabelText('Organizer mobile number')).toHaveValue('(530) 555-0140');
+  fireEvent.change(screen.getByLabelText('Organizer mobile number'), { target: { value: '530-555-0123' } });
   expect(screen.getByLabelText('Party type')).toHaveValue('nerf');
   fireEvent.change(screen.getByLabelText('Party type'), { target: { value: 'airsoft' } });
   fireEvent.click(screen.getByRole('button', { name: 'Update' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(records[0].bookingId).toBe(booking.bookingId);
-  expect(records[0].partyType).toBe('airsoft');
+  expect(records[0]).toMatchObject({ partyType: 'airsoft', organizerPhone: '530-555-0123' });
   expect(screen.getByRole('button', { name: 'Saturday party' })).toHaveAttribute('title', 'Airsoft · Saturday party');
   expect(new Date(booking.start)).toEqual(new Date(2026, 11, 12, 13, 20));
   expect(new Date(booking.end)).toEqual(new Date(2026, 11, 12, 15, 40));
@@ -162,4 +167,29 @@ test('staff can create and copy a code immediately after saving, reopen it, and 
   act(() => { records = { 4: { ...records[0], title: 'Rescheduled fixture' } }; listener(); });
   expect(screen.queryByLabelText('Group code')).toBeNull();
   expect(screen.getByText(/reopen it on the calendar to manage its group code/i)).toBeVisible();
+});
+
+test('texting from the calendar requires current saved party details and contact', async () => {
+  const booking = { bookingId: 'd'.repeat(64), title: 'Private party', size: 12,
+    start: '2026-12-12T18:00:00.000Z', end: '2026-12-12T20:00:00.000Z',
+    organizerFirstName: 'Jamie', organizerPhone: '5305550123' };
+  records = { 0: booking };
+  requestStaffFieldTool.mockResolvedValue({ group: { name: 'Private party', date: '2026-12-12',
+    code: 'Group123456789AZ', organizerToken: 'f'.repeat(64) } });
+  openPage({ uid: 'fixture-staff', roles: { WAIVER: true } });
+  fireEvent.click(await screen.findByRole('button', { name: booking.title }));
+  const send = await screen.findByRole('button', { name: 'Text organizer link' });
+  expect(send).toBeEnabled();
+  fireEvent.change(screen.getByLabelText('Group Name'), { target: { value: 'Different party' } });
+  expect(send).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Group Name'), { target: { value: booking.title } });
+  fireEvent.change(screen.getByLabelText('Organizer mobile number'), { target: { value: '5305550140' } });
+  expect(send).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Organizer mobile number'), { target: { value: booking.organizerPhone } });
+  expect(send).toBeEnabled();
+  act(() => {
+    records = { 0: { ...booking, organizerPhone: '5305550198' } };
+    listener();
+  });
+  expect(screen.queryByRole('button', { name: 'Text organizer link' })).toBeNull();
 });
