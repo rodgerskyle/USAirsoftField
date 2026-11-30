@@ -491,7 +491,7 @@ export default function AdminFieldRounds({ request }) {
                     <div className="field-rounds-card-header">
                         <h2 id="field-rounds-current" tabIndex={-1}>Current and scheduled rounds</h2>
                         <div className="field-rounds-actions">
-                            <a className="btn btn-outline-primary" href="https://app.usairsoftfield.com/#staff/tool/hivefall" target="_blank" rel="noreferrer">Hivefall winner controls</a>
+                            <a className="btn btn-outline-primary" href="https://app.usairsoftfield.com/#staff/tool/hivefall" target="_blank" rel="noreferrer">Hivefall sectors &amp; winner controls</a>
                             <a className="btn btn-outline-secondary" href={fieldStaffPaths.tv} target="_blank" rel="noreferrer">Open Barracks TV</a>
                         </div>
                     </div>

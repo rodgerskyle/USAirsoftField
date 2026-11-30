@@ -113,7 +113,7 @@ export async function requestStaffFieldTool(firebase, uid, path, { method = 'GET
 
 export async function requestPublicFieldTool(path, { signal } = {}) {
   const endpoint = companionEndpoint(path);
-  if (endpoint.pathname !== '/api/live-games' && endpoint.pathname + endpoint.search !== '/api/hivefall') {
+  if (endpoint.pathname !== '/api/live-games' && !['/api/hivefall', '/api/hivefall/sectors'].includes(endpoint.pathname + endpoint.search)) {
     throw new Error('Invalid public field display endpoint.');
   }
   const response = await fetch(endpoint.href, {

@@ -14,6 +14,7 @@ import { RoundBriefingDisplay } from './RoundBriefing';
 import BarracksPatchCelebrations from './BarracksPatchCelebrations';
 import { fitBarracksScreen } from './barracks-tv-frame';
 import { mountHivefallTV } from './hivefall-display';
+import { mountHiveSectorsTV } from './hive-sectors-display';
 import './FieldRounds.css';
 
 function VotingDisplay({ poll, now }) {
@@ -42,6 +43,9 @@ export default function BarracksTV({ request = requestPublicFieldTool }) {
     const { board, error, now, refresh } = useLiveFieldBoard(request);
     const display = useRef(null);
     const winners = useRef(null);
+    const sectorHost = useRef(null);
+    const sectorReceiver = useRef(null);
+    const [sectorsActive, setSectorsActive] = useState(false);
     const [hivefallActive, setHivefallActive] = useState(false);
     const [fullscreen, setFullscreen] = useState(false);
     const [fullscreenError, setFullscreenError] = useState('');
@@ -68,8 +72,22 @@ export default function BarracksTV({ request = requestPublicFieldTool }) {
             assetOrigin: origin,
             onActiveChange: setHivefallActive,
         });
-        return () => show.destroy();
+        const sectors = mountHiveSectorsTV(sectorHost.current, {
+            request: options => request('/api/hivefall/sectors', options),
+            assetOrigin: origin,
+            onActive: setSectorsActive,
+        });
+        sectorReceiver.current = sectors;
+        return () => {
+            sectorReceiver.current = null;
+            sectors.destroy();
+            show.destroy();
+        };
     }, [request]);
+
+    useEffect(() => {
+        sectorReceiver.current?.setCovered(hivefallActive || briefingActive);
+    }, [hivefallActive, briefingActive, request]);
 
     useEffect(() => {
         function updateFullscreen() {
@@ -92,7 +110,7 @@ export default function BarracksTV({ request = requestPublicFieldTool }) {
     }
 
     return (
-        <main className={'field-barracks tv-frame' + (hivefallActive ? ' hf-takeover-live' : '')} data-briefing={briefingActive} ref={display}>
+        <main className={'field-barracks tv-frame' + (hivefallActive ? ' hf-takeover-live' : sectorsActive ? ' hive-sectors-visible' : '')} data-briefing={briefingActive} ref={display}>
             <Helmet>
                 <title>USAW Barracks TV</title>
                 <meta name="robots" content="noindex, nofollow" />
@@ -107,8 +125,9 @@ export default function BarracksTV({ request = requestPublicFieldTool }) {
             </header>
             {fullscreenError && <p className="field-barracks-notice" role="status">{fullscreenError}</p>}
             <div ref={winners} hidden />
+            <div ref={sectorHost} hidden />
             <RoundBriefingDisplay request={request} onActiveChange={setBriefingActive} />
-            <div hidden={briefingActive} className="tv-frame-board">
+            <div hidden={briefingActive || sectorsActive || hivefallActive} className="tv-frame-board">
             <div className="tv-frame-content">
             {error && <div className="field-barracks-notice" role="alert">
                 <span>{board ? 'Live updates interrupted. Showing the last field update.' : 'The field board is temporarily unavailable.'}</span>
