@@ -33,13 +33,14 @@ export function archiveClosedGear(desk, form, key, fallbackId, closedAt) {
     }
     const movements = new Map(gearRows(form).map(row => [JSON.stringify([row.personKey, row.unitKey]), row]));
     const receipt = {
-        ...fields(form, ['name','createRequestId','returnListId','armoryVersion','complete']),
+        ...fields(form, ['name','createRequestId','returnListId','armoryVersion','complete','birthdayHoldId','birthdayHoldInstance']),
         formKey: String(key), receiptId: id, closedAt,
         gearHistory: mapRows(form.gearHistory, entry => ({
             ...fields(entry, ['action','at','reason','needsRepair']),
             items: rentalRows(entry.items).map(item => fields(item,['personKey','unitKey','id','name','value','label','from','to'])),
         })),
     };
+    if (form.birthdayHoldId) receipt.birthdayClaims = rentalRows(form.birthdayClaims).map(item => fields(item, ['value','quantity']));
     for (const link of ['checkInGroup', 'walkOnCheckIn', 'playerCheckIn']) {
         if (!form[link]) continue;
         receipt[link] = fields(form[link], link === 'checkInGroup' ? ['id','date'] : ['playerId','date']);

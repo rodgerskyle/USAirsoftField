@@ -1,3 +1,5 @@
+import { verifyBirthdayGroup } from './birthdayGroupVerification';
+import { applyBirthdayRentalChange } from './birthdayHolds';
 import { runTransaction } from 'firebase/database';
 import { mergeRentalRoster, rentalGroupSource } from './groupRentalRoster';
 
@@ -64,10 +66,15 @@ export function renameRentalParticipant(ref, form, index, reviewed, enteredName)
     }, rentalIdentity(form));
 }
 
-export async function importRentalParticipants(formsRef, key, group, entries, expected) {
+export async function importRentalParticipants(rentalsRef, key, group, entries, expected, groupProof) {
     const source = rentalGroupSource(group);
-    const result = await runTransaction(formsRef, forms => {
-        const current = forms?.[key];
+    let linked = false;
+    const result = await runTransaction(rentalsRef, desk => {
+        linked = false;
+        if (desk === null) return null;
+        desk = verifyBirthdayGroup(desk, source, groupProof);
+        const forms = desk.group || {};
+        const current = forms[key];
         if (!matchesRental(current, expected)) return undefined;
         if (current.checkInGroup && current.checkInGroup.id !== source.id) {
             throw new Error('This rental form is linked to another group.');
@@ -78,7 +85,9 @@ export async function importRentalParticipants(formsRef, key, group, entries, ex
         const participants = mergeRentalRoster(current.participants, group, entries);
         const next = Array.isArray(forms) ? [...forms] : { ...forms };
         next[key] = { ...current, checkInGroup: source, participants, size: Math.max(Number(current.size) || 0, participants.length) };
-        return next;
+        const updated = applyBirthdayRentalChange(desk, { ...desk, group: next }, key);
+        linked = true;
+        return updated;
     }, { applyLocally: false });
-    if (!result.committed) throw new Error('This rental form was returned or removed. Reopen the rental desk.');
+    if (!result.committed || !linked) throw new Error('This rental form was returned or removed. Reopen the rental desk.');
 }

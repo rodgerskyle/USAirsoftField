@@ -1,3 +1,4 @@
+import { assertBirthdayCapacity } from './birthdayHolds';
 import { runTransaction } from 'firebase/database';
 import { rentalInventoryCount } from './rentalGear';
 import { assertEmptyRentalCatalog, openRentalStock } from './restoreRentalCatalog';
@@ -143,7 +144,14 @@ export async function restoreRentalCatalogBackup(firebase, reviewed) {
             // missing form cannot silently release previously reserved gear.
             if (held > Number(option.stock ?? 0)) restored[key] = { ...option, stock: held };
         }
-        return { ...desk, options: restored };
+        const next = { ...desk, options: restored };
+        try {
+            assertBirthdayCapacity(desk, next);
+            return next;
+        } catch (error) {
+            conflict = error;
+            return undefined;
+        }
     }, { applyLocally: false });
     if (!result.committed) throw conflict || new Error('Inventory changed before the backup could be restored. Reopen Inventory.');
     return count;

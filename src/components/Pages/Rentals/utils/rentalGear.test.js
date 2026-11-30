@@ -1,4 +1,5 @@
 import { runTransaction, serverTimestamp } from 'firebase/database';
+import * as birthdayVerification from './birthdayGroupVerification';
 import { archiveClosedGear } from './closedGearReceipt';
 import { allocateRequestedGear, armoryPeople, changeEquipment, clearRepair, gearRows, heldCount, isArmoryReady, issueRentalGear } from './rentalGear';
 
@@ -371,4 +372,42 @@ test('a reused catalog ID or serial in a removed renter’s history cannot retur
         gearHistory:{old:{action:'return',at:1000,items:[{personKey:'first',unitKey:'0',value:'mask',id:'reused',from:'12'}]},
             staged:{action:'assign',at:2000,items:[{personKey:'second',unitKey:'0',value:'mask',id:'reused',to:'12'}]}}};
     expect(gearRows(form)[0]).toMatchObject({checked:false,returnedAt:null,pickedUpAt:2000});
+});
+
+test('a repair swap cannot take a promised spare and leaves the original serial and stock together', async () => {
+    const now = Date.now();
+    db.birthdayHolds = { party: { bookingId: 'party', start: new Date(now).toISOString(), end: new Date(now + 60000).toISOString(),
+        items: [{ value: 'mask', quantity: 3 }] } };
+    const first = gearRows(form())[0];
+    await expect(changeEquipment(firebase, form(), [first], 'swap', '027', true)).rejects.toThrow(/birthday/i);
+    expect(db.options[2].stock).toBe(3);
+    expect(db.options[2].repairHolds).toBeUndefined();
+    expect(db.group[0].participants.a.rentals.mask.number).toBe('014');
+});
+
+test('a later birthday cannot pick up the only kit early while another party still has a claim on it', async () => {
+    jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-28T20:30:00Z'));
+    try {
+        seed();
+        db.options.m.max = 1;
+        Object.assign(db.group[0], { checkInGroup: { id: 'late', date: visit.date }, birthdayHoldId: 'late' });
+        db.birthdayHolds = {
+            early: { bookingId: 'early', groupId: 'early', start: '2026-11-28T20:00:00Z', end: '2026-11-28T22:00:00Z',
+                items: [{ value: 'mask', quantity: 1, claimed: 0 }] },
+            late: { bookingId: 'late', groupId: 'late', start: '2026-11-29T00:00:00Z', end: '2026-11-29T02:00:00Z',
+                items: [{ value: 'mask', quantity: 1, claimed: 1 }] },
+        };
+        // This test starts after the Companion has confirmed the booking.
+        jest.spyOn(birthdayVerification, 'readBirthdayGroupProof').mockResolvedValue({
+            bookingId: 'late', groupId: 'late', date: visit.date, revision: 'verified',
+        });
+        db.birthdayHolds.late.revision = 'verified';
+        const previous = db;
+        await expect(issueRentalGear(firebase, form(), 'alpha', numbers, 'early-try', visit, db.birthdayHolds)).rejects.toThrow(/birthday|reserved/i);
+        expect(db).toBe(previous);
+        delete db.birthdayHolds.early;
+        await issueRentalGear(firebase, form(), 'alpha', numbers, 'after-release', visit, db.birthdayHolds);
+        expect(db.group[0].participants.alpha.armoryIssueId).toBe('after-release');
+        expect(db.options.m.stock).toBe(1);
+    } finally { jest.restoreAllMocks(); }
 });

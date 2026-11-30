@@ -1,6 +1,8 @@
+import { readBirthdayGroupProof, verifyBirthdayGroup } from './birthdayGroupVerification';
 import { runTransaction } from 'firebase/database';
 import { v4 as uuid } from 'uuid';
 import { matchesRental, rentalRows } from './openRental';
+import { applyBirthdayRentalChange } from './birthdayHolds';
 import { heldCount, reservationQuantity } from './rentalGear';
 
 const copyCollection = collection => Array.isArray(collection) ? [...collection] : { ...collection };
@@ -12,13 +14,26 @@ function inventorySignature(items) {
             : value);
 }
 
-export async function editRentalInventory(rentalsRef, review, quantities) {
+export async function editRentalInventory(rentalsRef, review, quantities, verification = {}) {
     const signature = inventorySignature(review.available);
     const desired = new Map(Object.entries(quantities));
     for (const count of desired.values()) {
         if (!Number.isSafeInteger(count) || count < 0) throw new Error('Enter a whole number for each rental type.');
     }
     const newIds = new Map();
+    let groupProof;
+    if (verification.group && verification.birthdayHolds) {
+        const originals = new Map();
+        const catalog = rentalRows(verification.catalog);
+        for (const row of rentalRows(review.available)) {
+            const value = String(row.value);
+            const option = catalog.find(item => item.value === row.value);
+            originals.set(value, (originals.get(value) || 0) + reservationQuantity({ createRequestId: review.identity?.requestId }, row, option));
+        }
+        if ([...desired].some(([value, count]) => count > (originals.get(value) || 0))) {
+            groupProof = await readBirthdayGroupProof(verification.firebase, verification.group, verification.birthdayHolds);
+        }
+    }
 
     const result = await runTransaction(rentalsRef, desk => {
         // A cold Firebase cache can initially be empty. Compare against the server
@@ -64,9 +79,10 @@ export async function editRentalInventory(rentalsRef, review, quantities) {
                 }
             }
         }
+        if (newIds.size) desk = verifyBirthdayGroup(desk, form.checkInGroup, groupProof, form.birthdayHoldId, form.birthdayHoldInstance);
         const group = copyCollection(desk.group);
-        group[review.key] = { ...form, available: nextAvailable };
-        return { ...desk, options, group };
+        group[review.key] = { ...group[review.key], available: nextAvailable };
+        return applyBirthdayRentalChange(desk, { ...desk, options, group }, review.key);
     }, { applyLocally: false });
     if (!result.committed || !result.snapshot.exists()) throw new Error('The rental form or its available gear changed. Reopen Edit Inventory to review it.');
 }

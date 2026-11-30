@@ -1,3 +1,5 @@
+import { readBirthdayGroupProof, verifyBirthdayGroup } from './birthdayGroupVerification';
+import { assertBirthdayCapacity, assertBirthdayHandoff } from './birthdayHolds';
 import { runTransaction, serverTimestamp } from 'firebase/database';
 import { v4 as uuid } from 'uuid';
 import { matchesRental, rentalIdentity, rentalParticipants, rentalRows } from './openRental';
@@ -314,21 +316,24 @@ function claimAdmission(desk, form, issue, visit) {
     return {...oldClaims,[visit.date]:claims};
 }
 
-export async function issueRentalGear(firebase, form, personKey, numbers, operationId, admission) {
+export async function issueRentalGear(firebase, form, personKey, numbers, operationId, admission, birthdayHolds) {
     const reviewed = gearRows(form).filter(row => row.personKey === String(personKey));
     if (!reviewed.length || !numbers || Object.keys(numbers).length !== reviewed.length ||
         reviewed.some(row => !Object.prototype.hasOwnProperty.call(numbers,row.unitKey) || !validGearTag(numbers[row.unitKey]))) {
         throw new Error('Enter the equipment number for every requested item before handing it over.');
     }
     const operation = operationKey(operationId);
+    const groupProof = await readBirthdayGroupProof(firebase, form.checkInGroup, birthdayHolds);
     const at = serverTimestamp();
     const signature = JSON.stringify(['issue', reviewed.map(row => [row.owner,row.id,row.unitKey,row.value,folded(numbers[row.unitKey])]),
         admission ? [admission.date,admission.playerId,admission.checkedInAt] : null]);
     const result = await runTransaction(firebase.rentals(), desk => {
         if (desk === null) return null;
-        const current = desk.group?.[form.key];
+        let current = desk.group?.[form.key];
         confirmIdentity(current, form);
         if (isReplay(current, operation, signature)) return desk;
+        desk = verifyBirthdayGroup(desk, current.checkInGroup, groupProof, current.birthdayHoldId, current.birthdayHoldInstance);
+        current = desk.group[form.key];
         const currentRows = gearRows(current);
         const rows = reviewed.map(review => resolveReviewedRow(currentRows, review));
         const targetKey = rows[0]?.personKey;
@@ -373,7 +378,10 @@ export async function issueRentalGear(firebase, form, personKey, numbers, operat
         const group = copy(desk.group);
         group[form.key] = {...current, participants, gearHistory:{...current.gearHistory,
             [operation]:{action:'issue',at,signature,items:history}}};
-        return {...desk,group,...(claims && {armoryHandoffs:claims})};
+        const next = { ...desk, group, ...(claims && { armoryHandoffs: claims }) };
+        assertBirthdayHandoff(next, form.key, rows);
+        assertBirthdayCapacity(desk, next);
+        return next;
     }, {applyLocally:false});
     const issuedAt = result.committed && result.snapshot.child('group/' + form.key + '/gearHistory/' + operation + '/at').val();
     if (!knownTime(issuedAt)) throw new Error('The handoff was not confirmed. Refresh the rental form.');
@@ -385,6 +393,8 @@ export async function changeEquipment(firebase, form, rows, action, replacement 
         (action !== 'return' && (rows.length !== 1 || !validGearTag(replacement)))) throw new Error('Choose the equipment and enter a valid number.');
     const reason = String(details?.reason ?? (needsRepair && !details ? 'Reported malfunction' : '')).trim();
     if ((needsRepair && !reason) || reason.length > 200) throw new Error('Enter a malfunction reason of up to 200 characters.');
+    const legacyAssignment = action === 'assign' && form.armoryVersion !== 1;
+    const groupProof = legacyAssignment ? await readBirthdayGroupProof(firebase, form.checkInGroup, details?.birthdayHolds) : null;
     const operation = operationKey(details?.operationId);
     const signature = JSON.stringify([action, rows.map(row => [row.owner,row.id,row.value,row.personKey,row.unitKey,row.number,row.operation]),
         folded(replacement),Boolean(needsRepair),reason]);
@@ -394,10 +404,14 @@ export async function changeEquipment(firebase, form, rows, action, replacement 
     const result = await runTransaction(firebase.rentals(), desk => {
         saved = false;
         if (desk === null) return null;
-        const current = desk.group?.[form.key];
+        let current = desk.group?.[form.key];
         confirmIdentity(current, form);
         if (action === 'assign' && !current.complete) throw new Error('Activate the rental form before issuing equipment.');
         if (isReplay(current, operation, signature)) { saved = true; return desk; }
+        if (action === 'assign' && current.armoryVersion !== 1) {
+            desk = verifyBirthdayGroup(desk, current.checkInGroup, groupProof, current.birthdayHoldId, current.birthdayHoldInstance);
+            current = desk.group[form.key];
+        }
         const currentRows = gearRows(current);
         const participants = copy(current.participants);
         const group = copy(desk.group);
@@ -451,8 +465,11 @@ export async function changeEquipment(firebase, form, rows, action, replacement 
         }
         group[form.key] = { ...current, participants, gearHistory: { ...current.gearHistory,
             [operation]: { action, at, signature, ...(reason && {reason}), needsRepair: action === 'swap' && needsRepair, items: changes } } };
+        const next = { ...desk, group, options };
+        if (action === 'assign' && current.armoryVersion !== 1) assertBirthdayHandoff(next, form.key, rows);
+        if ((action === 'swap' && needsRepair) || (action === 'assign' && current.armoryVersion !== 1)) assertBirthdayCapacity(desk, next);
         saved = true;
-        return { ...desk, group, options };
+        return next;
     }, { applyLocally: false });
     if (!result.committed || !saved) throw new Error('The equipment change was not confirmed. Refresh the form.');
 }
