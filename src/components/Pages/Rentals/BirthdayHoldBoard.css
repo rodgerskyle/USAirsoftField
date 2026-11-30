@@ -1,0 +1,22 @@
+.birthday-hold-board {
+    padding: clamp(.9rem, 2.5vw, 1.65rem);
+    margin-bottom: 1rem;
+    border: 1px solid var(--usaw-line);
+    border-radius: .9rem;
+    background: var(--usaw-surface);
+    color: var(--usaw-text);
+}
+.birthday-hold-board h3, .birthday-hold-board h4 { color: inherit; margin: 0; }
+.birthday-hold-board h3 { font-size: clamp(1.35rem, 3vw, 1.75rem); }
+.birthday-hold-board p { margin: .45rem 0; }
+.birthday-hold-card { border-top: 1px solid var(--usaw-line); padding: 1rem 0 .25rem; margin-top: 1rem; }
+.birthday-hold-card header, .birthday-hold-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .9rem; }
+.birthday-hold-card h4 { font-size: 1.17rem; overflow-wrap: anywhere; }
+.birthday-hold-card time { color: var(--usaw-muted); }
+.birthday-hold-detail { overflow-x: auto; margin: .55rem 0; }
+.birthday-hold-detail table { border-collapse: collapse; width: 100%; font-size: .95rem; font-variant-numeric: tabular-nums; }
+.birthday-hold-detail :is(td,th) { text-align: right; border-bottom: 1px solid var(--usaw-line); padding: .5rem .4rem; }
+.birthday-hold-detail :is(td,th):first-child { text-align: left; }
+.birthday-hold-detail thead { color: var(--usaw-muted); }
+.birthday-hold-actions .btn { min-height: 44px; display: inline-flex; align-items: center; }
+.birthday-hold-board :focus-visible { outline: 3px solid var(--usaw-focus); outline-offset: 2px; }

@@ -2,6 +2,12 @@ import React from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { runTransaction } from 'firebase/database';
 import CreateRentalForm from './CreateRentalForm';
+import { requestStaffFieldTool } from '../../constants/fieldStaffApi';
+import { partyBookingKey } from '../../constants/partyBookingKey';
+import { webcrypto } from 'crypto';
+import { TextEncoder } from 'util';
+
+jest.mock('../../constants/fieldStaffApi', () => ({ ...jest.requireActual('../../constants/fieldStaffApi'), requestStaffFieldTool: jest.fn() }));
 
 jest.mock('../../Firebase', () => ({ withFirebase: Component => Component }));
 jest.mock('firebase/database', () => ({ runTransaction: jest.fn() }));
@@ -20,8 +26,8 @@ jest.mock('./GroupRentalPicker', () => ({ onAdd }) => {
 
 const equipment = { id: 'mask', value: 'mask', label: 'Mask', stock: 0, max: 6, cost: 5 };
 
-function fixture({ canImportGroup = true, groups = {}, loseFirstReceipt = false, stock = 0, walkOn, verifyWalkOn, catalog } = {}) {
-    let rentals = { group: groups, options: catalog || [{ ...equipment, stock }], unrelated: { active: true } };
+function fixture({ canImportGroup = true, groups = {}, loseFirstReceipt = false, stock = 0, walkOn, verifyWalkOn, catalog, birthdayHolds, displayedHolds = birthdayHolds } = {}) {
+    let rentals = { group: groups, birthdayHolds, options: catalog || [{ ...equipment, stock }], unrelated: { active: true } };
     const snapshot = () => ({ child: path => ({ val: () => path.split('/').reduce((value, key) => value?.[key], rentals) }) });
     runTransaction.mockImplementation(async (path, apply, options) => {
         expect(path).toBe('rentals');
@@ -38,7 +44,7 @@ function fixture({ canImportGroup = true, groups = {}, loseFirstReceipt = false,
     });
     const open = jest.fn();
     const openDesk = () => render(<CreateRentalForm checkedInPlayer={walkOn} verifyCheckedInPlayer={verifyWalkOn} firebase={{ rentals: () => 'rentals' }} canImportGroup={canImportGroup}
-        uid="staff" onOpenExisting={open} rentalOptions={catalog || [equipment]} rentalForms={[]} />);
+        uid="staff" birthdayHolds={displayedHolds} onOpenExisting={open} rentalOptions={catalog || [equipment]} rentalForms={[]} />);
     return { data: () => rentals, open, openDesk, desk: openDesk() };
 }
 
@@ -223,4 +229,84 @@ test('customer kiosk can enter their own renter names without looking up other s
     expect(screen.getByText('Jordan Fox')).toBeVisible();
     expect(screen.getByRole('link',{name:'Open the field waiver'})).toHaveAttribute('href','/waiver');
     expect(runTransaction).not.toHaveBeenCalled();
+});
+
+const partyWindow = {
+    bookingId: 'birthday', groupId: 'group-21', title: 'Friday birthday', revision: 'rev1',
+    start: '2026-11-20T18:00:00Z', end: '2026-11-20T20:00:00Z',
+    items: [{ value: 'mask', label: 'Mask', quantity: 6, claimed: 0 }],
+};
+
+test('the desk shows held units only for the linked party and retries its claim once', async () => {
+    const now = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-20T18:10:00Z'));
+    const descriptors = ['crypto', 'TextEncoder'].map(key => Object.getOwnPropertyDescriptor(window, key));
+    try {
+        Object.defineProperty(window, 'crypto', { configurable: true, value: webcrypto });
+        Object.defineProperty(window, 'TextEncoder', { configurable: true, value: TextEncoder });
+        const party = { ...partyWindow, size: 2 };
+        const partyKey = await partyBookingKey(party);
+        requestStaffFieldTool.mockImplementation(async (_firebase, _uid, path) =>
+            path === '/api/check-in-groups?staff=1&id=group-21&arrival=1' ? { group: {
+                id: 'group-21', date: '2026-11-20', partyStatus: 'confirmed', partyKey, party,
+            } } : {});
+        const { data } = fixture({ birthdayHolds: { birthday: partyWindow }, loseFirstReceipt: true });
+        expect(screen.getByRole('checkbox', { name: /Mask/ })).toBeDisabled();
+        fireEvent.click(screen.getByRole('button', { name: 'Import reviewed members' }));
+        expect(screen.getByText('6 available')).toBeVisible();
+        reserveAndPay(2);
+        await screen.findByText('Failed to save the rental form. Please try again.');
+        fireEvent.click(screen.getByRole('button', { name: /Create Rental/ }));
+        await screen.findByText('Success!');
+        expect(data().birthdayHolds.birthday.items[0].claimed).toBe(2);
+        expect(data().options[0].stock).toBe(2);
+        expect(Object.keys(data().group)).toEqual(['0']);
+    } finally {
+        now.mockRestore();
+        requestStaffFieldTool.mockReset();
+        ['crypto', 'TextEncoder'].forEach((key, index) => {
+            if (descriptors[index]) Object.defineProperty(window, key, descriptors[index]);
+            else delete window[key];
+        });
+    }
+});
+
+test('a hold confirmed after the walk-on desk opened prevents checkout without a partial write', async () => {
+    const now = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-20T18:10:00Z'));
+    try {
+        const guest = { ...walkOn, date: '2026-11-20' };
+        const { data } = fixture({ birthdayHolds: { birthday: partyWindow }, displayedHolds: {},
+            walkOn: guest, verifyWalkOn: jest.fn().mockResolvedValue(guest) });
+        reserveAndPay();
+        expect(await screen.findByText(/reserved for a birthday/i)).toBeVisible();
+        expect(data().group).toEqual({});
+        expect(data().options[0].stock).toBe(0);
+        expect(data().birthdayHolds.birthday.items[0].claimed).toBe(0);
+    } finally { now.mockRestore(); }
+});
+
+test('staff see when a future party can turn its hold into a rental form', () => {
+    const now = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-19T18:10:00Z'));
+    try {
+        fixture({ birthdayHolds: { birthday: partyWindow } });
+        fireEvent.click(screen.getByRole('button', { name: 'Import reviewed members' }));
+        expect(screen.getByText(/Create its rental form on 2026-11-20/)).toBeVisible();
+        expect(screen.getByRole('checkbox', { name: /Mask/ })).toBeDisabled();
+    } finally { now.mockRestore(); }
+});
+
+test('a stale birthday group link cannot consume its reservation after a staff unlink', async () => {
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-20T18:10:00Z'));
+    requestStaffFieldTool.mockResolvedValue({ group: { id: 'group-21', date: '2026-11-20' } });
+    try {
+        const { data } = fixture({ birthdayHolds: { birthday: partyWindow } });
+        fireEvent.click(screen.getByRole('button', { name: 'Import reviewed members' }));
+        reserveAndPay();
+        expect(await screen.findByText(/birthday group or its rental hold changed/i)).toBeVisible();
+        expect(data().birthdayHolds.birthday.items[0].claimed).toBe(0);
+        expect(data().options[0].stock).toBe(0);
+        expect(data().group).toEqual({});
+    } finally {
+        clock.mockRestore();
+        requestStaffFieldTool.mockReset();
+    }
 });

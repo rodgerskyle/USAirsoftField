@@ -5,6 +5,7 @@ import CheckCircleOutline from '@mui/icons-material/CheckCircleOutline';
 import Refresh from '@mui/icons-material/Refresh';
 import WarningAmberOutlined from '@mui/icons-material/WarningAmberOutlined';
 import RentalPickupChoice from './RentalPickupChoice';
+import BirthdayHoldBoard from './BirthdayHoldBoard';
 import { ArmoryPlayer } from './ArmoryPlayer';
 import { armoryFieldDay, armoryQueries, armoryQueue, mergeAdmissionPages } from './utils/armoryQueue';
 import { ReturnedListControls, useReturnMarkers } from './ReturnedListControls';
@@ -17,10 +18,11 @@ import './RentalPickupQueue.css';
 const stages = [['waiting', 'Waiting for pickup'], ['out','Picked up'], ['returned','Returned'], ['arrival','Awaiting check-in'], ['desk','Waiver review'], ['scheduled','Other field days']];
 const visitMatches = (a, b) => a && b && a.date === b.date && a.playerId === b.playerId && a.checkedInAt === b.checkedInAt;
 
-export default function RentalPickupQueue({ firebase, uid, isAdmin, rentalForms }) {
+export default function RentalPickupQueue({ firebase, uid, isAdmin, rentalForms, rentalOptions, birthdayHolds, holdsPending, holdsError, availabilityTime }) {
     const [desk, setDesk] = useState(null);
     const [archived, setArchived] = useState([]);
     const [archiveError, setArchiveError] = useState('');
+    const [archivedDay, setArchivedDay] = useState(null);
     const [error, setError] = useState('');
     const [notice, setNotice] = useState('');
     const [actionError, setActionError] = useState('');
@@ -61,7 +63,7 @@ export default function RentalPickupQueue({ firebase, uid, isAdmin, rentalForms 
     }, [uid,firebase]);
 
     useEffect(() => {
-        setArchived([]); setArchiveError('');
+        setArchived([]); setArchiveError(''); setArchivedDay(null);
         if (!date || typeof firebase.rentals !== 'function') return;
         const cache = new Map();
         let generation = 0;
@@ -86,7 +88,7 @@ export default function RentalPickupQueue({ firebase, uid, isAdmin, rentalForms 
                         }));
                         matches.push(...batch.filter(Boolean));
                     }
-                    if (cycle===generation) {setArchived(matches);setArchiveError('');}
+                    if (cycle===generation) {setArchived(matches);setArchiveError('');setArchivedDay(date);}
                 } catch { if (cycle===generation) failed(); }
             },failed);
         } catch { failed(); }
@@ -139,7 +141,7 @@ export default function RentalPickupQueue({ firebase, uid, isAdmin, rentalForms 
                 }
             }
             if (!physicalSaved) {
-                await issueRentalGear(firebase, card.form, card.person.personKey, numbers, operationId, admission || undefined);
+                await issueRentalGear(firebase, card.form, card.person.personKey, numbers, operationId, admission || undefined, birthdayHolds);
                 physicalSaved = true;
             }
             if (signal.aborted) return;
@@ -184,6 +186,10 @@ export default function RentalPickupQueue({ firebase, uid, isAdmin, rentalForms 
         {archiveError && stage === 'returned' && <p role="alert" className="rental-pickup__message" data-tone="attention">{archiveError}</p>}
         {cleared?.error && stage === 'returned' && <p role="alert" className="rental-pickup__message" data-tone="attention">{cleared.error}</p>}
         {notice && <p className="rental-pickup__message" data-tone="ready" role="status"><CheckCircleOutline aria-hidden="true" />{notice}</p>}
+        <BirthdayHoldBoard firebase={firebase} isAdmin={isAdmin} rentalForms={rentalForms} archivedForms={archived}
+            pickupHistoryPending={archivedDay !== date} pickupHistoryError={archiveError}
+            rentalOptions={rentalOptions} birthdayHolds={birthdayHolds} holdsPending={holdsPending}
+            holdsError={holdsError} availabilityTime={availabilityTime} />
         <div className="armory-stages" role="group" aria-label="Rental status">{stages.filter(([key]) => ['waiting','out','returned'].includes(key) || counts[key] || stage === key).map(([key,label])=>
             <button type="button" aria-pressed={key === stage} className="btn btn-outline-primary" key={key}
                 onClick={()=>{setStage(key);setQuery('');setHistoryDay(null);}}>{label} <span>{counts[key]}</span></button>)}</div>

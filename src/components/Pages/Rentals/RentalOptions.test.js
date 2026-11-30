@@ -42,10 +42,11 @@ test('a waiver desk sees who can restore the catalog and cannot initialize it', 
 
 test('keeps inventory edits local until save and identifies the equipment and result', async () => {
     const options = [{ value: 'mask', label: 'Mask', stock: 3, max: 12 }];
-    const firebase = { onAuthUserListener: callback => { callback({ roles: { ADMIN: true } }); return () => {}; }, rentalOptions: () => 'inventory' };
+    const firebase = { onAuthUserListener: callback => { callback({ roles: { ADMIN: true } }); return () => {}; }, rentals: () => 'rental-desk' };
     let saved;
     runTransaction.mockImplementationOnce(async (path, fn) => {
-        saved = fn([{ ...options[0], stock: 4, repairHolds: { tag: { number: '14' } } }]);
+        expect(path).toBe('rental-desk');
+        saved = fn({ options: [{ ...options[0], stock: 4, repairHolds: { tag: { number: '14' } } }] }).options;
         return { committed: true, snapshot: { exists: () => true } };
     });
     render(<RentalOptions firebase={firebase} rentalOptions={options} />);
@@ -78,10 +79,11 @@ test('shows numeric availability for legacy strings and allows configuring one m
         vest: { value: 'vest', label: 'Vest', stock: '1' },
         sling: { value: 'sling', label: 'Sling' },
     };
-    const firebase = { onAuthUserListener: callback => { callback({ roles: { ADMIN: true } }); return () => {}; }, rentalOptions: () => 'inventory' };
+    const firebase = { onAuthUserListener: callback => { callback({ roles: { ADMIN: true } }); return () => {}; }, rentals: () => 'rental-desk' };
     let saved;
     runTransaction.mockImplementationOnce(async (path, change) => {
-        saved = change(options);
+        expect(path).toBe('rental-desk');
+        saved = change({ options }).options;
         return { committed: true, snapshot: { exists: () => true } };
     });
     render(<RentalOptions firebase={firebase} rentalOptions={options} />);
@@ -114,4 +116,25 @@ test('the superuser recount recovers stranded stock while preserving reservation
     fireEvent.click(screen.getByRole('button', { name: 'Recount reserved equipment' }));
     expect(await screen.findByRole('status')).toHaveTextContent('recounted');
     expect(saved).toEqual({ ...desk, options: { ...options, mask: { ...options.mask, stock: 4 } } });
+});
+
+test('a capacity change checks future commitments against live reservations at save', async () => {
+    const options = [{ value: 'mask', label: 'Mask', stock: 0, max: 6 }];
+    const start = Date.now() + 86400000;
+    const hold = { bookingId: 'party', start: new Date(start).toISOString(), end: new Date(start + 3600000).toISOString(),
+        items: [{ value: 'mask', label: 'Mask', quantity: 5, claimed: 0 }] };
+    const desk = { options, birthdayHolds: { party: hold } };
+    const firebase = { rentals: () => 'rental-desk', onAuthUserListener: cb => { cb({ roles: { ADMIN: true } }); return () => {}; } };
+    let changed;
+    runTransaction.mockImplementationOnce(async (ref, write) => {
+        expect(ref).toBe('rental-desk');
+        changed = write(desk);
+        return { committed: true };
+    });
+    render(<RentalOptions firebase={firebase} rentalOptions={options} />);
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Maximum for Mask' }), { target: { value: '4' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/reserved for a birthday/i);
+    expect(changed).toBeUndefined();
+    expect(desk.options[0].max).toBe(6);
 });

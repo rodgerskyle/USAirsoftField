@@ -16,6 +16,8 @@ import { searchRentalWaivers } from './utils/rentalWaiverProof';
 import RenterGearChoices from './RenterGearChoices';
 import { activateVerifiedRental, depositErrors, readRentalProofs, rentalFieldDay, rentalDraftProblem, pendingRentalMessage } from './utils/rentalActivation';
 import { availableRentalUnits, heldCount, rentalInventoryCount } from './utils/rentalGear';
+import { readBirthdayGroupProof, verifyBirthdayGroup } from './utils/birthdayGroupVerification';
+import { applyBirthdayRentalChange, availableDeskUnits, futureBirthdayHold } from './utils/birthdayHolds';
 import { playerRentalMatch } from './utils/checkInRenter';
 import { mergeRentalRoster, rentalGroupSource } from './utils/groupRentalRoster';
 import {
@@ -108,7 +110,7 @@ function rentalPrice(option) {
 
 // Form keys are numeric on existing desks. Allocate a key and reserve the
 // inventory together so competing creates retry against the updated stock.
-async function saveRentalForm(firebase, form, reservations, player, proofReview) {
+async function saveRentalForm(firebase, form, reservations, player, proofReview, groupProof) {
     const rentalRef = firebase.rentals();
     let existing;
     let key;
@@ -129,6 +131,12 @@ async function saveRentalForm(firebase, form, reservations, player, proofReview)
             (!row?.returned && ((form.checkInGroup && row?.checkInGroup?.id === form.checkInGroup.id) ||
                 playerRentalMatch(row, player))));
         if (existing) return undefined;
+        try {
+            current = verifyBirthdayGroup(current, form.checkInGroup, groupProof);
+        } catch (error) {
+            problem = error.message;
+            return undefined;
+        }
         const options = { ...current?.options };
         const available = [];
         for (const { value, itemIds } of reservations) {
@@ -159,7 +167,12 @@ async function saveRentalForm(firebase, form, reservations, player, proofReview)
         const draft = {...form,available};
         const saved = activateVerifiedRental(draft,proofReview);
         pendingMessage = saved.complete ? '' : pendingRentalMessage(draft,proofReview);
-        return { ...current, options, group: { ...groups, [key]: saved } };
+        try {
+            return applyBirthdayRentalChange(current, { ...current, options, group: { ...current.group, [key]: saved } }, key);
+        } catch (error) {
+            problem = error.message;
+            return undefined;
+        }
     }, { applyLocally: false });
     if (result.committed && key !== undefined && result.snapshot.child('group/' + key + '/createRequestId').val() === form.createRequestId) {
         return { key, pendingMessage, active:result.snapshot.child('group/' + key + '/complete').val() === true };
@@ -316,7 +329,13 @@ class CreateRentalForm extends Component {
                 try { review=await readRentalProofs(this.props.firebase,this.props.uid,preview); }
                 catch { /* Keep the paid reservation pending if waiver verification is offline. */ }
             }
-            const result = await saveRentalForm(this.props.firebase, form, reservations, this.props.checkedInPlayer,review);
+            let groupProof;
+            try {
+                groupProof = await readBirthdayGroupProof(this.props.firebase, form.checkInGroup, this.props.birthdayHolds);
+            } catch (error) {
+                throw new RentalReservationError(error.message || 'Could not verify the party booking.');
+            }
+            const result = await saveRentalForm(this.props.firebase, form, reservations, this.props.checkedInPlayer, review, groupProof);
             if (result.duplicate) {
                 this.setState({
                     existingRental: { key: result.key, groupId: checkInGroup?.id || this.props.checkedInPlayer?.playerId },
@@ -360,10 +379,21 @@ class CreateRentalForm extends Component {
         });
     };
 
+    visit = () => {
+        const { checkedInPlayer, availabilityTime } = this.props;
+        return {
+            groupId: checkedInPlayer?.groupId || this.state.checkInGroup?.id,
+            date: checkedInPlayer?.date || this.state.checkInGroup?.date,
+            now: availabilityTime,
+        };
+    };
+
+    availableUnits = option => availableDeskUnits({ group: this.props.rentalForms, birthdayHolds: this.props.birthdayHolds }, option, this.visit());
+
     handleRentalSelect = (rental, quantity = 1) => {
         this.setState(prevState => {
             const currentQuantity = prevState.rentalQuantities[rental.value] || 0;
-            const newQuantity = Math.max(0, Math.min(currentQuantity + quantity, availableRentalUnits(rental)));
+            const newQuantity = Math.max(0, Math.min(currentQuantity + quantity, this.availableUnits(rental)));
 
             const newQuantities = {
                 ...prevState.rentalQuantities,
@@ -429,6 +459,8 @@ class CreateRentalForm extends Component {
             submitting
         } = this.state;
 
+        const visit = this.visit();
+        const futureHold = futureBirthdayHold({ birthdayHolds: this.props.birthdayHolds }, visit.groupId, visit.date, visit.now);
         const includedCount = this.state.participants.length - this.state.excludedEntries.length;
         const options = Object.values(this.props.rentalOptions || {}).filter(Boolean);
 
@@ -551,6 +583,7 @@ class CreateRentalForm extends Component {
                                         <Typography variant="h6" className="rental-options-header">
                                             Select Rental Equipment
                                         </Typography>
+                                        {futureHold && <p role="status">This party has gear reserved. Create its rental form on {visit.date}.</p>}
                                         <FormControl component="fieldset" className="rental-options-group">
                                             <FormGroup>
                                                 {!options.length && !this.props.catalogPending && <div>
@@ -559,9 +592,12 @@ class CreateRentalForm extends Component {
                                                         onClick={this.props.onOpenInventory}>Open rental inventory</button>}
                                                 </div>}
                                                 {options.map(option => {
-                                                    const remaining = availableRentalUnits(option);
+                                                    const remaining = this.availableUnits(option);
                                                     const price = rentalPrice(option);
                                                     let availability = remaining ? remaining + ' available' : 'Out of stock';
+                                                    if (futureHold) availability = 'Pickup opens on the party date';
+                                                    else if (this.props.catalogPending) availability = 'Checking availability…';
+                                                    else if ((!this.props.canImportGroup || this.props.availabilityIncomplete) && remaining) availability = 'Availability confirmed at checkout';
                                                     if (rentalInventoryCount(option.max) === null) {
                                                         availability = 'Inventory maximum needed';
                                                     } else if (rentalInventoryCount(option.stock ?? 0) === null) {
@@ -573,7 +609,7 @@ class CreateRentalForm extends Component {
                                                                 <Checkbox
                                                                     checked={!!selectedRentals[option.value]}
                                                                     onChange={() => this.handleRentalSelect(option, 1)}
-                                                                    disabled={submitting || !remaining || price === null}
+                                                                    disabled={submitting || this.props.catalogPending || !remaining || price === null}
                                                                 />
                                                             }
                                                             label={

@@ -15,8 +15,8 @@ const active = {
 };
 const other = {name: 'Other group', size: 2, complete: false, available: [held('B'), held('C')]};
 
-function setup({preview = active, saved = preview, stock = 4, emailFails = false} = {}) {
-    let data = {group: {0: saved, 3: other}, options: {4: {...option, stock}, 9: {value: 'vest', stock: 4}}, untouched: 'kept'};
+function setup({preview = active, saved = preview, stock = 4, emailFails = false, birthdayHolds} = {}) {
+    let data = {group: {0: saved, 3: other}, options: {4: {...option, stock}, 9: {value: 'vest', stock: 4}}, untouched: 'kept', ...(birthdayHolds && {birthdayHolds})};
     const sendReceipt = jest.fn(async () => {
         expect(data.group[0]).toBeUndefined();
         if (emailFails) throw new Error('Mail offline');
@@ -137,7 +137,7 @@ test('closes a mixed rental once, preserves a dated equipment receipt and exclud
     const returned = Date.parse('2026-11-22T09:10:00Z');
     const paidVisit = {playerId:'member-one', date:'2026-11-20', checkedInAt:'2026-11-20T09:00:00.000Z'};
     const history = {broken:{action:'swap',needsRepair:true,reason:'Broken buckle',at,items:[{name:'Sam',value:'mask',label:'Mask',from:'Q1',to:'Q2'}]}};
-    const preview = {...active, armoryVersion:1, gearHistory:{broken:{...history.broken,signature:'private-waiver'}},
+    const preview = {...active, armoryVersion:1, birthdayHoldId:'birthday-124', birthdayHoldInstance:'h1',birthdayClaims:[{value:'mask',quantity:1,secret:'omit'}],gearHistory:{broken:{...history.broken,signature:'private-waiver'}},
         checkInGroup:{id:'group',date:'2026-11-20',private:'omit'}, walkOnCheckIn:paidVisit, available:[],
         participants:{p:{name:'Sam',ref:'member-one',isMember:true,date:'2024-09-16T17:45:00Z',armoryIssuedAt:at,armoryAdmission:{...paidVisit,secret:'omit'},
             waiverProof:{ref:'private-waiver'}, contact:'private phone', groupId:'group',groupEntryId:'entry',
@@ -148,7 +148,7 @@ test('closes a mixed rental once, preserves a dated equipment receipt and exclud
     expect(await screen.findByText('Rental return completed.')).toBeVisible();
     expect(data().options[4].stock).toBe(2);
     const receipt=data().closedGear[preview.createRequestId];
-    expect(receipt).toMatchObject({formKey:'0',createRequestId:preview.createRequestId,armoryVersion:1,
+    expect(receipt).toMatchObject({formKey:'0',createRequestId:preview.createRequestId,armoryVersion:1,birthdayHoldId:'birthday-124',birthdayHoldInstance:'h1',birthdayClaims:[{value:'mask',quantity:1}],
         checkInGroup:{id:'group',date:'2026-11-20'},walkOnCheckIn:{playerId:'member-one',date:'2026-11-20'},
         gearHistory:history,participants:{p:{name:'Sam',ref:'member-one',armoryAdmission:paidVisit,armoryIssuedAt:at,
             rentals:{one:{number:'Q2',issuedAt:at,returnedAt:returned},two:{number:'Q3',checked:false}}}}});
@@ -180,4 +180,32 @@ test('indexes actual legacy returns by Pacific return day without dating histori
     expect(record).toMatchObject({receiptId:id,formKey:'0'});
     expect(record.createRequestId).toBeUndefined();
     expect(data().closedGearByDay).toEqual({'2025-04-15':{[id]:'0'}});
+});
+
+test('discarding an unissued form puts its claim back into the same party reservation', async () => {
+    jest.spyOn(window, 'confirm').mockReturnValue(true);
+    const start = Date.now();
+    const preview = { name: 'Birthday rental', size: 1, complete: false, createRequestId: 'form1',
+        checkInGroup: { id: 'group' }, birthdayHoldId: 'party', birthdayHoldInstance: 'instance1',
+        birthdayClaims: [{ value: 'mask', quantity: 1 }], available: [held(1)] };
+    const hold = { bookingId: 'party', groupId: 'group', instance: 'instance1', start: new Date(start).toISOString(),
+        end: new Date(start + 60000).toISOString(), items: [{ value: 'mask', quantity: 3, claimed: 2 }] };
+    const {data} = setup({preview, stock: 3, birthdayHolds: { party: hold }});
+    fireEvent.click(screen.getByRole('button', {name:/Discard rental reservation/}));
+    expect(await screen.findByText('Rental form discarded.')).toBeVisible();
+    expect(data().group[0]).toBeUndefined();
+    expect(data().options[4].stock).toBe(2);
+    expect(data().birthdayHolds.party.items[0].claimed).toBe(1);
+});
+
+test('a completed return releases physical stock without recreating the party hold', async () => {
+    const unit = { ...held(1), number: 'M1', checked: true };
+    const preview = { ...active, birthdayHoldId: 'party', birthdayHoldInstance: 'instance1',
+        birthdayClaims: [{ value: 'mask', quantity: 1 }], available: [], participants: [{ name: 'Sam', rentals: [unit] }] };
+    const hold = { bookingId: 'party', groupId: 'group', instance: 'instance1', items: [{ value: 'mask', quantity: 1, claimed: 1 }] };
+    const {data} = setup({preview, stock: 3, birthdayHolds: {party: hold}});
+    await returnForm();
+    expect(await screen.findByText('Rental return completed.')).toBeVisible();
+    expect(data().birthdayHolds.party).toEqual(hold);
+    expect(data().options[4].stock).toBe(2);
 });
