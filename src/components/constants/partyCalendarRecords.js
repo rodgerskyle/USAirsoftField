@@ -95,10 +95,7 @@ async function resolveFingerprints(rows, resolved) {
   }));
 }
 
-export async function mutatePartyCalendar(calendarRef, { action, index, original, originalCalendar, values, bookingId }) {
-  if (!['create', 'edit', 'remove'].includes(action)) throw new Error('Choose a calendar action.');
-  const creating = action === 'create';
-  const selection = creating ? null : makeSelection(index, original, originalCalendar);
+export function validatePartyCalendarFields({ action, original, values }) {
   const fields = action === 'remove' ? null : editedFields(values);
   if (fields?.organizerPhone && !normalizeOrganizerPhone(fields.organizerPhone)) {
     throw new Error('Enter a 10-digit mobile number or an international number beginning with +.');
@@ -112,6 +109,14 @@ export async function mutatePartyCalendar(calendarRef, { action, index, original
   if (fields && !normalizePartyBooking({ ...original, ...fields })) {
     throw new Error('Enter a booking title and an end time after the start.');
   }
+  return fields;
+}
+
+export async function mutatePartyCalendar(calendarRef, { action, index, original, originalCalendar, values, bookingId, rentalCalendarRevision }) {
+  if (!['create', 'edit', 'remove'].includes(action)) throw new Error('Choose a calendar action.');
+  const creating = action === 'create';
+  const selection = creating ? null : makeSelection(index, original, originalCalendar);
+  const fields = validatePartyCalendarFields({ action, original, values });
   const createId = creating ? bookingId ?? newPartyBookingId() : null;
   if (creating && !validId(createId)) throw new Error('The new booking ID is invalid. Reopen the form.');
   const previousId = creating ? null : explicitId(original) || await partyBookingIdentity(original);
@@ -174,7 +179,7 @@ export async function mutatePartyCalendar(calendarRef, { action, index, original
       delete records[key];
     } else {
       id ??= uniqueId(records);
-      records[key] = { ...records[key], ...fields, bookingId: id };
+      records[key] = { ...records[key], ...fields, bookingId: id, ...(rentalCalendarRevision && { rentalCalendarRevision }) };
     }
     const refreshBookingIds = [...new Set([previousId, id].filter(Boolean))];
     saved = { key, bookingId: id || previousId, refreshBookingIds };
