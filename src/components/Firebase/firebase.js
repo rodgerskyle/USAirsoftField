@@ -169,6 +169,8 @@ class Firebase {
 
     rentalOptions = () => db_ref(this.db, 'rentals/options/')
 
+    birthdayHolds = () => db_ref(this.db, 'rentals/birthdayHolds/')
+
     rentalGroups = () => db_ref(this.db, 'rentals/group/')
 
     rentalGroup = (i) => db_ref(this.db, 'rentals/group/' + i)
