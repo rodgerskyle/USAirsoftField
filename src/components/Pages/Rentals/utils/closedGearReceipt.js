@@ -1,4 +1,4 @@
-import { gearRows, tag } from './rentalGear';
+import { gearRows, reservationQuantity, tag } from './rentalGear';
 import { rentalRows } from './openRental';
 
 const fieldDate = new Intl.DateTimeFormat('en-CA', {
@@ -9,17 +9,38 @@ const safeKey = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.t
 const fields = (record, keys) => Object.fromEntries(keys.filter(key => record?.[key] != null).map(key => [key, record[key]]));
 const mapRows = (rows, transform) => Object.fromEntries(Object.entries(rows || {}).filter(([, row]) => row).map(([key,row]) => [key,transform(row, key)]));
 
-export function reservedGearReview(form) {
-    const available = rentalRows(form.available);
-    const labels = new Set(available.map(item => item.label || item.value || 'Unassigned equipment'));
-    const reservations = available.map(item => ['reserve', item.id || '', item.value || '', tag(item.number), String(item.amount || '')]);
+export function reservedGearReview(form, catalog) {
+    const options = new Map(rentalRows(catalog).map(option => [option.value, option]));
+    const labels = new Map();
+    const returned = [];
+    const returnRows = [];
+    const reservations = [];
+    function include(label, quantity) {
+        labels.set(label, (labels.get(label) || 0) + quantity);
+    }
+    for (const item of rentalRows(form.available)) {
+        if (item.stockReleased) continue;
+        const quantity = reservationQuantity(form, item, options.get(item.value));
+        const number = tag(item.number);
+        include([item.label || item.value || 'Equipment', number && '#' + number].filter(Boolean).join(' '), quantity);
+        reservations.push(['reserve', item.id || '', item.value ?? '', number, quantity]);
+    }
     for (const row of gearRows(form)) {
-        if (!row.physicallyIssued && !row.checked) {
-            labels.add([row.label || 'Equipment', row.number && '#' + row.number].filter(Boolean).join(' '));
-            reservations.push(['assigned', row.owner, row.personKey, row.unitKey, row.id, row.value || '', row.number]);
+        if (row.checked) {
+            const unit = form.participants[row.personKey].rentals[row.unitKey];
+            returnRows.push([row.personKey, row.unitKey, row.id, row.value, row.number, !!unit.stockReleased]);
+            returned.push([row.name, row.label || 'Equipment', row.number && '#' + row.number].filter(Boolean).join(' · '));
+        } else if (!row.physicallyIssued) {
+            include([row.label || 'Equipment', row.number && '#' + row.number, row.name].filter(Boolean).join(' · '), 1);
+            reservations.push(['assigned', row.owner, row.personKey, row.unitKey, row.id, row.value, row.number]);
         }
     }
-    return { signature: reservations.map(item => JSON.stringify(item)).sort().join('\n'), labels: [...labels] };
+    return {
+        signature: reservations.map(item => JSON.stringify(item)).sort().join('\n'),
+        labels: [...labels].map(([label, quantity]) => quantity + ' × ' + label),
+        returned,
+        returnedSignature: returnRows.map(item => JSON.stringify(item)).sort().join('\n'),
+    };
 }
 
 // The return receipt survives removal of the active form. Only the fields

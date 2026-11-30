@@ -1,3 +1,4 @@
+import { v4 as uuid } from 'uuid';
 import { verifyBirthdayGroup } from './birthdayGroupVerification';
 import { applyBirthdayRentalChange } from './birthdayHolds';
 import { runTransaction } from 'firebase/database';
@@ -66,7 +67,37 @@ export function renameRentalParticipant(ref, form, index, reviewed, enteredName)
     }, rentalIdentity(form));
 }
 
-export async function importRentalParticipants(rentalsRef, key, group, entries, expected, groupProof) {
+export function appendRentalRow(collection, row) {
+    if (Array.isArray(collection)) collection.push(row);
+    else {
+        // Append after existing keys in Firebase's numeric-key order.
+        const keys = Object.keys(collection);
+        const next = keys.reduce((max, key) => /^\d+$/.test(key) ? Math.max(max, Number(key)) : max, -1) + 1;
+        if (keys.every(key => /^\d+$/.test(key)) && Number.isSafeInteger(next)) collection[next] = row;
+        else collection[uuid()] = row;
+    }
+}
+
+function groupClaimChange(previous, next, key) {
+    const id = next.group?.[key]?.birthdayHoldId;
+    const hold = next.birthdayHolds?.[id];
+    if (!hold) return null;
+    const before = new Map(rentalRows(previous.birthdayHolds?.[id]?.items).map(item => [String(item.value), item.claimed || 0]));
+    const items = rentalRows(hold.items).flatMap(item => {
+        const from = before.get(String(item.value)) || 0;
+        return from !== (item.claimed || 0) ? [{ value: item.value, label: item.label || String(item.value), from, to: item.claimed }] : [];
+    });
+    return items.length ? { id, instance: hold.instance || id, title: hold.title, items } : null;
+}
+
+export function previewGroupClaim(desk, key, group, proof) {
+    if (!desk.birthdayHolds || !desk.group?.[key]) return null;
+    const previous = verifyBirthdayGroup(desk, group, proof);
+    const next = { ...previous, group: { ...previous.group, [key]: { ...previous.group[key], checkInGroup: rentalGroupSource(group) } } };
+    return groupClaimChange(previous, applyBirthdayRentalChange(previous, next, key), key);
+}
+
+export async function importRentalParticipants(rentalsRef, key, group, entries, expected, groupProof, reviewedClaim = null) {
     const source = rentalGroupSource(group);
     let linked = false;
     const result = await runTransaction(rentalsRef, desk => {
@@ -82,10 +113,16 @@ export async function importRentalParticipants(rentalsRef, key, group, entries, 
         const alreadyLinked = Object.entries(forms).some(([otherKey, other]) =>
             otherKey !== String(key) && other && !other.returned && other.checkInGroup?.id === source.id);
         if (alreadyLinked) throw new Error('This group already has another open rental form.');
-        const participants = mergeRentalRoster(current.participants, group, entries);
+        const previous = rentalRows(current.participants);
+        const merged = mergeRentalRoster(previous, group, entries);
+        const participants = Array.isArray(current.participants) || !current.participants ? [...(current.participants || [])] : { ...current.participants };
+        for (const person of merged.slice(previous.length)) appendRentalRow(participants, person);
         const next = Array.isArray(forms) ? [...forms] : { ...forms };
-        next[key] = { ...current, checkInGroup: source, participants, size: Math.max(Number(current.size) || 0, participants.length) };
+        next[key] = { ...current, checkInGroup: source, participants, size: Math.max(Number(current.size) || 0, merged.length) };
         const updated = applyBirthdayRentalChange(desk, { ...desk, group: next }, key);
+        if (JSON.stringify(groupClaimChange(desk, updated, key)) !== JSON.stringify(reviewedClaim)) {
+            throw new Error('The birthday gear claim changed. Review the group and its quantities again.');
+        }
         linked = true;
         return updated;
     }, { applyLocally: false });

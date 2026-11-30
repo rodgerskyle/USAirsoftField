@@ -1,7 +1,7 @@
-import { runTransaction } from 'firebase/database';
+import { get, runTransaction } from 'firebase/database';
 import { readRentalCatalogBackup, restoreRentalCatalogBackup } from './rentalCatalogBackup';
 
-jest.mock('firebase/database', () => ({ runTransaction: jest.fn() }));
+jest.mock('firebase/database', () => ({ get: jest.fn(), runTransaction: jest.fn() }));
 
 const firebase = { rentals: () => 'rentals' };
 const read = data => readRentalCatalogBackup(new File([JSON.stringify(data)], 'rentals.json', { type: 'application/json' }));
@@ -91,4 +91,20 @@ test('reports an uncommitted write and never restores from an invalidated previe
     prepared.options.oldMask.transaction = {private:'no'};
     await expect(restoreRentalCatalogBackup(firebase,prepared)).rejects.toThrow(/unsupported/);
     expect(runTransaction).toHaveBeenCalledTimes(1);
+});
+
+
+test('requires new confirmation if current reservations would change the restored in-use quantity', async () => {
+    const selected = await read(catalog);
+    get.mockResolvedValueOnce({val: () => ({})});
+    const confirm = jest.fn().mockReturnValue(true);
+    const server = {group: {form: {available: [{value:'Mask',id:'r2',amount:8}]}}};
+    let saved;
+    runTransaction.mockImplementationOnce(async (_, change) => {
+        saved = change(server);
+        return {committed:saved !== undefined};
+    });
+    await expect(restoreRentalCatalogBackup(firebase,selected,confirm)).rejects.toThrow(/quantities changed/);
+    expect(confirm).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({value:'Mask',stock:'3'})]));
+    expect(saved).toBeUndefined();
 });

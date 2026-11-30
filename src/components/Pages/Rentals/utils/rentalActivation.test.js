@@ -1,19 +1,31 @@
 import { runTransaction } from 'firebase/database';
 import { verifyRentalWaivers } from './rentalWaiverProof';
-import { activateReadyRental, activateVerifiedRental, depositErrors, readRentalProofs, rentalDraftProblem, rentalFieldDay, canUpgradeRental } from './rentalActivation';
+import { activateReadyRental, activateVerifiedRental, approveGearRequest, depositErrors, readRentalProofs, rentalDraftProblem, rentalFieldDay, canUpgradeRental } from './rentalActivation';
 
 jest.mock('firebase/database',()=>({runTransaction:jest.fn()}));
 jest.mock('./rentalWaiverProof',()=>({verifyRentalWaivers:jest.fn()}));
 
 const now = Date.now();
 const proof = ref => ({status:'signed',ref,signedAt:now-60000,expiresAt:now+40*86400000});
-const player = (name,ref) => ({name,ref,isDigital:true,requestedItems:[{value:'mask',quantity:1}]});
+const player = (name,ref) => approveGearRequest({name,ref,isDigital:true,requestedItems:[{value:'mask',quantity:1}]});
 const base = () => ({key:'A',name:'Birthday',size:2,playDate:rentalFieldDay(),armoryVersion:1,complete:false,transaction:'Paid-100',
     cc:{name:'Fixture',number:'4242 4242 4242 4242',expiry:'12/28',cvc:'123',zipcode:'96007'},
     participants:{2:player('Sandy','one'),9:player('Alex','two')},
     available:[{id:'m-1',value:'mask',label:'Mask',number:'',checked:false},{id:'m-2',value:'mask',label:'Mask',number:'',checked:false}]});
 
 beforeEach(()=>jest.clearAllMocks());
+
+test('background readiness waits when an old or changed equipment request has not been confirmed',async()=>{
+    const form=base();
+    delete form.participants[2].approvedGearRequest;
+    expect(await activateReadyRental({rentalGroup:()=>1},'staff',form)).toMatch(/confirm the assignments/);
+    form.participants[2]=approveGearRequest(form.participants[2]);
+    form.participants[2].requestedItems[0].value='vest';
+    form.available[0].value='vest';
+    expect(await activateReadyRental({rentalGroup:()=>1},'staff',form)).toMatch(/confirm the assignments/);
+    expect(verifyRentalWaivers).not.toHaveBeenCalled();
+    expect(runTransaction).not.toHaveBeenCalled();
+});
 
 test('one payment and distinct current waivers activate all exact reserved units once before either tag exists',async()=>{
     const form=base();

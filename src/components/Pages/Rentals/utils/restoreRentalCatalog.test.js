@@ -119,3 +119,10 @@ test('saved repair holds count as in-use alongside open rentals', () => {
     const group = { form: { available: [{ value: 'mask' }] } };
     expect(openRentalStock(group, [{ ...mask, repairHolds: { hold: { number: 'M-9' } } }]).get('mask')).toBe(2);
 });
+
+
+test('rejects manual setup when the already-reserved quantity changed after review', async () => {
+    server = {group:{open:{available:[{value:'mask'}]}}};
+    await expect(restoreRentalCatalog(firebase,[{...mask,stock:0}])).rejects.toThrow(/quantities changed/i);
+    expect(server.options).toBeUndefined();
+});
