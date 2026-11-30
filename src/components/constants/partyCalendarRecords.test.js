@@ -1,7 +1,7 @@
 import { webcrypto } from 'crypto';
 import { TextEncoder } from 'util';
 import { runTransaction } from 'firebase/database';
-import { mutatePartyCalendar, newPartyBookingId } from './partyCalendarRecords';
+import { mutatePartyCalendar, newPartyBookingId, normalizeOrganizerPhone } from './partyCalendarRecords';
 import { partyBookingIdentity } from './partyBookingKey';
 
 jest.mock('firebase/database', () => ({ runTransaction: jest.fn() }));
@@ -165,4 +165,14 @@ test('a legacy shadow of a renamed identified booking cannot inherit its group w
   expect(server[4].staffOnly).toBe('another family');
   expect(server[4].bookingId).toMatch(/^[a-f0-9]{64}$/);
   expect(server[4].bookingId).not.toBe(originalId);
+});
+
+test('normalizes formatted organizer numbers and rejects malformed numbers before saving', async () => {
+  expect(normalizeOrganizerPhone('(530) 555-0140')).toBe('+15305550140');
+  expect(normalizeOrganizerPhone('1-530-555-0140')).toBe('+15305550140');
+  expect(normalizeOrganizerPhone('+44 7700 900123')).toBe('+447700900123');
+  expect(normalizeOrganizerPhone('530-555-0140 ext 4')).toBeNull();
+  await expect(mutatePartyCalendar(ref, { action: 'create', values: { ...one, organizerPhone: '530-555' } }))
+    .rejects.toThrow(/mobile number/);
+  expect(runTransaction).not.toHaveBeenCalled();
 });

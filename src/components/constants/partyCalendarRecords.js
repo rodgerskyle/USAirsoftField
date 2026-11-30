@@ -2,11 +2,19 @@ import { runTransaction } from 'firebase/database';
 import { isPartyType, normalizePartyBooking, partyBookingIdentity } from './partyBookingKey';
 
 const bookingIdPattern = /^[a-f0-9]{64}$/;
-const editableFields = ['title', 'start', 'end', 'size', 'partyType', 'receipt', 'deposit', 'depositAmt', 'notes'];
+const editableFields = ['title', 'start', 'end', 'size', 'partyType', 'receipt', 'deposit', 'depositAmt', 'notes', 'organizerFirstName', 'organizerPhone'];
 const changedMessage = 'This booking changed or could not be identified. Reopen it on the calendar and try again.';
 const rowObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const validId = value => typeof value === 'string' && bookingIdPattern.test(value);
 const explicitId = row => validId(row?.bookingId) ? row.bookingId : null;
+
+export function normalizeOrganizerPhone(value) {
+  if (typeof value !== 'string') return null;
+  const phone = value.trim().replace(/[\s().-]/g, '');
+  if (/^\+[1-9]\d{7,14}$/.test(phone)) return phone;
+  if (/^1\d{10}$/.test(phone)) return '+' + phone;
+  return /^\d{10}$/.test(phone) ? '+1' + phone : null;
+}
 
 export function newPartyBookingId() {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
@@ -92,6 +100,14 @@ export async function mutatePartyCalendar(calendarRef, { action, index, original
   const creating = action === 'create';
   const selection = creating ? null : makeSelection(index, original, originalCalendar);
   const fields = action === 'remove' ? null : editedFields(values);
+  if (fields?.organizerPhone && !normalizeOrganizerPhone(fields.organizerPhone)) {
+    throw new Error('Enter a 10-digit mobile number or an international number beginning with +.');
+  }
+  const firstName = fields?.organizerFirstName;
+  if (firstName && (typeof firstName !== 'string' || firstName.length > 60 ||
+    Array.from(firstName).some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127))) {
+    throw new Error('Enter an organizer first name of up to 60 characters.');
+  }
   if (fields && 'partyType' in fields && !isPartyType(fields.partyType)) throw new Error('Choose Airsoft or Nerf as the party type.');
   if (fields && !normalizePartyBooking({ ...original, ...fields })) {
     throw new Error('Enter a booking title and an end time after the start.');
