@@ -103,6 +103,8 @@ class Firebase {
 
     mergeUsers = () => httpsCallable(this.func, 'mergeUsers');
 
+    sendPartyOrganizerText = () => httpsCallable(this.func, 'sendPartyOrganizerText');
+
     sendMail = () => httpsCallable(this.func, 'sendMail');
 
     createPrivilegedUser = () => httpsCallable(this.func, 'createPrivilegedUser');
