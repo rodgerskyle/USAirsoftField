@@ -33,6 +33,7 @@ test('starts a staff-controlled round against its revision and reloads the offic
         return { ok: true, gameId: game.id };
     } });
     render(<AdminFieldRounds request={request} />);
+    expect(await screen.findByRole('link', { name: 'Hivefall winner controls' })).toHaveAttribute('href', 'https://app.usairsoftfield.com/#staff/tool/hivefall');
     fireEvent.click(await screen.findByRole('button', { name: 'Start now' }));
 
     await screen.findByRole('button', { name: 'End round' });
@@ -262,8 +263,35 @@ test('uses a read-only public board and displays live round and both respawns in
     expect(screen.getByRole('timer', { name: 'Round time remaining' })).toHaveTextContent('25:00');
     expect(screen.queryByRole('button', { name: 'End round' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /on map/i })).not.toBeInTheDocument();
-    expect(request.mock.calls.map(([path]) => path).sort()).toEqual([LIVE_ROUNDS_PATH, briefingPath]);
+    expect(request.mock.calls.map(([path]) => path).sort()).toEqual(['/api/hivefall', LIVE_ROUNDS_PATH, briefingPath]);
     expect(request).toHaveBeenCalledWith(LIVE_ROUNDS_PATH, { signal: expect.anything() });
+});
+
+test('the field TV shows and releases a remote Hivefall winners’ circle', async () => {
+    jest.useFakeTimers();
+    try {
+        const photo = '/api/hivefall?photo=9a547dce-be98-45e1-950a-6ec1784d6db1';
+        let state = { revision: 1, active: true, team: 'solid', photoUrl: photo, showId: 'show-one' };
+        const request = jest.fn(async path => path === '/api/hivefall' ? state : { serverNow, games: [scheduled] });
+        render(<HelmetProvider><MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+            <BarracksTV request={request} />
+        </MemoryRouter></HelmetProvider>);
+        await act(async () => {});
+        const main = screen.getByRole('main');
+        expect(main).toHaveClass('hf-takeover-live');
+        expect(screen.getByRole('region', { name: /Hivefall winners.*Solid, Blue team/i })).toBeInTheDocument();
+        expect(screen.getByAltText('Solid team winners')).toHaveAttribute('src', 'https://app.usairsoftfield.com' + photo);
+        const reveal = main.querySelector('.hf-screen');
+        await act(async () => { jest.advanceTimersByTime(4000); });
+        expect(main.querySelector('.hf-screen')).toBe(reveal);
+        state = { ...state, revision: 2, active: false, photoUrl: null, team: null, showId: null };
+        await act(async () => { jest.advanceTimersByTime(4000); });
+        expect(main).not.toHaveClass('hf-takeover-live');
+        expect(main.querySelector('.hf-screen')).toBeNull();
+        expect(screen.getByRole('heading', { name: 'Countdown' })).toBeInTheDocument();
+    } finally {
+        jest.useRealTimers();
+    }
 });
 
 test('opens the selected public map pin and labels it with the round location', async () => {
@@ -285,7 +313,7 @@ test('opens the selected public map pin and labels it with the round location', 
     fireEvent.click(screen.getByRole('button', { name: 'Show Briefing on map' }));
     expect(solid).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByRole('img', { name: /highlighting Briefing/ })).toBeInTheDocument();
-    expect(request.mock.calls.map(([path]) => path).sort()).toEqual([LIVE_ROUNDS_PATH, briefingPath]);
+    expect(request.mock.calls.map(([path]) => path).sort()).toEqual(['/api/hivefall', LIVE_ROUNDS_PATH, briefingPath]);
 });
 
 test('the staff device can prepare and present a round while a separate TV follows the marks and zoom', async () => {

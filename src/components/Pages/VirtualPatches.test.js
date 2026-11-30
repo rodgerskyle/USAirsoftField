@@ -353,7 +353,8 @@ test('offers the expanded patch collection in the unlocked staff award picker', 
   expect(within(otherPatches).getByRole('option', { name: 'Pocket BBs' })).toHaveValue('pocket-bbs');
   expect(picker).toHaveValue('');
   const patchIds = within(picker).getAllByRole('option').map(option => option.value).filter(Boolean);
-  expect(patchIds).toHaveLength(69);
+  expect(patchIds).toHaveLength(70);
+  expect(within(otherPatches).getByRole('option', { name: 'Hivefall Victor' })).toHaveValue('hivefall-victor');
   for (const milestone of ['ninja-warrior-25', 'ninja-warrior-50', 'bayonet-100']) {
     expect(patchIds).not.toContain(milestone);
   }

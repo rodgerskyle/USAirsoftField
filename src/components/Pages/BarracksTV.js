@@ -13,6 +13,7 @@ import { RoundMapViewer, roundPinLocation } from './FieldRoundMap';
 import { RoundBriefingDisplay } from './RoundBriefing';
 import BarracksPatchCelebrations from './BarracksPatchCelebrations';
 import { fitBarracksScreen } from './barracks-tv-frame';
+import { mountHivefallTV } from './hivefall-display';
 import './FieldRounds.css';
 
 function VotingDisplay({ poll, now }) {
@@ -40,6 +41,8 @@ export default function BarracksTV({ request = requestPublicFieldTool }) {
     const logo = useAppearance()?.theme === 'dark' ? shield : wordmark;
     const { board, error, now, refresh } = useLiveFieldBoard(request);
     const display = useRef(null);
+    const winners = useRef(null);
+    const [hivefallActive, setHivefallActive] = useState(false);
     const [fullscreen, setFullscreen] = useState(false);
     const [fullscreenError, setFullscreenError] = useState('');
     const [briefingActive, setBriefingActive] = useState(false);
@@ -56,6 +59,17 @@ export default function BarracksTV({ request = requestPublicFieldTool }) {
     const safetyBrief = clock?.kind === 'safetyBrief';
 
     useEffect(() => fitBarracksScreen(display.current), [request]);
+
+    useEffect(() => {
+        const origin = 'https://app.usairsoftfield.com';
+        const show = mountHivefallTV(winners.current, {
+            request: options => request('/api/hivefall', options),
+            resolvePhoto: path => /^\/api\/hivefall\?photo=[\da-f-]+$/i.test(path) ? origin + path : null,
+            assetOrigin: origin,
+            onActiveChange: setHivefallActive,
+        });
+        return () => show.destroy();
+    }, [request]);
 
     useEffect(() => {
         function updateFullscreen() {
@@ -78,7 +92,7 @@ export default function BarracksTV({ request = requestPublicFieldTool }) {
     }
 
     return (
-        <main className="field-barracks tv-frame" data-briefing={briefingActive} ref={display}>
+        <main className={'field-barracks tv-frame' + (hivefallActive ? ' hf-takeover-live' : '')} data-briefing={briefingActive} ref={display}>
             <Helmet>
                 <title>USAW Barracks TV</title>
                 <meta name="robots" content="noindex, nofollow" />
@@ -92,6 +106,7 @@ export default function BarracksTV({ request = requestPublicFieldTool }) {
                 </div>
             </header>
             {fullscreenError && <p className="field-barracks-notice" role="status">{fullscreenError}</p>}
+            <div ref={winners} hidden />
             <RoundBriefingDisplay request={request} onActiveChange={setBriefingActive} />
             <div hidden={briefingActive} className="tv-frame-board">
             <div className="tv-frame-content">
