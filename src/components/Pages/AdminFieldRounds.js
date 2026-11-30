@@ -490,7 +490,10 @@ export default function AdminFieldRounds({ request }) {
                 <section className="field-rounds-panel" aria-labelledby="field-rounds-current">
                     <div className="field-rounds-card-header">
                         <h2 id="field-rounds-current" tabIndex={-1}>Current and scheduled rounds</h2>
-                        <a className="btn btn-outline-secondary" href={fieldStaffPaths.tv} target="_blank" rel="noreferrer">Open Barracks TV</a>
+                        <div className="field-rounds-actions">
+                            <a className="btn btn-outline-primary" href="https://app.usairsoftfield.com/#staff/tool/hivefall" target="_blank" rel="noreferrer">Hivefall sectors &amp; winner controls</a>
+                            <a className="btn btn-outline-secondary" href={fieldStaffPaths.tv} target="_blank" rel="noreferrer">Open Barracks TV</a>
+                        </div>
                     </div>
                     {(rounds.active.length > 0 || rounds.upcoming.length > 0) &&
                         <p>Leave Barracks TV open on the display. Choose a round’s briefing map below to present from this device.</p>}

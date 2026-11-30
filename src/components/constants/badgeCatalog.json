@@ -5,6 +5,11 @@
     "description": "Recognized for sportsmanship, kindness, and setting an example for others."
   },
   {
+    "id": "hivefall-victor",
+    "name": "Hivefall Victor",
+    "description": "Awarded to members of the team that wins Operation Hivefall and claims control of the Hive."
+  },
+  {
     "id": "countdown",
     "name": "Countdown",
     "description": "Recognized by staff for taking control of the clock or holding it while the opposing timer runs down."
