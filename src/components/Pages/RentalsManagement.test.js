@@ -50,6 +50,7 @@ function Location() {
 function open(query, rows = [], user = staff, subscribe) {
     let publish;
     const unsubscribe = () => {};
+    onValue.mockClear();
     onValue.mockImplementation((ref, callback, cancel) => {
         if (subscribe?.(ref, callback, cancel)) return unsubscribe;
         if (ref === 'forms') {
@@ -62,6 +63,7 @@ function open(query, rows = [], user = staff, subscribe) {
     });
     const firebase = {
         rentalGroups: () => 'forms',
+        birthdayHolds: () => 'birthdayHolds',
         rentalOptions: () => 'options',
         onAuthUserListener: callback => { callback(user); return unsubscribe; },
     };
@@ -263,4 +265,26 @@ test('customer-kiosk deep links never subscribe to private forms or open the ren
     expect(onValue.mock.calls.filter(([ref])=>ref==='forms')).toHaveLength(0);
     expect(screen.queryByRole('region',{name:'Edit rental'})).toBeNull();
     expect(screen.queryByRole('button',{name:'Hide navigation'})).toBeNull();
+});
+
+test('birthday reservations stay out of a static kiosk session', async () => {
+    open('view=new', [], { ...staff, roles: { WAIVER: true, STATIC: true } });
+    await screen.findByRole('region', { name: 'New rental' });
+    expect(onValue.mock.calls.map(([ref]) => ref)).not.toContain('birthdayHolds');
+});
+
+test('staff can retry a failed reservation read without losing a rental draft', async () => {
+    let attempts = 0;
+    open('view=new', [], staff, (ref, publish, cancel) => {
+        if (ref !== 'birthdayHolds') return false;
+        if (attempts++ === 0) cancel(new Error('read cancelled'));
+        else publish({ exists: () => false });
+        return true;
+    });
+    const name = await screen.findByLabelText('Draft name');
+    fireEvent.change(name, { target: { value: 'Jamie' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry birthday reservations' }));
+    await waitFor(() => expect(screen.queryByText('Couldn’t load birthday rental reservations.')).toBeNull());
+    expect(name).toHaveValue('Jamie');
+    expect(attempts).toBe(2);
 });

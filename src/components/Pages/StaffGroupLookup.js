@@ -1,6 +1,8 @@
 import { partyTypeLabel } from '../constants/partyBookingKey';
 import { groupRentalLink } from '../constants/groupRentalLink';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
+import FirebaseContext from '../Firebase/context';
+import { synchronizeBirthdayGroup } from './Rentals/utils/birthdayGroupVerification';
 import { isGroupCode } from '../constants/groupCode';
 import { groupExperienceLabels } from '../constants/groupExperience';
 import { PartyReadinessSummary, PartyEntryReadiness } from './PartyReadiness';
@@ -59,6 +61,7 @@ function calendarHint() {
 }
 
 export default function StaffGroupLookup({ request, onSelect, onAssigned, onBoardRead, disabled, rosterVersion, checkInRevision, onWorking }) {
+  const firebase = useContext(FirebaseContext);
   const [hint] = useState(calendarHint);
   const [incoming] = useState(incomingGroupId);
   const [data, setData] = useState(null);
@@ -259,10 +262,19 @@ export default function StaffGroupLookup({ request, onSelect, onAssigned, onBoar
       const body = { action, id: group.id, previousPartyKey: group.partyKey || null };
       if (action === 'linkParty') body.partyKey = chosenKey;
       const result = await request(endpoint, { method: 'POST', body, signal });
+      const notice = action === 'linkParty' ? 'Party Calendar schedule confirmed for this group.' : 'Group unlinked. The reservation stays in the Party Calendar.';
+      let warning = '';
+      if (firebase) {
+        try {
+          await synchronizeBirthdayGroup(firebase, result.group);
+        } catch {
+          warning = ' Review the rental hold in the Party Calendar. Its group assignment could not be updated.';
+        }
+      }
       if (signal.aborted) return;
       setData(result);
       clearChoices();
-      setNotice(action === 'linkParty' ? 'Party Calendar schedule confirmed for this group.' : 'Group unlinked. The reservation stays in the Party Calendar.');
+      setNotice(notice + warning);
     });
   }
 

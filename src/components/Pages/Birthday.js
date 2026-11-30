@@ -4,13 +4,14 @@ import './FrontDeskForms.css';
 
 import { withFirebase } from '../Firebase';
 import { withAuthorization } from '../session';
-import { onValue } from "firebase/database";
+import { child, onValue } from 'firebase/database';
 
 import { Container, Col, Breadcrumb, Spinner, Row } from 'react-bootstrap/';
 
 import { Calendar, Views, momentLocalizer } from 'react-big-calendar';
 import 'react-big-calendar/lib/css/react-big-calendar.css';
 import moment from 'moment';
+import { DateTime } from 'luxon';
 
 import { LinkContainer } from 'react-router-bootstrap';
 
@@ -24,7 +25,15 @@ import { Add, Delete, Save } from '@mui/icons-material';
 import PartyBookingCheckInLink from './PartyBookingCheckInLink';
 import { requestStaffFieldTool } from '../constants/fieldStaffApi';
 import { isPartyType, partyTypeLabel } from '../constants/partyBookingKey';
-import { mutatePartyCalendar, newPartyBookingId } from '../constants/partyCalendarRecords';
+import { newPartyBookingId } from '../constants/partyCalendarRecords';
+
+import { mutateCalendarWithBirthdayHold, recoverBirthdayCalendarChange } from '../constants/calendarBirthdayHold';
+import AuthUserContext from '../session/context';
+
+const fieldZone = { zone: 'America/Los_Angeles' };
+const fieldClock = date => DateTime.fromJSDate(date, fieldZone);
+// The calendar grid expects browser-local dates. Keep Pacific wall time on its axes.
+const gridDate = date => fieldClock(date).setZone('local', { keepLocalTime: true }).toJSDate();
 
 function samePartyBooking(left, right) {
     return Boolean(left && right && ['bookingId', 'title', 'size', 'start', 'end', 'organizerFirstName', 'organizerPhone'].every(field => left[field] === right[field]));
@@ -63,6 +72,8 @@ function BookingTime({ label, hour, minute, onHour, onMinute }) {
 }
 
 class Birthday extends Component {
+    static contextType = AuthUserContext;
+
     constructor(props) {
         super(props);
 
@@ -73,7 +84,11 @@ class Birthday extends Component {
             saving: false,
             saveError: '',
             refreshFailures: [],
+            pendingHoldChanges: [],
+            recoveryError: '',
+            recovering: false,
             lastSaved: null,
+            cancellationMessage: '',
             refreshing: false,
             start: null,
             end: null,
@@ -98,12 +113,11 @@ class Birthday extends Component {
 
     // Handles the logic on click for each day on the Calendar
     handleSelect = ({ start }) => {
-        const opens = new Date(start);
-        const closes = new Date(start);
-        opens.setHours(6, 0, 0, 0);
-        closes.setHours(20, 0, 0, 0);
+        const fieldDay = DateTime.fromISO(moment(start).format('YYYY-MM-DD'), fieldZone);
+        const opens = fieldDay.set({ hour: 6 }).toJSDate();
+        const closes = fieldDay.set({ hour: 20 }).toJSDate();
         this.setState({
-            lastSaved: null, partyType: 'airsoft', start: opens, end: closes, startTimeHours: 6, startTimeMinutes: 0,
+            cancellationMessage: '', lastSaved: null, partyType: 'airsoft', start: opens, end: closes, startTimeHours: 6, startTimeMinutes: 0,
             endTimeHours: 20, endTimeMinutes: 0, showDialog: true, saveError: '',
         });
     }
@@ -112,7 +126,7 @@ class Birthday extends Component {
     handleEdit = (event) => {
         // Use the last saved booking for the check-in link while staff edit the form.
         this.setState({
-            lastSaved: null, index: event.index,
+            cancellationMessage: '', lastSaved: null, index: event.index,
             title: event.title ?? '',
             organizerFirstName: event.organizerFirstName ?? '',
             organizerPhone: event.organizerPhone ?? '',
@@ -126,10 +140,10 @@ class Birthday extends Component {
             end: new Date(event.end),
             savedBooking: this.state.obj?.[event.index],
             originalCalendar: this.state.obj,
-            startTimeHours: event.start.getHours(),
-            startTimeMinutes: event.start.getMinutes(),
-            endTimeHours: event.end.getHours(),
-            endTimeMinutes: event.end.getMinutes(),
+            startTimeHours: fieldClock(event.start).hour,
+            startTimeMinutes: fieldClock(event.start).minute,
+            endTimeHours: fieldClock(event.end).hour,
+            endTimeMinutes: fieldClock(event.end).minute,
             editDialog: true,
             saveError: '',
         });
@@ -171,16 +185,25 @@ class Birthday extends Component {
             organizerPhone: this.state.organizerPhone.trim() || null,
         };
         const values = { title, size, ...contact, ...(partyType && { partyType }), receipt, deposit, depositAmt, notes, start: start?.toJSON(), end: end?.toJSON() };
+        const changesRentalWindow = action === 'remove' || (savedBooking && (
+            title.trim() !== savedBooking.title.trim() || Date.parse(values.start) !== Date.parse(savedBooking.start) ||
+            Date.parse(values.end) !== Date.parse(savedBooking.end)
+        ));
+        if (savedBooking?.bookingId && changesRentalWindow && !ROLES.canUseRentalDesk(this.context?.roles)) {
+            this.setState({ saveError: 'Use a staff rental desk account to rename, move, or cancel this booking and update its rental availability.' });
+            return;
+        }
         this.writePending = true;
         this.setState({ saving: true, saveError: '' });
         try {
             if (action === 'create' && !this.draftBookingId) this.draftBookingId = newPartyBookingId();
-            const { bookingId: savedId, refreshBookingIds } = await mutatePartyCalendar(this.props.firebase.calendar(), {
+            const { bookingId: savedId, refreshBookingIds } = await mutateCalendarWithBirthdayHold(this.props.firebase, {
                 action, original: savedBooking, originalCalendar, index, values,
                 bookingId: action === 'create' ? this.draftBookingId : undefined,
             });
             if (this.mounted) {
                 this.resetDialog();
+                if (action === 'remove') this.setState({ cancellationMessage: 'Party canceled. Review any paid rental form and collect gear already picked up.' });
                 if (action !== 'remove') this.setState({ lastSaved: {
                     bookingId: savedId, title, size, ...contact, ...(partyType && { partyType }), start: values.start, end: values.end,
                 } });
@@ -240,36 +263,46 @@ class Birthday extends Component {
         this.setState({ notes: val })
     }
 
+    moveBookingDate = value => {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
+        this.setState(({ start, end }) => {
+            const newDate = DateTime.fromISO(value, fieldZone);
+            if (!start || !end || !newDate.isValid) return null;
+            const days = newDate.diff(fieldClock(start).startOf('day'), 'days').days;
+            return { start: fieldClock(start).plus({ days }).toJSDate(), end: fieldClock(end).plus({ days }).toJSDate() };
+        });
+    };
+
     // Handles start time for calendar selection
     handleStartHour = (val) => {
-        let startTemp = this.state.start
-        startTemp.setHours(val)
-        this.setState({ start: startTemp, startTimeHours: val })
+        this.setState({ start: fieldClock(this.state.start).set({ hour: val }).toJSDate(), startTimeHours: val });
     }
 
     // Handles start time for calendar selection
     handleStartMinutes = (val) => {
-        let startTemp = this.state.start
-        startTemp.setMinutes(val)
-        this.setState({ start: startTemp, startTimeMinutes: val })
+        this.setState({ start: fieldClock(this.state.start).set({ minute: val }).toJSDate(), startTimeMinutes: val });
     }
 
     // Handles start time for calendar selection
     handleEndHour = (val) => {
-        let endTemp = this.state.end
-        endTemp.setHours(val)
-        this.setState({ end: endTemp, endTimeHours: val })
+        this.setState({ end: fieldClock(this.state.end).set({ hour: val }).toJSDate(), endTimeHours: val });
     }
 
     // Handles start time for calendar selection
     handleEndMinutes = (val) => {
-        let endTemp = this.state.end
-        endTemp.setMinutes(val)
-        this.setState({ end: endTemp, endTimeMinutes: val })
+        this.setState({ end: fieldClock(this.state.end).set({ minute: val }).toJSDate(), endTimeMinutes: val });
     }
 
     componentDidMount() {
         this.mounted = true;
+        if (ROLES.canUseRentalDesk(this.context?.roles)) {
+            const guards = child(this.props.firebase.rentals(), 'birthdayCalendarGuards');
+            this.unsubscribeGuards = onValue(guards, snapshot => {
+                this.setState({ pendingHoldChanges: Object.entries(snapshot.val() || {}).filter(([, guard]) => guard?.status === 'pending') });
+            }, () => this.setState({ recoveryError: 'Could not check for interrupted rental hold changes. Reload the calendar to retry.' }));
+        }
+        const target = new URLSearchParams(window.location.search).get('bookingId');
+        let openRequested = /^[a-f0-9]{64}$/.test(target || '');
         this.unsubscribe = onValue(this.props.firebase.calendar(), snapshot => {
             const rows = snapshot.val() || {};
             const events = Object.entries(rows)
@@ -281,13 +314,33 @@ class Birthday extends Component {
                     events, obj: rows, loading: false,
                     lastSaved: samePartyBooking(state.lastSaved, current) ? state.lastSaved : current || null,
                 };
+            }, () => {
+                if (!openRequested) return;
+                openRequested = false;
+                const selected = events.find(event => event.bookingId === target);
+                if (selected) this.handleEdit(selected);
+                else this.setState({ recoveryError: 'This party is no longer on the calendar.' });
             });
         });
     }
 
+    recoverHold = async (id, guard) => {
+        if (this.state.recovering || this.writePending) return;
+        this.setState({ recovering: true, recoveryError: '' });
+        try {
+            await recoverBirthdayCalendarChange(this.props.firebase, id, guard);
+            await this.refreshLinkedGroups(id, this.props.firebase.auth.currentUser.uid);
+        } catch (error) {
+            if (this.mounted) this.setState({ recoveryError: error.message || 'Could not finish the rental hold change. Reload and retry.' });
+        } finally {
+            if (this.mounted) this.setState({ recovering: false });
+        }
+    };
+
     componentWillUnmount() {
         this.mounted = false;
         this.unsubscribe?.();
+        this.unsubscribeGuards?.();
     }
 
     render() {
@@ -335,6 +388,13 @@ class Birthday extends Component {
                             }
                             <Breadcrumb.Item active>Party Calendar</Breadcrumb.Item>
                         </Breadcrumb>
+                        {this.state.cancellationMessage && <p role="status">{this.state.cancellationMessage}</p>}
+                        {this.state.recoveryError && <p role="alert">{this.state.recoveryError}</p>}
+                        {!this.state.saving && this.state.pendingHoldChanges.map(([id, guard]) => <div key={id} className="alert alert-warning">
+                            Rental availability is held while the calendar change for {guard.oldBooking?.title || 'this party'} finishes.{' '}
+                            <button type="button" className="btn btn-outline-primary" disabled={this.state.recovering}
+                                onClick={() => this.recoverHold(id, guard)}>Recover interrupted change</button>
+                        </div>)}
                         {this.state.refreshFailures.length > 0 && <div role="status" className="alert alert-warning">
                             The booking change is saved. Linked group details still need to refresh.{' '}
                             <button type="button" className="btn btn-sm btn-outline-primary" disabled={this.state.refreshing} onClick={this.retryRefresh}>
@@ -348,7 +408,7 @@ class Birthday extends Component {
                         }}>
                             <label>Booking date
                                 <input name="bookingDate" className="form-control" type="date" required
-                                    defaultValue={moment().format('YYYY-MM-DD')} />
+                                    defaultValue={DateTime.now().setZone(fieldZone.zone).toISODate()} />
                             </label>
                             <button type="submit" className="btn btn-primary">Add booking</button>
                         </form>
@@ -359,12 +419,13 @@ class Birthday extends Component {
                                 events={events}
                                 defaultView={VM}
                                 scrollToTime={new Date(1970, 1, 1, 6)}
-                                defaultDate={new Date()}
+                                defaultDate={gridDate(new Date())}
+                                getNow={() => gridDate(new Date())}
                                 onSelectEvent={event => this.handleEdit(event)}
                                 onSelectSlot={this.handleSelect}
                                 titleAccessor={event => `${partyTypeLabel(event.partyType)} · ${event.title}${event.size ? ' (' + event.size + ')' : ''}`}
-                                startAccessor="start"
-                                endAccessor="end"
+                                startAccessor={event => gridDate(event.start)}
+                                endAccessor={event => gridDate(event.end)}
                                 popup
                             />
                         </div>
@@ -374,7 +435,7 @@ class Birthday extends Component {
                                 className="dialog-create-birthday"
                                 onClose={this.handleClose}>
                                 <DialogTitle>
-                                    {`New booking · ${start ? start.toDateString() : ''}`}
+                                    {`New booking · ${start ? fieldClock(start).toLocaleString(DateTime.DATE_MED) : ''} · Pacific time`}
                                 </DialogTitle>
                                 <DialogContent className="content-create-birthday">
                                     {this.state.saveError && <p role="alert" className="alert alert-warning">{this.state.saveError}</p>}
@@ -468,13 +529,17 @@ class Birthday extends Component {
                                 className="dialog-edit-birthday"
                                 onClose={this.handleEditClose}>
                                 <DialogTitle>
-                                    {`Edit booking · ${start ? start.toDateString() : ''}`}
+                                    {`Edit booking · ${start ? fieldClock(start).toLocaleString(DateTime.DATE_MED) : ''} · Pacific time`}
                                 </DialogTitle>
                                 <DialogContent className="content-create-birthday">
                                     {this.state.saveError && <p role="alert" className="alert alert-warning">{this.state.saveError}</p>}
                                     {editDialog && (samePartyBooking(this.state.savedBooking, this.state.obj?.[this.state.index])
                                         ? <PartyBookingCheckInLink firebase={this.props.firebase} booking={savedBooking} organizerContactChanged={bookingChanged} />
                                         : <p role="status">The saved party changed. Reopen it on the calendar to manage its group code.</p>)}
+                                    <label>Party date (Pacific)
+                                        <input className="form-control" type="date" value={start ? fieldClock(start).toISODate() : ''}
+                                            onChange={event => this.moveBookingDate(event.target.value)} />
+                                    </label>
                                     <PartyTypeSelect value={this.state.partyType} onChange={partyType => this.setState({ partyType })} />
                                     <div className="desk-booking-times">
                                         <BookingTime label="Start time" hour={startTimeHours} minute={startTimeMinutes}

@@ -1,12 +1,12 @@
-import { groupRentalLink } from '../constants/groupRentalLink';
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import AuthUserContext from '../session/context';
-import { ADMIN, WAIVER } from '../constants/roles';
+import { ADMIN, WAIVER, canUseRentalDesk } from '../constants/roles';
 import { fieldStaffPaths, requestStaffFieldTool } from '../constants/fieldStaffApi';
 import { isGroupCode } from '../constants/groupCode';
 import { normalizePartyBooking, partyBookingKey } from '../constants/partyBookingKey';
 import { normalizeOrganizerPhone } from '../constants/partyCalendarRecords';
 import './PartyBookingCheckInLink.css';
+import PartyRentalHold from './PartyRentalHold';
 import { PartyReadinessSummary, CopyPartyLink, partyChecklistLink } from './PartyReadiness';
 
 const endpoint = '/api/party-check-in';
@@ -63,7 +63,7 @@ function OrganizerText({ firebase, uid, date, partyKey, token, booking, contactC
   </div>;
 }
 
-function CodeControls({ firebase, uid, date, partyKey, isAdmin, booking, organizerContactChanged }) {
+function CodeControls({ firebase, uid, date, partyKey, isAdmin, booking, organizerContactChanged, rentalDesk }) {
   const [group, setGroup] = useState(undefined);
   const [needsReview, setNeedsReview] = useState(false);
   const [code, setCode] = useState('');
@@ -148,9 +148,6 @@ function CodeControls({ firebase, uid, date, partyKey, isAdmin, booking, organiz
         </>}
         {group.readiness && <button type="button" className="btn btn-outline-primary" onClick={() => request('load')}>Refresh party readiness</button>}
       </>}
-      {group.id && group.date === date && !needsReview && !error && !busy &&
-        <><a href={groupRentalLink(group.id, isAdmin)} target="_blank" rel="noopener noreferrer">Open rental form</a>{' '}
-        <a href={groupRentalLink(group.id, isAdmin, 'return')} target="_blank" rel="noopener noreferrer">Swaps &amp; returns</a></>}
       {isAdmin && group.id && <a href={`/admin/field/groups?group=${encodeURIComponent(group.id)}`} target="_blank" rel="noopener noreferrer">Manage this group <span className="visually-hidden">(opens in a new tab)</span></a>}
     </>}
     {group === null && <>
@@ -164,6 +161,9 @@ function CodeControls({ firebase, uid, date, partyKey, isAdmin, booking, organiz
         <button type="submit" className="btn btn-outline-primary" disabled={busy}>Create group code</button></form>
       <small>Create the checklist before the party and share it with the organizer. The group code uses the public name and booked party size.</small>
     </>}
+    {rentalDesk && <PartyRentalHold firebase={firebase} booking={booking} group={group} isAdmin={isAdmin}
+      showRentalLinks={group?.id && group.date === date && !needsReview && !error && !busy}
+      disabled={busy || Boolean(error) || needsReview || organizerContactChanged || group === undefined} />}
     {busy && <p role="status">{group === undefined ? 'Looking up the party’s group…' : 'Updating the party’s group…'}</p>}
     {message && <p role="status">{message}</p>}
     {error && <div role="alert"><p>{error}</p><button type="button" className="btn btn-outline-primary" disabled={busy} onClick={() => request('load')}>Refresh group status</button></div>}
@@ -192,7 +192,7 @@ export default function PartyBookingCheckInLink({ firebase, booking, afterSave =
   return <section className="party-booking-code" aria-label="Party group check-in">
     <h3>{afterSave ? 'Party saved' : 'Group check-in'}</h3>
     {afterSave && <p>{booking.title}</p>}
-    {selected?.key ? <CodeControls key={uid + selected.key} firebase={firebase} uid={uid} isAdmin={isAdmin} booking={booking} organizerContactChanged={organizerContactChanged} date={selected.date} partyKey={selected.key} /> : <p role="status">{selected || !normalizePartyBooking(booking) ? 'A valid saved booking is needed to manage its group code. Reopen the Party Calendar entry to check its details.' : 'Opening group details…'}</p>}
+    {selected?.key ? <CodeControls key={uid + selected.key} rentalDesk={canUseRentalDesk(account.roles)} firebase={firebase} uid={uid} isAdmin={isAdmin} booking={booking} organizerContactChanged={organizerContactChanged} date={selected.date} partyKey={selected.key} /> : <p role="status">{selected || !normalizePartyBooking(booking) ? 'A valid saved booking is needed to manage its group code. Reopen the Party Calendar entry to check its details.' : 'Opening group details…'}</p>}
     {isAdmin && selected && <CheckInLink date={selected.date} partyKey={selected.key} />}
   </section>;
 }
