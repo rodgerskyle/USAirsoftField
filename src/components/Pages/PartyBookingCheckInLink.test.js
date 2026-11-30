@@ -95,3 +95,39 @@ test('calendar staff can copy a separate private organizer checklist for a confi
   expect(await screen.findByLabelText('Copy this private link')).toHaveValue('https://www.usairsoftfield.com/group-check-in#organizer/' + organizerToken);
   expect(screen.queryByRole('button',{name:/Copy guest checklist/})).toBeNull();
 });
+
+test('staff can text the confirmed organizer once using the saved booking contact', async () => {
+  const token = 'e'.repeat(64);
+  const contact = { organizerFirstName: 'Jamie', organizerPhone: '(530) 555-0123' };
+  fetch.mockResolvedValueOnce(response({ group: { ...linked, organizerToken: token } }));
+  let finish;
+  const send = jest.fn(() => new Promise(resolve => { finish = resolve; }));
+  const client = { ...firebase, sendPartyOrganizerText: () => send };
+  const record = { ...booking, ...contact };
+  const renderBooking = changed => <AuthUserContext.Provider value={{ uid: staff.uid, roles: { WAIVER: true } }}>
+    <PartyBookingCheckInLink firebase={client} booking={record} organizerContactChanged={changed} />
+  </AuthUserContext.Provider>;
+  const { rerender } = render(renderBooking(true));
+  expect(await screen.findByRole('button', { name: 'Text organizer link' })).toBeDisabled();
+  rerender(renderBooking(false));
+  const button = await screen.findByRole('button', { name: 'Text organizer link' });
+  expect(screen.getByText(/Recipient: Jamie.*0123/)).toBeVisible();
+  fireEvent.click(button);
+  fireEvent.click(button);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send).toHaveBeenCalledWith({
+    date: linked.date, partyKey: new URL(fetch.mock.calls[0][0]).searchParams.get('partyKey'),
+    expectedPhone: '+15305550123', expectedFirstName: 'Jamie', expectedOrganizerToken: token,
+  });
+  await act(async () => finish({ data: { status: 'accepted', lastFour: '0123' } }));
+  expect(await screen.findByText(/Text accepted for Jamie.*0123/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Text organizer link' })).toBeDisabled();
+});
+
+test('a booking without an organizer number still supports private copy and explains how to enable texting', async () => {
+  fetch.mockResolvedValueOnce(response({ group: { ...linked, organizerToken: 'a'.repeat(64) } }));
+  render(view('ADMIN'));
+  expect(await screen.findByRole('button', { name: 'Text organizer link' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Copy organizer link' })).toBeEnabled();
+  expect(screen.getByText(/Save the organizer’s first name and mobile number/)).toBeVisible();
+});
