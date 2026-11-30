@@ -1,9 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { child, onValue } from 'firebase/database';
 import { groupRentalLink } from '../constants/groupRentalLink';
 import { armoryFieldDay } from './Rentals/utils/armoryQueue';
-import { confirmableBirthdayUnits, releaseBirthdayHold, saveBirthdayHold } from './Rentals/utils/birthdayHolds';
+import { confirmableBirthdayUnits, planBirthdayHold, releaseBirthdayHold, saveBirthdayHold } from './Rentals/utils/birthdayHolds';
 import { rentalRows } from './Rentals/utils/openRental';
+import { confirmInventoryChange } from './Rentals/utils/confirmInventoryChange';
+import { birthdayWindow, holdChangeLines, verifyBirthdayReview } from './Rentals/utils/birthdayInventoryReview';
 
 function HoldEditor({ firebase, desk, booking, group, disabled, mismatch, hold, report }) {
   const items = rentalRows(hold?.items);
@@ -48,9 +50,12 @@ function HoldEditor({ firebase, desk, booking, group, disabled, mismatch, hold, 
     report('');
     try {
       if (release) {
-        await releaseBirthdayHold(firebase.rentals(), booking.bookingId, hold.revision);
+        const lines = holdChangeLines(hold, null);
+        if (!confirmInventoryChange('Release unused rentals for ' + booking.title + '?', [birthdayWindow(booking), ...lines])) return;
+        await releaseBirthdayHold(firebase.rentals(), booking.bookingId, hold.revision,
+          current => verifyBirthdayReview(lines, holdChangeLines(current.birthdayHolds?.[booking.bookingId], null)));
       } else {
-        await saveBirthdayHold(firebase.rentals(), {
+        const holdDraft = {
           bookingId: booking.bookingId, title: booking.title, start: booking.start, end: booking.end,
           groupId: group?.id || hold?.groupId || null,
           guestRequestsAtConfirmation: Number.isSafeInteger(requestedGuests) ? requestedGuests :
@@ -58,7 +63,14 @@ function HoldEditor({ firebase, desk, booking, group, disabled, mismatch, hold, 
           items: rows.filter(row => Number(row.requested) > 0).map(row => ({
             value: row.option.value, requested: Number(row.requested), quantity: Number(row.confirmed),
           })),
-        }, hold?.revision ?? null);
+        };
+        const id = booking.bookingId;
+        const expected = hold?.revision ?? null;
+        const next = planBirthdayHold(desk, holdDraft, expected, 'preview');
+        const lines = holdChangeLines(hold, next.birthdayHolds[id]);
+        if (lines.length && !confirmInventoryChange('Change reserved rentals for ' + booking.title + '?', [birthdayWindow(booking), ...lines])) return;
+        await saveBirthdayHold(firebase.rentals(), holdDraft, expected, (current, updated) =>
+          verifyBirthdayReview(lines, holdChangeLines(current.birthdayHolds?.[id], updated.birthdayHolds[id])));
       }
       report(release ? 'Unused rental hold released.' : 'Rental quantities saved.');
     } catch (error) {
@@ -102,6 +114,7 @@ export default function PartyRentalHold({ firebase, booking, group, disabled, is
   const [lookupError, setLookupError] = useState(false);
   const [hold, setHold] = useState(undefined);
   const [linkError, setLinkError] = useState('');
+  const [linkReview, setLinkReview] = useState(null);
   const [retry, setRetry] = useState(0);
   const id = booking.bookingId;
   const groupId = group?.id;
@@ -124,16 +137,45 @@ export default function PartyRentalHold({ firebase, booking, group, disabled, is
     return () => subscriptions.forEach(unsubscribe => unsubscribe());
   }, [firebase, id, open, retry]);
 
+  const link = useCallback((approved = []) => {
+    return saveBirthdayHold(firebase.rentals(), { ...hold, groupId }, hold.revision, (desk, next) => {
+      const lines = holdChangeLines(hold, next.birthdayHolds[id]);
+      const scheduled = Object.entries(next.group || {}).filter(([key, form]) =>
+        form?.birthdayHoldId === id && desk.group?.[key]?.birthdayHoldId !== id &&
+        (rentalRows(form.available).length || rentalRows(form.participants).some(person => rentalRows(person.rentals).length)));
+      if (scheduled.length) lines.push('Apply this party time to ' + scheduled.length + ' existing equipment rental form' + (scheduled.length === 1 ? '.' : 's.'));
+      if (JSON.stringify(lines) !== JSON.stringify(approved)) {
+        const error = new Error('Review the existing rental forms before linking this hold.');
+        error.review = lines;
+        throw error;
+      }
+    });
+  }, [firebase, groupId, hold, id]);
+
   useEffect(() => {
     setLinkError('');
+    setLinkReview(null);
     if (!needsLink || disabled || lookupError) return undefined;
     let current = true;
-    // Bind a pre-roster hold to the verified party without changing its quantities.
-    saveBirthdayHold(firebase.rentals(), { ...hold, groupId }, hold.revision).catch(error => {
-      if (current) setLinkError(error.message || 'Could not connect the rental hold to this group.');
+    link().catch(error => {
+      if (!current) return;
+      if (error.review?.length) setLinkReview(error.review);
+      else setLinkError(error.message || 'Could not connect the rental hold to this group.');
     });
     return () => { current = false; };
-  }, [disabled, firebase, groupId, hold, lookupError, needsLink, retry]);
+  }, [disabled, link, lookupError, needsLink, retry]);
+
+  async function confirmLink() {
+    if (!linkReview || !confirmInventoryChange('Link existing rentals to ' + booking.title + '?', [birthdayWindow(booking), ...linkReview])) return;
+    const approved = linkReview;
+    setLinkReview(null);
+    try {
+      await link(approved);
+    } catch (error) {
+      if (error.review?.length) setLinkReview(error.review);
+      else setLinkError(error.message || 'Could not connect the rental hold to this group.');
+    }
+  }
 
   const requestedGuests = group?.readiness?.rentalsRequested;
   const previous = hold?.guestRequestsAtConfirmation;
@@ -147,7 +189,9 @@ export default function PartyRentalHold({ firebase, booking, group, disabled, is
     {Number.isSafeInteger(requestedGuests) && Number.isSafeInteger(previous) && previous !== requestedGuests &&
       <p><strong>Rental requests changed from {previous} to {requestedGuests} guests. Review the confirmed quantities.</strong></p>}
     {mismatch && !disabled && <p role="alert">This hold is assigned to a different group. Verify the calendar link or release the unused hold and confirm new quantities for this group.</p>}
-    {needsLink && !disabled && !linkError && <p role="status">Connecting the existing hold to this group…</p>}
+    {needsLink && !disabled && !linkError && (linkReview
+      ? <button type="button" onClick={confirmLink}>Link existing rental gear to hold</button>
+      : <p role="status">Connecting the existing hold to this group…</p>)}
     {(lookupError || linkError) && <p role="alert">{linkError || 'Could not load rental availability.'}{' '}
       <button type="button" onClick={() => setRetry(value => value + 1)}>Retry rental lookup</button></p>}
     {open && (!id ? <p>Update this older calendar entry once to enable rental holds.</p>
