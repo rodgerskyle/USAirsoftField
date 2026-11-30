@@ -1,3 +1,4 @@
+import { confirmInventoryChange } from './utils/confirmInventoryChange';
 import { readBirthdayGroupProof } from './utils/birthdayGroupVerification';
 import { Chip, CircularProgress } from '@mui/material';
 import Box from '@mui/material/Box';
@@ -22,11 +23,11 @@ import { v4 as uuid } from 'uuid';
 import { withFirebase } from '../../Firebase';
 import GroupRentalPicker from './GroupRentalPicker';
 import { isCheckInRenter } from './utils/checkInRenter';
-import { editRentalInventory } from './utils/editRentalInventory';
+import { editRentalInventory, unassignedRentalQuantities } from './utils/editRentalInventory';
 import { GearMovementTimes } from './GearMovementTimes';
 import { availableDeskUnits } from './utils/birthdayHolds';
 import { armoryPeople, changeEquipment, gearRows, reservationQuantity } from './utils/rentalGear';
-import { importRentalParticipants, changeOpenRental, renameRentalParticipant, rentalIdentity, rentalParticipants, rentalRows } from './utils/openRental';
+import { appendRentalRow, previewGroupClaim, importRentalParticipants, changeOpenRental, renameRentalParticipant, rentalIdentity, rentalParticipants, rentalRows } from './utils/openRental';
 
 import '../../../App.css';
 import { get, query, orderByKey, startAt, startAfter, endAt, orderByChild, limitToFirst, limitToLast, ref as dbRef } from "firebase/database";
@@ -375,8 +376,7 @@ function EquipmentNumberField({ rental, movement, label, canIssue: active, onSav
         setSaving(true);
         setError('');
         try {
-            await onSave(number.trim());
-            discard();
+            if (await onSave(number.trim()) !== false) discard();
         } catch (failure) {
             setError(failure.message || 'Could not save this equipment number. Try again.');
         } finally {
@@ -447,27 +447,6 @@ const ParticipantCard = ({ participant, equipment, fromCheckIn, returnToCheckIn,
         }
     }
 
-    // Get unique rentals with counts
-    const getUniqueRentals = () => {
-        // Return empty array if availableRentals is null/undefined or not an array
-        if (!availableRentals || !Array.isArray(availableRentals)) {
-            return [];
-        }
-
-        return availableRentals.reduce((acc, rental) => {
-            const existingRental = acc.find(item => item.value === rental.value);
-            if (existingRental) {
-                existingRental.count += 1;
-            } else {
-                acc.push({
-                    ...rental,
-                    count: 1
-                });
-            }
-            return acc;
-        }, []);
-    };
-
     return (
         <Paper className={'participant-card' + (fromCheckIn ? ' participant-card-checkin' : '')} elevation={2} key={index}>
             {fromCheckIn && <p className="participant-checkin-label">Selected at check-in</p>}
@@ -519,13 +498,12 @@ const ParticipantCard = ({ participant, equipment, fromCheckIn, returnToCheckIn,
                 <Paper className="rental-menu">
                     <div className="rental-menu-items">
                         {!availableRentals?.length && <p>No equipment available on this rental form.</p>}
-                        {getUniqueRentals().map((rental, rentalIndex) => (
+                        {(availableRentals || []).map((rental, rentalIndex) => (
                             <MUIButton
                                 key={rentalIndex}
                                 variant="outlined"
-                                onClick={() => {
-                                    onAddRental(index, rental);
-                                    setShowRentalMenu(false);
+                                onClick={async () => {
+                                    if (await onAddRental(index, rental) !== false) setShowRentalMenu(false);
                                 }}
                                 className="rental-menu-item"
                                 startIcon={<Add />}
@@ -581,16 +559,10 @@ const SizeEditModal = ({ open, onClose, currentSize, onSave }) => {
     );
 };
 
-const InventoryEditModal = ({ onClose, available, onSave, currentOptions, availableUnits, createRequestId, saving, catalogPending }) => {
+const InventoryEditModal = ({ onClose, available, onSave, currentOptions, availableUnits, createRequestId, saving, catalogPending, error }) => {
     const options = rentalRows(currentOptions);
-    const [inventory, setInventory] = useState(() => {
-        const grouped = Object.create(null);
-        for (const item of rentalRows(available)) {
-            const option = options.find(entry => entry.value === item.value);
-            grouped[item.value] = (grouped[item.value] || 0) + reservationQuantity({ createRequestId }, item, option);
-        }
-        return grouped;
-    });
+    const [before] = useState(() => unassignedRentalQuantities(available, { createRequestId }, currentOptions));
+    const [inventory, setInventory] = useState(before);
     const [selectedRental, setSelectedRental] = useState('');
     const otherOptions = options.filter(option => !Object.prototype.hasOwnProperty.call(inventory, option.value));
     const canAdd = !catalogPending && otherOptions.some(option => option.value === selectedRental && availableUnits(option) > 0);
@@ -627,6 +599,7 @@ const InventoryEditModal = ({ onClose, available, onSave, currentOptions, availa
                 color: 'var(--admin-text)'
             }}>
                 <Typography variant="h6" mb={2}>Edit Available Inventory</Typography>
+                {error && <p role="alert">{error}</p>}
 
                 {/* Add New Rental Type */}
                 <Box sx={{ mb: 3, display: 'flex', gap: 1 }}>
@@ -690,7 +663,7 @@ const InventoryEditModal = ({ onClose, available, onSave, currentOptions, availa
 
                 <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, mt: 2 }}>
                     <Button onClick={onClose} disabled={saving}>Cancel</Button>
-                    <Button variant="contained" disabled={saving || catalogPending} onClick={() => onSave(inventory)}>Save Changes</Button>
+                    <Button variant="contained" disabled={saving || catalogPending} onClick={() => onSave(inventory, before)}>Save Changes</Button>
                 </Box>
             </Paper>
         </Modal>
@@ -698,7 +671,7 @@ const InventoryEditModal = ({ onClose, available, onSave, currentOptions, availa
 };
 
 function copyParticipants(participants) {
-    return participants.map(person => ({ ...person, rentals: (person.rentals || []).map(item => ({ ...item })) }));
+    return participants.map(person => ({ ...person, rentals: [...(person.rentals || [])] }));
 }
 
 class EditSelectedForm extends Component {
@@ -1201,19 +1174,44 @@ class EditSelectedForm extends Component {
         const { firebase, uid, canImportGroup, form } = this.props;
         if (!canImportGroup || !uid || uid !== firebase.auth.currentUser?.uid) throw new Error('Sign in to the rental desk again.');
         const groupProof = await readBirthdayGroupProof(firebase, group, this.props.birthdayHolds);
-        await importRentalParticipants(firebase.rentals(), form.key, group, entries, rentalIdentity(form), groupProof);
+        const desk = { group: Object.fromEntries((this.props.rentalForms || []).map(row => [row.key, row])),
+            birthdayHolds: this.props.birthdayHolds, options: this.props.rentalOptions };
+        const claim = previewGroupClaim(desk, form.key, group, groupProof);
+        if (claim && !confirmInventoryChange('Use birthday-reserved gear for ' + form.name + '?',
+            claim.items.map(item => (item.label || item.value) + ' · ' + item.from + ' → ' + item.to + ' claimed by ' + claim.title))) return false;
+        await importRentalParticipants(firebase.rentals(), form.key, group, entries, rentalIdentity(form), groupProof, claim);
     };
 
     // A second desk can add arrivals while equipment is being issued. Keep newer
     // participants, and reject changes to rows or inventory that this desk edited.
-    saveRoster = (fields) => {
+    saveRoster = (fields, removedPerson = -1) => {
         const { form, firebase } = this.props;
         return changeOpenRental(firebase.rentalGroup(form.key), current => {
             const previous = form.participants ?? [];
             const latest = rentalParticipants(current.participants);
             if (latest.length < previous.length || JSON.stringify(latest.slice(0, previous.length)) !== JSON.stringify(previous)) return;
             if (fields.available && JSON.stringify(rentalRows(current.available)) !== JSON.stringify(form.available ?? [])) return;
-            return { ...current, ...fields, participants: [...fields.participants, ...latest.slice(previous.length)] };
+            // Display rows are dense. Keep Firebase person and equipment keys so
+            // movements recorded against legacy or sparse keys stay with their owner.
+            const people = Array.isArray(current.participants) || !current.participants ? [...(current.participants || [])] : { ...current.participants };
+            const originalKeys = Object.keys(people).filter(key => people[key]);
+            let index = 0;
+            for (let i = 0; i < previous.length; i++) {
+                const key = originalKeys[i];
+                if (i === removedPerson) { delete people[key]; continue; }
+                const changed = fields.participants[index++];
+                const oldUnits = previous[i].rentals;
+                if (oldUnits.length === changed.rentals.length && oldUnits.every((unit, j) => unit === changed.rentals[j])) continue;
+                const units = Array.isArray(people[key].rentals) || !people[key].rentals ? [...(people[key].rentals || [])] : { ...people[key].rentals };
+                const keys = Object.keys(units).filter(k => units[k]);
+                oldUnits.forEach((unit, j) => { if (!changed.rentals.includes(unit)) delete units[keys[j]]; });
+                for (const unit of changed.rentals) {
+                    if (!oldUnits.includes(unit)) appendRentalRow(units, unit);
+                }
+                people[key] = { ...people[key], rentals: units };
+            }
+            for (const person of fields.participants.slice(index)) appendRentalRow(people, person);
+            return { ...current, ...fields, participants: people };
         }, rentalIdentity(form));
     };
 
@@ -1302,11 +1300,15 @@ class EditSelectedForm extends Component {
                 updatedAvailableList.push({
                     ...rental,
                     id: rental.id || uuid(),
+                    ...(Number(rental.amount) > 1 && { amount: 1 }),
                     number: '', // Reset number
                     checked: false // Reset checked status
                 });
             });
         }
+
+        if (removedParticipant.rentals.length && !confirmInventoryChange('Remove ' + removedParticipant.name + ' from this form?',
+            removedParticipant.rentals.map(item => '1 ' + (item.label || item.value) + ' · return to unassigned gear on this form'))) return;
 
         // Remove the participant
         updatedParticipants.splice(index, 1);
@@ -1315,8 +1317,8 @@ class EditSelectedForm extends Component {
         this.saveRoster({
             participants: updatedParticipants,
             available: updatedAvailableList
-        }).catch(error => {
-            console.error("Error deleting participant:", error);
+        }, index).catch(error => {
+            this.setState({ error: error.message || "Failed to remove the participant." });
         });
     }
 
@@ -1340,12 +1342,16 @@ class EditSelectedForm extends Component {
             const removedRental = updatedParticipants[participantIndex].rentals[rentalIndex];
 
             // Remove rental from participant
+            if (!confirmInventoryChange('Unassign equipment from ' + participants[participantIndex].name + '?', [
+                '1 ' + (removedRental.label || removedRental.value) + ' · return to unassigned gear on this form',
+            ])) return;
             updatedParticipants[participantIndex].rentals.splice(rentalIndex, 1);
 
             // Reset rental properties and add back to available list
             const returnedRental = {
                 ...removedRental,
                 id: removedRental.id || uuid(),
+                ...(Number(removedRental.amount) > 1 && { amount: 1 }),
                 number: '', // Reset number
                 checked: false // Reset checked status
             };
@@ -1366,35 +1372,21 @@ class EditSelectedForm extends Component {
 
     handleEditRentalNumber = (participantIndex, rentalIndex, number) => {
         const { form, firebase } = this.props;
-        const row = gearRows(form).find(item => item.personKey === String(participantIndex) && item.unitKey === String(rentalIndex));
+        const row = this.props.equipmentByParticipant?.[participantIndex]?.[rentalIndex] || gearRows(form).find(item => item.personKey === String(participantIndex) && item.unitKey === String(rentalIndex));
         if (!row || !form.complete) throw new Error('Reopen the activated rental form to number this item.');
+        if (String(row.number || '') === number) return false;
+        const mode = form.armoryVersion === 1 ? 'Stage' : 'Issue';
+        if (!confirmInventoryChange(mode + ' equipment for ' + row.name + '?', [
+            (row.label || row.value) + ' · ' + (row.number ? '#' + row.number : 'Unnumbered') + ' → #' + number,
+        ])) return false;
         return changeEquipment(firebase, form, [row], 'assign', number, false, { birthdayHolds: this.props.birthdayHolds });
     };
 
     getAvailableItemsSummary = () => {
-        const availableList = this.props.form.available;
-
-        // Return empty array if availableList is null/undefined
-        if (!availableList || !Array.isArray(availableList)) {
-            return [];
-        }
-
-        // Create a summary of available items by counting occurrences
-        const summary = availableList.reduce((acc, item) => {
-            const existingItem = acc.find(i => i.value === item.value);
-            if (existingItem) {
-                existingItem.count += 1;
-            } else {
-                acc.push({
-                    label: item.label,
-                    value: item.value,
-                    count: 1
-                });
-            }
-            return acc;
-        }, []);
-
-        return summary;
+        const form = this.props.form;
+        const counts = unassignedRentalQuantities(form.available, form, this.props.rentalOptions);
+        const types = new Map(rentalRows(form.available).map(item => [String(item.value), item]));
+        return Object.keys(counts).map(value => ({ ...types.get(value), count: counts[value] }));
     };
 
     handleAddRental = async (participantIndex, rental) => {
@@ -1416,17 +1408,10 @@ class EditSelectedForm extends Component {
         const similarItems = updatedAvailableList.filter(item => item.value === rental.value);
 
         if (similarItems.length > 0) {
-            // Remove one instance of this rental type
-            const removeIndex = updatedAvailableList.findIndex(item => item.value === rental.value);
-            const [removedRental] = updatedAvailableList.splice(removeIndex, 1);
-
-            // Add to participant's rentals
-            participant.rentals.push({
-                ...removedRental,
-                id: removedRental.id || uuid(),
-                number: '',
-                checked: false
-            });
+            if (!confirmInventoryChange('Assign equipment to ' + participant.name + '?', [
+                '1 ' + (rental.label || rental.value) + ' · move from unassigned gear on this form',
+            ])) return false;
+            participant.rentals.push(this.takeAvailableUnit(updatedAvailableList, rental.value));
 
             try {
                 await this.saveRoster({ participants: updatedParticipants, available: updatedAvailableList });
@@ -1442,80 +1427,43 @@ class EditSelectedForm extends Component {
         }
     };
 
+    takeAvailableUnit = (available, value) => {
+        const index = available.findIndex(item => item.value === value);
+        const item = available[index];
+        const option = rentalRows(this.props.rentalOptions).find(row => row.value === value);
+        const count = reservationQuantity(this.props.form, item, option);
+        if (count > 1) {
+            available[index] = { ...item, amount: count - 1 };
+            return { ...item, id: uuid(), amount: 1, number: '', checked: false };
+        }
+        available.splice(index, 1);
+        return { ...item, id: item.id || uuid(), number: '', checked: false };
+    };
+
     handleApplyToAll = async () => {
-        if (this.props.form.participants?.some(person=>person.armoryIssuedAt)) {
-            this.setState({error:'Assign new requests individually. Issued equipment can be changed through Swaps & returns.'});
-            return;
-        }
         const { participants, available } = this.props.form;
-
-        if (!participants || !available || participants.length === 0 || available.length === 0) {
-            console.log('No participants or available rentals to distribute');
+        if (participants?.some(person => person.armoryIssuedAt)) {
+            this.setState({ error: 'Assign new requests individually. Issued equipment can be changed through Swaps & returns.' });
             return;
         }
-
-        try {
-            const updatedParticipants = copyParticipants(participants);
-            let updatedAvailableList = [...available];
-
-            // Group available items by type
-            const availableByType = updatedAvailableList.reduce((acc, item) => {
-                if (!acc[item.value]) {
-                    acc[item.value] = [];
-                }
-                acc[item.value].push(item);
-                return acc;
-            }, {});
-
-            // For each type of rental
-            for (const [rentalType, items] of Object.entries(availableByType)) {
-                // For each available item of this type
-                for (const item of items) {
-                    // Find first participant without this type of rental
-                    const participantIndex = updatedParticipants.findIndex(participant => {
-                        const hasThisRentalType = participant.rentals?.some(rental =>
-                            rental.value === rentalType
-                        );
-                        return !hasThisRentalType;
-                    });
-
-                    // If we found a participant who needs this rental
-                    if (participantIndex !== -1) {
-                        // Remove item from available list
-                        const removeIndex = updatedAvailableList.findIndex(available =>
-                            available.id === item.id
-                        );
-                        const [removedRental] = updatedAvailableList.splice(removeIndex, 1);
-
-                        // Initialize rentals array if needed
-                        if (!updatedParticipants[participantIndex].rentals) {
-                            updatedParticipants[participantIndex].rentals = [];
-                        }
-
-                        // Add to participant's rentals
-                        updatedParticipants[participantIndex].rentals.push({
-                            ...removedRental,
-                            id: removedRental.id || uuid(),
-                            number: '',
-                            checked: false
-                        });
-
-                        console.log(`Added ${rentalType} to participant ${participantIndex + 1}`);
-                    }
-                }
+        if (!participants?.length || !available?.length) return;
+        const updatedParticipants = copyParticipants(participants);
+        const unassigned = [...available];
+        const lines = [];
+        for (const value of new Set(available.map(item => item.value))) {
+            for (const person of updatedParticipants) {
+                if (!unassigned.some(item => item.value === value)) break;
+                if (person.rentals.some(item => item.value === value)) continue;
+                const unit = this.takeAvailableUnit(unassigned, value);
+                person.rentals.push(unit);
+                lines.push('1 ' + (unit.label || value) + ' → ' + person.name);
             }
-
-            // Update firebase
-            await this.saveRoster({
-                participants: updatedParticipants,
-                available: updatedAvailableList
-            });
-
-            console.log('Successfully distributed rentals to participants');
-
+        }
+        if (!lines.length || !confirmInventoryChange('Assign unassigned equipment on ' + this.props.form.name + '?', lines)) return;
+        try {
+            await this.saveRoster({ participants: updatedParticipants, available: unassigned });
         } catch (error) {
-            console.error('Error applying rentals to all:', error);
-            this.setState({ error: 'Failed to apply rentals to all participants' });
+            this.setState({ error: error.message || 'Failed to assign the selected equipment.' });
         }
     };
 
@@ -1657,18 +1605,31 @@ class EditSelectedForm extends Component {
         }
     };
 
-    handleInventoryUpdate = async quantities => {
+    handleInventoryUpdate = async (quantities, before) => {
         if (!this.state.inventoryReview || this.savingInventory) return;
+        const labels = new Map(rentalRows(this.props.rentalOptions).map(option => [String(option.value), option.label]));
+        const changes = [];
+        for (const value of new Set([...Object.keys(before), ...Object.keys(quantities)])) {
+            const from = before[value] || 0;
+            const to = quantities[value] || 0;
+            if (from !== to) changes.push((labels.get(value) || value) + ' · ' + from + ' → ' + to + ' unassigned (' +
+                (to > from ? 'reserve ' : 'release ') + Math.abs(to - from) + ')');
+        }
+        if (!changes.length) {
+            this.setState({ showInventoryEdit: false, inventoryReview: null });
+            return;
+        }
+        if (!confirmInventoryChange('Change reserved equipment for ' + this.props.form.name + '?', changes)) return;
         this.savingInventory = true;
         this.setState({ savingInventory: true, error: null });
         try {
-            await editRentalInventory(this.props.firebase.rentals(), this.state.inventoryReview, quantities, {
+            await editRentalInventory(this.props.firebase.rentals(), { ...this.state.inventoryReview, before }, quantities, {
                 firebase: this.props.firebase, group: this.props.form.checkInGroup,
                 birthdayHolds: this.props.birthdayHolds, catalog: this.props.rentalOptions,
             });
             this.setState({ showInventoryEdit: false, inventoryReview: null });
         } catch (error) {
-            this.setState({ showInventoryEdit: false, inventoryReview: null, error: error.message || 'Failed to update inventory.' });
+            this.setState({ error: error.message || 'Failed to update inventory.' });
         } finally {
             this.savingInventory = false;
             this.setState({ savingInventory: false });
@@ -1695,6 +1656,7 @@ class EditSelectedForm extends Component {
         const filteredWaivers = this.getFilteredWaivers();
         const player = this.props.checkedInPlayer;
         const equipment = this.props.equipmentByParticipant || armoryPeople(this.props.form).map(person => person.rows);
+        const availableSummary = this.getAvailableItemsSummary();
         const displayed = (this.props.form.participants || []).map((participant, index) =>
             ({ participant, index, selected: isCheckInRenter(participant, player) }));
         if (player) displayed.sort((a, b) => Number(b.selected) - Number(a.selected));
@@ -1732,7 +1694,7 @@ class EditSelectedForm extends Component {
                 <Paper className="available-rentals-summary">
                     <Typography variant="h6">Available Rentals</Typography>
                     <div className="summary-chips">
-                        {this.getAvailableItemsSummary().map(item => (
+                        {availableSummary.map(item => (
                             <Chip
                                 key={item.label}
                                 label={`${item.label} (${item.count})`}
@@ -1782,7 +1744,7 @@ class EditSelectedForm extends Component {
                             onRemoveRental={this.handleRemoveRental}
                             onAddRental={this.handleAddRental}
                             onEditRentalNumber={this.handleEditRentalNumber}
-                            availableRentals={this.props.form?.available}
+                            availableRentals={availableSummary}
                         />
                     ))}
                 </div>
@@ -1836,7 +1798,7 @@ class EditSelectedForm extends Component {
                     onSave={this.handleSizeUpdate}
                 />
 
-                {this.state.showInventoryEdit && <InventoryEditModal
+                {this.state.showInventoryEdit && <InventoryEditModal error={this.state.error}
                     catalogPending={this.props.catalogPending}
                     onClose={() => { if (!this.savingInventory) this.setState({ showInventoryEdit: false, inventoryReview: null }); }}
                     saving={this.state.savingInventory}

@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { groupRentalLink } from '../../constants/groupRentalLink';
 import { armoryFieldDay } from './utils/armoryQueue';
+import { holdChangeLines, verifyBirthdayReview } from './utils/birthdayInventoryReview';
 import { releaseBirthdayHold } from './utils/birthdayHolds';
 import { rentalRows } from './utils/openRental';
 import { gearRows, reservationQuantity } from './utils/rentalGear';
@@ -79,14 +80,17 @@ function BirthdayParty({ hold, rentalForms, archivedForms, options, isAdmin, fir
     const rows = equipmentCounts(hold, active, receipts, options, expired);
     const held = rows.reduce((sum, row) => sum + row.held, 0);
     const shortage = rows.filter(row => row.requested > row.reserved);
-    const review = confirmation && confirmation.revision === hold.revision && confirmation.held === held;
+    const releaseLines = holdChangeLines(hold, null);
+    const review = confirmation && confirmation.revision === hold.revision && confirmation.held === held &&
+        JSON.stringify(confirmation.lines) === JSON.stringify(releaseLines);
     async function release() {
         if (!review || lock.current) return;
         lock.current = true;
         setSaving(true);
         setError('');
         try {
-            await releaseBirthdayHold(firebase.rentals(), hold.bookingId, confirmation.revision);
+            await releaseBirthdayHold(firebase.rentals(), hold.bookingId, confirmation.revision, desk =>
+                verifyBirthdayReview(confirmation.lines, holdChangeLines(desk.birthdayHolds?.[hold.bookingId], null)));
             onReleased('Released the unused birthday hold for ' + hold.title + '.');
             setConfirmation(null);
         } catch (failure) {
@@ -118,7 +122,7 @@ function BirthdayParty({ hold, rentalForms, archivedForms, options, isAdmin, fir
         })}
             {!active.length && hold.groupId && <Link className="btn btn-outline-primary" to={groupRentalLink(hold.groupId, isAdmin) + '&pickup=arrived'}>Open party rental</Link>}
             {held > 0 && !review && <button type="button" className="btn btn-outline-secondary" disabled={saving}
-                onClick={() => { setError(''); setConfirmation({ revision: hold.revision, held }); }}>Release unallocated hold</button>}</div>
+                onClick={() => { setError(''); setConfirmation({ revision: hold.revision, held, lines: releaseLines }); }}>Release unallocated hold</button>}</div>
         {held > 0 && review && <div><p>Release {held} unallocated {held === 1 ? 'unit' : 'units'} for other rentals? Gear on rental forms stays assigned.</p>
             <div className="birthday-hold-actions"><button type="button" className="btn btn-primary" disabled={saving} onClick={release}>
                 {saving ? 'Releasing…' : 'Confirm release'}</button>

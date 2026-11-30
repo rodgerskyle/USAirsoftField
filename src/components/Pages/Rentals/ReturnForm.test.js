@@ -32,7 +32,7 @@ function setup({preview = active, saved = preview, stock = 4, emailFails = false
         return {committed:true};
     });
     render(<ReturnForm firebase={{rentals: () => 'rentals', sendReceipt: () => sendReceipt}}
-        rentalForms={[form]} />);
+        rentalForms={[form]} rentalOptions={data.options} />);
     return {data: () => data, sendReceipt};
 }
 async function returnForm(email) {
@@ -42,10 +42,10 @@ async function returnForm(email) {
     if (email) fireEvent.change(field, {target: {value: email}});
     const release = screen.queryByRole('checkbox', {name:/Release unissued reservations/});
     if (release) {
-        expect(screen.getByRole('button', {name:'Complete Form'})).toBeDisabled();
+        expect(screen.getByRole('button', {name:'Confirm rental close'})).toBeDisabled();
         fireEvent.click(release);
     }
-    fireEvent.click(screen.getByRole('button', {name:'Complete Form'}));
+    fireEvent.click(screen.getByRole('button', {name:'Confirm rental close'}));
 }
 beforeEach(() => runTransaction.mockReset());
 afterEach(() => jest.restoreAllMocks());
@@ -99,6 +99,7 @@ test('discard releases a legacy aggregated reservation without consuming other o
     expect(data().group).toEqual({3:other});
     expect(data().options[4].stock).toBe(2);
     expect(confirm).toHaveBeenCalledTimes(2);
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/Discard Legacy group[\s\S]*3 × Mask/));
     expect(sendReceipt).not.toHaveBeenCalled();
 });
 
@@ -208,4 +209,29 @@ test('a completed return releases physical stock without recreating the party ho
     expect(await screen.findByText('Rental return completed.')).toBeVisible();
     expect(data().birthdayHolds.party).toEqual(hold);
     expect(data().options[4].stock).toBe(2);
+});
+
+test('closing a reviewed rental can be canceled without releasing any stock or sending a receipt', async () => {
+    const {data, sendReceipt} = setup();
+    fireEvent.click(screen.getByRole('button', {name: /Return rental for /}));
+    fireEvent.click(screen.getByRole('button', {name: 'Complete Form'}));
+    const release = await screen.findByRole('checkbox', {name:/Release unissued reservations.*1 × Mask/});
+    expect(screen.getByText('Sam · Mask · #R2')).toBeVisible();
+    fireEvent.click(release);
+    fireEvent.click(screen.getByRole('button', {name:'Cancel'}));
+    expect(runTransaction).not.toHaveBeenCalled();
+    expect(data().options[4].stock).toBe(4);
+    expect(sendReceipt).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', {name: 'Complete Form'}));
+    expect(screen.getByRole('checkbox', {name:/Release unissued reservations/})).not.toBeChecked();
+});
+
+test('a returned serial that changed after review must be reviewed again before closing', async () => {
+    const sam = active.participants[0];
+    const saved = {...active, participants:[{...sam, rentals:[{...sam.rentals[0],number:'R9'}]}]};
+    const {data, sendReceipt} = setup({saved});
+    await returnForm('desk@example.com');
+    expect(await screen.findByText(/returned equipment changed/)).toBeVisible();
+    expect(data().group[0]).toEqual(saved);
+    expect(sendReceipt).not.toHaveBeenCalled();
 });

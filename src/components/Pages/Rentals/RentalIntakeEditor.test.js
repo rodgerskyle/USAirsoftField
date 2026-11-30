@@ -11,6 +11,36 @@ jest.mock('../StaffWaiverPicker',()=>({onChoose})=><div>
     <button type="button" onClick={()=>onChoose({ref:'stranger',name:'Pat Miller'})}>Choose another person</button>
 </div>);
 
+test.each([false,true])('reviews renter quantities before saving or activating, including preexisting requests (%s)', async existingRequest=>{
+    jest.clearAllMocks();
+    const confirm=jest.spyOn(window,'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    try {
+        const requestedItems=existingRequest ? [{value:'mask',quantity:1}] : [];
+        let current={key:'4',createRequestId:'party',name:'Party',size:1,complete:false,
+            participants:[{name:'Lee',ref:'waiver',requestedItems}],
+            available:[{id:'unit',value:'mask',label:'Rental mask'}]};
+        const firebase={rentalGroup:()=> 'rental-4'};
+        runTransaction.mockImplementation(async (_,apply)=>{
+            const next=apply(current);
+            if(next) current=next;
+            return {committed:!!next,snapshot:{val:()=>current}};
+        });
+        render(<RentalIntakeEditor firebase={firebase} uid="staff" form={current}/>);
+        const input=screen.getByRole('spinbutton',{name:'Quantity of Rental mask for Lee'});
+        if (!existingRequest) fireEvent.change(input,{target:{value:'1'}});
+        const save=screen.getByRole('button',{name:'Save rental details'});
+        fireEvent.click(save);
+        expect(confirm.mock.calls[0][0]).toContain(existingRequest ? 'Lee · Rental mask · 1 requested' : 'Lee · Rental mask · 0 → 1');
+        expect(runTransaction).not.toHaveBeenCalled();
+        expect(input).toHaveValue(1);
+        fireEvent.click(save);
+        await waitFor(()=>expect(current.participants[0].approvedGearRequest).toBeTruthy());
+        expect(current.participants[0].requestedItems).toEqual([{value:'mask',quantity:1}]);
+        expect(current.available).toHaveLength(1);
+        expect(confirm).toHaveBeenCalledTimes(2);
+    } finally { confirm.mockRestore(); }
+});
+
 test('a named standalone digital renter can link their renewal on the same active form and keep the original reserved unit',async()=>{
     const now=Date.now();
     const old={status:'signed',ref:'old-waiver',signedAt:now-900000,expiresAt:now-50};

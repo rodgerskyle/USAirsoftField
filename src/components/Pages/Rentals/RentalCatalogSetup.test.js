@@ -46,7 +46,7 @@ test('requires a deliberate count, reviews the replacement value, and saves zero
     expect(screen.getByRole('button',{name:'Saving inventory…'})).toBeDisabled();
     click('Saving inventory…');
     expect(restoreRentalCatalog).toHaveBeenCalledTimes(1);
-    expect(restoreRentalCatalog).toHaveBeenCalledWith(firebase, [{id:'original-mask',value:'mask',label:'Mask',cost:30,max:0}]);
+    expect(restoreRentalCatalog).toHaveBeenCalledWith(firebase, [{id:'original-mask',value:'mask',label:'Mask',cost:30,max:0,stock:0}]);
     await act(async () => { finish(); });
     expect(screen.getByRole('status')).toHaveTextContent('Rental inventory saved');
     expect(onRestored).toHaveBeenCalledWith(1);

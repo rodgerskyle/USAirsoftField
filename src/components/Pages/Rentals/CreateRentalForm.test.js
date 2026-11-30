@@ -57,7 +57,11 @@ function reserveAndPay(quantity = 1, scope = screen) {
     }
     fireEvent.click(scope.getByRole('button', { name: /Create Rental \(/ }));
 }
-beforeEach(() => runTransaction.mockReset());
+beforeEach(() => {
+    runTransaction.mockReset();
+    jest.spyOn(window, 'confirm').mockReturnValue(true);
+});
+afterEach(() => jest.restoreAllMocks());
 
 test('distinguishes missing inventory setup from gear that is fully reserved', () => {
     fixture({catalog: [
@@ -309,4 +313,30 @@ test('a stale birthday group link cannot consume its reservation after a staff u
         clock.mockRestore();
         requestStaffFieldTool.mockReset();
     }
+});
+
+test('a declined reservation retains its reviewed quantities and updates stock only after confirmation', async () => {
+    const {data} = fixture();
+    fireEvent.click(screen.getByRole('button', { name:'Import reviewed members' }));
+    window.confirm.mockReturnValueOnce(false);
+    reserveAndPay(2);
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Mask · reserve 2 (0 → 2 on this form)'));
+    expect(runTransaction).not.toHaveBeenCalled();
+    expect(data().options[0].stock).toBe(0);
+    expect(screen.getByLabelText('Rental Name', {exact:false})).toHaveValue('Friday birthday');
+    fireEvent.click(screen.getByRole('button', {name:/Create Rental/}));
+    expect(await screen.findByText('Success!')).toBeVisible();
+    expect(data().options[0].stock).toBe(2);
+});
+
+test('retrying a lost save with different quantities directs staff to the original rental', async () => {
+    const { data } = fixture({ loseFirstReceipt:true });
+    fireEvent.click(screen.getByRole('button', { name:'Import reviewed members' }));
+    reserveAndPay();
+    await screen.findByText('Failed to save the rental form. Please try again.');
+    fireEvent.click(screen.getByRole('button', {name:'Add one Mask'}));
+    fireEvent.click(screen.getByRole('button', {name:/Create Rental/}));
+    expect(await screen.findByText(/earlier rental was already saved with different equipment/)).toBeVisible();
+    expect(data().options[0].stock).toBe(1);
+    expect(Object.keys(data().group)).toEqual(['0']);
 });

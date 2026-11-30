@@ -33,7 +33,8 @@ function fieldDesk({players=[],admitted=[],issued=[]}={}) {
     });
     return desk;
 }
-beforeEach(()=>{requestStaffFieldTool.mockReset();issueRentalGear.mockReset().mockResolvedValue({});});
+afterEach(() => jest.restoreAllMocks());
+beforeEach(()=>{jest.spyOn(window,'confirm').mockReturnValue(true);requestStaffFieldTool.mockReset();issueRentalGear.mockReset().mockResolvedValue({});});
 
 it('assigns every number at pickup, binds the signed admission, and sends one receipt for that rental', async()=>{
     fieldDesk({players:[row]}); render(queue([form]));
@@ -43,6 +44,11 @@ it('assigns every number at pickup, binds the signed admission, and sends one re
     expect(submit).toBeDisabled();
     fireEvent.change(screen.getByRole('textbox',{name:'Mask number, item 1 for Riley Bell'}),{target:{value:'M2'}});
     fireEvent.change(screen.getByRole('textbox',{name:'Vest number, item 2 for Riley Bell'}),{target:{value:'V17'}});
+    window.confirm.mockReturnValueOnce(false);
+    fireEvent.click(submit);
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringMatching(/Riley Bell[\s\S]*Mask #M2[\s\S]*Vest #V17/));
+    expect(issueRentalGear).not.toHaveBeenCalled();
+    expect(requestStaffFieldTool.mock.calls.filter(([, , , opts])=>opts.method==='POST')).toHaveLength(0);
     fireEvent.click(submit);fireEvent.click(submit);
     await screen.findByText(/Riley Bell has their gear/);
     expect(issueRentalGear).toHaveBeenCalledTimes(1);
@@ -79,6 +85,7 @@ it('keeps collected gear available for per-player service and retries a failed c
     fireEvent.click(await within(card).findByRole('button',{name:'Update check-in'}));
     await screen.findByText(/Riley Bell has their gear/);
     expect(issueRentalGear).not.toHaveBeenCalled();
+    expect(window.confirm).not.toHaveBeenCalled();
 });
 
 it('holds an unadmitted or changed visit at the armory even if the party was reviewed moments earlier', async()=>{

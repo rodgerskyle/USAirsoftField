@@ -3,13 +3,38 @@ import StaffWaiverPicker from '../StaffWaiverPicker';
 import { searchRentalWaivers } from './utils/rentalWaiverProof';
 import PaymentForm from './components/creditcard';
 import { formatExpirationDate, formatCreditCardNumber, formatCVC } from '../../constants/formatcard';
-import RenterGearChoices from './RenterGearChoices';
+import RenterGearChoices, { selectedGear } from './RenterGearChoices';
+import { confirmInventoryChange } from './utils/confirmInventoryChange';
 import { changeOpenRental, rentalIdentity, rentalRows } from './utils/openRental';
-import { activateReadyRental, canUpgradeRental, currentRentalProof, depositErrors, gearOptions, intakeEntries, participantKey, rentalDraftProblem } from './utils/rentalActivation';
+import { activateReadyRental, approveGearRequest, canUpgradeRental, currentRentalProof, depositErrors, gearOptions, intakeEntries, needsGearApproval, participantKey, rentalDraftProblem } from './utils/rentalActivation';
 
 const blankCard={name:'',number:'',expiry:'',cvc:'',zipcode:''};
 const same=(a,b)=>JSON.stringify(a ?? null)===JSON.stringify(b ?? null);
 const normalizedName = name => String(name || '').normalize('NFKC').trim().toLocaleLowerCase().replace(/\s+/g,' ');
+
+function reviewRequests(changes, entries, options) {
+    const labels = new Map(options.map(option => [option.value, option.label]));
+    const updates = new Map(Object.entries(changes));
+    const lines = [];
+    for (const [, person] of entries) {
+        const key = participantKey(person);
+        const { original, fields } = updates.get(key) || { original: person, fields: {} };
+        const proposed = { ...original, ...fields };
+        const needsApproval = needsGearApproval(proposed);
+        if (!needsApproval && !fields.requestedItems) continue;
+        const before = new Map(selectedGear(original, options).map(item => [item.value, item.quantity]));
+        const after = new Map(selectedGear(proposed, options).map(item => [item.value, item.quantity]));
+        for (const value of new Set([...before.keys(), ...after.keys()])) {
+            const from = before.get(value) || 0;
+            const to = after.get(value) || 0;
+            const label = labels.get(value) || value;
+            if (from !== to) lines.push(`${original.name} · ${label} · ${from} → ${to}`);
+            else if (needsApproval && to) lines.push(`${original.name} · ${label} · ${to} requested`);
+        }
+        if (needsApproval) updates.set(key, { original, fields, approve: true });
+    }
+    return { updates: [...updates.values()], lines };
+}
 
 export default function RentalIntakeEditor({form, firebase, uid}) {
     const [changes,setChanges]=useState({});
@@ -38,9 +63,10 @@ export default function RentalIntakeEditor({form, firebase, uid}) {
         if (busy.current) return;
         busy.current=true; setSaving(true); setNotice('');
         try {
-            const changed=Object.values(changes);
             const changedReceipt=receipt!==null && receipt.trim()!==String(form.transaction || '');
             if (card && Object.keys(depositErrors(card)).length) throw new Error('Complete the deposit details before saving.');
+            const { updates: changed, lines } = reviewRequests(changes, entries, options);
+            if (lines.length && !confirmInventoryChange('Confirm the reserved gear for these renters?', lines)) return;
             let latest=form;
             if (changed.length || changedReceipt || card) {
                 latest=await changeOpenRental(firebase.rentalGroup(form.key),current=>{
@@ -49,14 +75,15 @@ export default function RentalIntakeEditor({form, firebase, uid}) {
                     const participants=Array.isArray(current.participants) ? [...current.participants] : {...current.participants};
                     const next={...current};
                     if (!current.complete) next.armoryVersion=1;
-                    for (const {original,fields} of changed) {
+                    for (const {original,fields,approve} of changed) {
                         const matches=Object.entries(participants).filter(([,person])=>person && participantKey(person)===participantKey(original));
                         if (matches.length!==1) return undefined;
                         const [key,person]=matches[0];
-                        if (person.armoryIssuedAt || currentRentalProof(person.waiverProof) || !same(person.waiverProof,original.waiverProof) ||
+                        if (person.armoryIssuedAt || (Object.keys(fields).length && currentRentalProof(person.waiverProof)) || !same(person.waiverProof,original.waiverProof) ||
                             !same(rentalRows(person.requestedItems),rentalRows(original.requestedItems)) ||
                             !same(rentalRows(person.rentals),rentalRows(original.rentals))) return undefined;
-                        participants[key]={...person,...fields};
+                        const updated = {...person,...fields};
+                        participants[key]=approve || fields.requestedItems ? approveGearRequest(updated) : updated;
                     }
                     if (changed.length) next.participants=participants;
                     if (changedReceipt) {

@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { confirmInventoryChange } from './utils/confirmInventoryChange';
 import { readRentalCatalogBackup, restoreRentalCatalogBackup } from './utils/rentalCatalogBackup';
 
 export function downloadInventoryBackup(options) {
@@ -48,8 +49,11 @@ export default function RentalBackupRestore({ firebase, onRestored }) {
         setSaving(true);
         setError('');
         try {
-            const count = await restoreRentalCatalogBackup(firebase, backup);
-            onRestored(count);
+            const count = await restoreRentalCatalogBackup(firebase, backup, options =>
+                confirmInventoryChange('Restore rental inventory from backup?', options.map(option =>
+                    (option.label || option.value) + ': unlisted → maximum ' + (option.max ?? 'unset') +
+                    ', ' + (option.stock ?? 0) + ' in use, ' + Object.values(option.repairHolds || {}).filter(Boolean).length + ' inspection holds')));
+            if (count !== null) onRestored(count);
         } catch (failure) {
             setError(failure.message || 'Inventory could not be restored. Check the connection and try again.');
         } finally {

@@ -67,7 +67,11 @@ const confirmedWaiver = () => ({
     status:'signed', ref:'fixture-waiver-37', signedAt:Date.now()-86400000, expiresAt:Date.now()+364*86400000,
 });
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+    jest.clearAllMocks();
+    jest.spyOn(window, 'confirm').mockReturnValue(true);
+});
+afterEach(() => jest.restoreAllMocks());
 
 test('a check-in rental becomes active before pickup, and two refs issue, swap and return one unit exactly once', async () => {
     const desk = rentalDesk();
@@ -165,7 +169,7 @@ test('a check-in rental becomes active before pickup, and two refs issue, swap a
     const returnsDesk = render(<ReturnForm firebase={desk.firebase} rentalForms={[desk.form()]} initialFormKey="0" />);
     fireEvent.click(screen.getByRole('button',{name:'Complete Form'}));
     await screen.findByLabelText('Email Address');
-    fireEvent.click(screen.getByRole('button',{name:'Complete Form'}));
+    fireEvent.click(screen.getByRole('button',{name:'Confirm rental close'}));
     await waitFor(() => expect(desk.read().group[0]).toBeUndefined());
     const archive = Object.values(desk.read().closedGear);
     expect(archive).toHaveLength(1);

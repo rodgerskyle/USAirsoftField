@@ -32,7 +32,7 @@ function prepareEntries(items) {
         if (!/^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(String(item.cost).trim()) || !Number.isSafeInteger(Math.round(cost * 100))) {
             throw new Error('Enter a replacement value in dollars and cents for ' + name + '.');
         }
-        entries.push({ value: item.value, label: name, cost, max, ...(item.id != null && { id: item.id }) });
+        entries.push({ value: item.value, label: name, cost, max, stock: item.stock || 0, ...(item.id != null && { id: item.id }) });
     }
     if (!entries.length) throw new Error('Enter a maximum for at least one equipment type.');
     return entries;
@@ -95,7 +95,7 @@ export default function RentalCatalogSetup({ firebase, rentalForms, onRestored }
         {review ? <>
             <ul className="catalog-setup-review" aria-label="Equipment to save">{review.map(item =>
                 <li key={draftKey(item.value)}><strong>{item.label}</strong>
-                    <span>{item.max} maximum · {money.format(item.cost)} replacement value</span></li>)}</ul>
+                    <span>{item.max} maximum · {money.format(item.cost)} replacement value · {item.stock} already reserved</span></li>)}</ul>
             <div className="desk-inventory-actions">
                 <button type="button" className="btn btn-primary" disabled={saving}
                     onClick={save}>{saving ? 'Saving inventory…' : 'Save rental inventory'}</button>
