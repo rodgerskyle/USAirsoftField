@@ -1,15 +1,16 @@
-import { runTransaction } from 'firebase/database';
+import { child, get, runTransaction } from 'firebase/database';
 import { v4 as uuid } from 'uuid';
 import { beginBirthdayCalendarChange, finishBirthdayCalendarChange } from '../Pages/Rentals/utils/birthdayHolds';
 import { mutatePartyCalendar, validatePartyCalendarFields } from './partyCalendarRecords';
 import { normalizePartyBooking } from './partyBookingKey';
+import { birthdayWindow, calendarInventoryLines, verifyBirthdayReview } from '../Pages/Rentals/utils/birthdayInventoryReview';
 
 const equalTimes = (left, right) => Boolean(left && right &&
   Date.parse(left.start) === Date.parse(right.start) && Date.parse(left.end) === Date.parse(right.end));
 
 // A pending change protects stock at both times. A second desk can resolve it
 // even if the first tablet lost its connection between the two Firebase writes.
-export async function recoverBirthdayCalendarChange(firebase, bookingId, guard) {
+export async function recoverBirthdayCalendarChange(firebase, bookingId, guard, checkReview) {
   if (!guard || guard.status !== 'pending' || !guard.operationId || !guard.oldBooking) {
     throw new Error('This rental update has changed. Refresh the Party Calendar.');
   }
@@ -45,11 +46,37 @@ export async function recoverBirthdayCalendarChange(firebase, bookingId, guard) 
   if (!recovery.committed || committed === undefined) {
     throw new Error('The saved calendar booking does not match this rental update. Check its time before resolving the hold.');
   }
-  await finishBirthdayCalendarChange(firebase.rentals(), { bookingId, operationId, committed });
+  await finishBirthdayCalendarChange(firebase.rentals(), { bookingId, operationId, committed, checkReview });
   return { key, bookingId, refreshBookingIds: [bookingId], committed };
 }
 
-export async function mutateCalendarWithBirthdayHold(firebase, changes) {
+export async function reviewBirthdayCalendarChange(firebase, bookingId, before, after, confirm, recovery = false) {
+  const removing = !after;
+  if (!removing && equalTimes(before, after)) return {};
+  const desk = firebase.rentals();
+  const [holdSnapshot, optionsSnapshot, formsSnapshot] = await Promise.all([
+    get(child(desk, 'birthdayHolds/' + bookingId)),
+    removing && get(child(desk, 'options')),
+    removing && get(child(desk, 'group')),
+  ]);
+  const reviewed = calendarInventoryLines({
+    birthdayHolds: { [bookingId]: holdSnapshot.val() }, options: optionsSnapshot && optionsSnapshot.val(),
+    group: formsSnapshot && formsSnapshot.val(),
+  }, bookingId, removing);
+  if (reviewed.length || removing) {
+    const title = recovery ? 'Resolve the interrupted rental change for ' + before.title + '?' :
+      removing ? 'Cancel ' + before.title + ' and release unused rentals?' : 'Move reserved rentals for ' + before.title + '?';
+    const lines = [birthdayWindow(before)];
+    if (after) lines.push('New time: ' + birthdayWindow(after));
+    if (recovery) lines.push('Apply the saved calendar decision or restore the original hold if the booking change did not finish.');
+    lines.push(...reviewed);
+    if (removing && !reviewed.length) lines.push('No unissued rental quantities found to release.');
+    if (!confirm(title, lines)) return { declined: true };
+  }
+  return { checkReview: current => verifyBirthdayReview(reviewed, calendarInventoryLines(current, bookingId, removing)) };
+}
+
+export async function mutateCalendarWithBirthdayHold(firebase, changes, confirm) {
   const before = normalizePartyBooking(changes.original);
   const after = changes.action === 'remove' ? null : normalizePartyBooking({ ...changes.original, ...changes.values });
   const bookingId = changes.original?.bookingId;
@@ -60,26 +87,28 @@ export async function mutateCalendarWithBirthdayHold(firebase, changes) {
     return mutatePartyCalendar(firebase.calendar(), changes);
   }
   validatePartyCalendarFields(changes);
+  const review = confirm ? await reviewBirthdayCalendarChange(firebase, bookingId, before, after, confirm) : {};
+  if (review.declined) return null;
   const operationId = uuid();
   const guard = { status: 'pending', operationId, oldBooking: before, newBooking: after,
     priorCalendarRevision: changes.original.rentalCalendarRevision || null };
-  await beginBirthdayCalendarChange(firebase.rentals(), { ...guard, bookingId });
+  await beginBirthdayCalendarChange(firebase.rentals(), { ...guard, bookingId, checkReview: review.checkReview });
   let saved;
   try {
     saved = await mutatePartyCalendar(firebase.calendar(), { ...changes, rentalCalendarRevision: operationId });
   } catch (failure) {
     // A lost acknowledgment can mean the change actually committed.
-    const recovered = await recoverBirthdayCalendarChange(firebase, bookingId, guard);
+    const recovered = await recoverBirthdayCalendarChange(firebase, bookingId, guard, review.checkReview);
     if (recovered.committed) return recovered;
     throw failure;
   }
   try {
-    await finishBirthdayCalendarChange(firebase.rentals(), { bookingId, operationId, committed: true });
+    await finishBirthdayCalendarChange(firebase.rentals(), { bookingId, operationId, committed: true, checkReview: review.checkReview });
   } catch {
     // Handles an acknowledgment lost after the rental write, too. If access
     // is still interrupted, the durable guard is visible when staff return.
     try {
-      await finishBirthdayCalendarChange(firebase.rentals(), { bookingId, operationId, committed: true });
+      await finishBirthdayCalendarChange(firebase.rentals(), { bookingId, operationId, committed: true, checkReview: review.checkReview });
     } catch {
       throw new Error('The calendar booking was saved. Use the pending rental update on the Party Calendar to finish syncing its equipment.');
     }
