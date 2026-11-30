@@ -11,7 +11,7 @@ import AuthUserContext from '../session/context';
 
 jest.mock('../Firebase', () => ({ withFirebase: Component => Component }));
 jest.mock('../session', () => ({ withAuthorization: () => Component => Component }));
-jest.mock('firebase/database', () => ({ onValue: jest.fn(), runTransaction: jest.fn() }));
+jest.mock('firebase/database', () => ({ onValue: jest.fn(), runTransaction: jest.fn(), child: (base, key) => base + '/' + key }));
 jest.mock('../constants/fieldStaffApi', () => ({ ...jest.requireActual('../constants/fieldStaffApi'), requestStaffFieldTool: jest.fn() }));
 // Use the real editor and save flows with explicit slot/event selections.
 jest.mock('react-big-calendar', () => ({
@@ -24,11 +24,13 @@ jest.mock('react-big-calendar', () => ({
 }));
 
 const ref = {};
-const staff = { auth: { currentUser: { uid: 'fixture-staff' } }, calendar: () => ref };
+const staff = { auth: { currentUser: { uid: 'fixture-staff' } }, calendar: () => ref, rentals: () => 'rentals', birthdayHolds: () => 'rentals/birthdayHolds' };
 const clone = value => JSON.parse(JSON.stringify(value));
-const openPage = (actor = null) => render(<AuthUserContext.Provider value={actor}><HelmetProvider><MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><Birthday firebase={staff} /></MemoryRouter></HelmetProvider></AuthUserContext.Provider>);
+const openPage = (actor = { uid: 'fixture-staff', roles: { WAIVER: true } }) => render(<AuthUserContext.Provider value={actor}><HelmetProvider><MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><Birthday firebase={staff} /></MemoryRouter></HelmetProvider></AuthUserContext.Provider>);
 let records;
 let listener;
+let guardListener;
+let desk;
 let loseAck;
 
 beforeAll(() => {
@@ -38,15 +40,30 @@ beforeAll(() => {
 
 beforeEach(() => {
   records = {};
+  desk = {};
+  guardListener = null;
   loseAck = false;
   jest.clearAllMocks();
   onValue.mockImplementation((location, callback) => {
-    expect(location).toBe(ref);
+    if (location !== ref) {
+      if (location === 'rentals/birthdayCalendarGuards') {
+        guardListener = () => callback({ val: () => desk.birthdayCalendarGuards || null });
+        guardListener();
+        return () => { guardListener = null; };
+      }
+      callback({ val: () => null });
+      return () => {};
+    }
     listener = () => callback({ val: () => clone(records) });
     listener();
     return () => {};
   });
-  runTransaction.mockImplementation(async (_, update) => {
+  runTransaction.mockImplementation(async (location, update) => {
+    if (location === 'rentals') {
+      desk = update(desk);
+      guardListener?.();
+      return { committed: Boolean(desk) };
+    }
     const next = update(clone(records));
     if (next === undefined) return { committed: false };
     records = next;
@@ -57,7 +74,7 @@ beforeEach(() => {
     }
     return { committed: true };
   });
-  requestStaffFieldTool.mockResolvedValue({});
+  requestStaffFieldTool.mockResolvedValue({ group: null });
 });
 
 test('starts a booking from a date and saves the selected start and end times', async () => {
@@ -91,8 +108,8 @@ test('starts a booking from a date and saves the selected start and end times', 
   expect(records[0].bookingId).toBe(booking.bookingId);
   expect(records[0]).toMatchObject({ partyType: 'airsoft', organizerPhone: '530-555-0123' });
   expect(screen.getByRole('button', { name: 'Saturday party' })).toHaveAttribute('title', 'Airsoft · Saturday party');
-  expect(new Date(booking.start)).toEqual(new Date(2026, 11, 12, 13, 20));
-  expect(new Date(booking.end)).toEqual(new Date(2026, 11, 12, 15, 40));
+  expect(new Date(booking.start)).toEqual(new Date('2026-12-12T21:20:00Z'));
+  expect(new Date(booking.end)).toEqual(new Date('2026-12-12T23:40:00Z'));
 });
 
 test('retrying create after a lost acknowledgment keeps the original reservation', async () => {
@@ -107,13 +124,17 @@ test('retrying create after a lost acknowledgment keeps the original reservation
   fireEvent.click(screen.getByRole('button', { name: 'Create' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(records).toEqual(saved);
-  expect(requestStaffFieldTool).not.toHaveBeenCalled();
+  expect(requestStaffFieldTool.mock.calls.filter(([, , , options]) => options.method === 'POST')).toHaveLength(0);
 });
 
 test('edits the selected saved booking, retries group refresh alone, and rejects stale later edits', async () => {
   const booking = { bookingId: 'a'.repeat(64), title: 'November party', size: 12, start: '2026-11-21T18:00:00.000Z', end: '2026-11-21T20:00:00.000Z', staffOnly: 'fixture' };
   records = { 4: booking, 9: { ...booking, bookingId: 'b'.repeat(64), title: 'Other group' } };
-  requestStaffFieldTool.mockRejectedValueOnce(new Error('Offline'));
+  const refreshCalls = () => requestStaffFieldTool.mock.calls.filter(([, , path]) => path === '/api/check-in-groups');
+  requestStaffFieldTool.mockImplementation(async (_firebase, _uid, path) => {
+    if (path === '/api/check-in-groups' && refreshCalls().length === 1) throw new Error('Offline');
+    return { group: null };
+  });
   openPage();
   fireEvent.click(await screen.findByRole('button', { name: 'November party' }));
   expect(screen.getByLabelText('Party type')).toHaveValue('');
@@ -126,8 +147,8 @@ test('edits the selected saved booking, retries group refresh alone, and rejects
   const writes = runTransaction.mock.calls.length;
   fireEvent.click(retry);
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry group update' })).toBeNull());
-  expect(requestStaffFieldTool).toHaveBeenCalledTimes(2);
-  expect(requestStaffFieldTool.mock.calls[1]).toEqual([staff, 'fixture-staff', '/api/check-in-groups', { method: 'POST', body: { action: 'refreshPartyCalendar', bookingId: booking.bookingId } }]);
+  expect(refreshCalls()).toHaveLength(2);
+  expect(refreshCalls()[1]).toEqual([staff, 'fixture-staff', '/api/check-in-groups', { method: 'POST', body: { action: 'refreshPartyCalendar', bookingId: booking.bookingId } }]);
   expect(runTransaction).toHaveBeenCalledTimes(writes);
 
   fireEvent.click(screen.getByRole('button', { name: 'Updated party' }));
@@ -140,7 +161,7 @@ test('edits the selected saved booking, retries group refresh alone, and rejects
   expect(await screen.findByText(/reopen it on the calendar/i)).toBeVisible();
   expect(records[4].title).toBe('Updated party');
   expect(records[4].staffOnly).toBe('concurrent fixture');
-  expect(requestStaffFieldTool).toHaveBeenCalledTimes(2);
+  expect(refreshCalls()).toHaveLength(2);
 });
 
 
@@ -192,4 +213,26 @@ test('texting from the calendar requires current saved party details and contact
     listener();
   });
   expect(screen.queryByRole('button', { name: 'Text organizer link' })).toBeNull();
+});
+
+test('reschedules a booking to a new Pacific date while preserving its field start time across DST', async () => {
+  records = { 0: { bookingId: 'a'.repeat(64), title: 'Saturday birthday', start: '2027-03-13T22:00:00.000Z', end: '2027-03-14T00:00:00.000Z' } };
+  openPage();
+  fireEvent.click(await screen.findByRole('button', { name: 'Saturday birthday' }));
+  fireEvent.change(screen.getByLabelText('Party date (Pacific)'), { target: { value: '2027-03-20' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(records[0]).toMatchObject({ start: '2027-03-20T21:00:00.000Z', end: '2027-03-20T23:00:00.000Z' });
+});
+
+test('staff can finish a canceled party hold from the calendar after reloading without the original row', async () => {
+  const id = 'c'.repeat(64);
+  const slot = { title: 'Canceled party', start: '2027-03-20T21:00:00.000Z', end: '2027-03-20T23:00:00.000Z' };
+  desk.birthdayCalendarGuards = { [id]: { status: 'pending', operationId: 'cancel-recovery', oldBooking: slot } };
+  desk.birthdayHolds = { [id]: { bookingId: id, ...slot, revision: 'hold-before-cancel', items: [] } };
+  openPage({ uid: 'fixture-staff', roles: { WAIVER: true } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Recover interrupted change' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Recover interrupted change' })).toBeNull());
+  expect(desk.birthdayCalendarGuards[id].status).toBe('committed');
+  expect(desk.birthdayHolds[id]).toBeUndefined();
 });

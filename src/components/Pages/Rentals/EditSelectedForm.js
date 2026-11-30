@@ -1,3 +1,4 @@
+import { readBirthdayGroupProof } from './utils/birthdayGroupVerification';
 import { Chip, CircularProgress } from '@mui/material';
 import Box from '@mui/material/Box';
 import MUIButton from '@mui/material/Button';
@@ -23,7 +24,8 @@ import GroupRentalPicker from './GroupRentalPicker';
 import { isCheckInRenter } from './utils/checkInRenter';
 import { editRentalInventory } from './utils/editRentalInventory';
 import { GearMovementTimes } from './GearMovementTimes';
-import { armoryPeople, availableRentalUnits, changeEquipment, gearRows, reservationQuantity } from './utils/rentalGear';
+import { availableDeskUnits } from './utils/birthdayHolds';
+import { armoryPeople, changeEquipment, gearRows, reservationQuantity } from './utils/rentalGear';
 import { importRentalParticipants, changeOpenRental, renameRentalParticipant, rentalIdentity, rentalParticipants, rentalRows } from './utils/openRental';
 
 import '../../../App.css';
@@ -579,7 +581,7 @@ const SizeEditModal = ({ open, onClose, currentSize, onSave }) => {
     );
 };
 
-const InventoryEditModal = ({ onClose, available, onSave, currentOptions, createRequestId, saving, catalogPending }) => {
+const InventoryEditModal = ({ onClose, available, onSave, currentOptions, availableUnits, createRequestId, saving, catalogPending }) => {
     const options = rentalRows(currentOptions);
     const [inventory, setInventory] = useState(() => {
         const grouped = Object.create(null);
@@ -591,7 +593,7 @@ const InventoryEditModal = ({ onClose, available, onSave, currentOptions, create
     });
     const [selectedRental, setSelectedRental] = useState('');
     const otherOptions = options.filter(option => !Object.prototype.hasOwnProperty.call(inventory, option.value));
-    const canAdd = !catalogPending && otherOptions.some(option => option.value === selectedRental && availableRentalUnits(option) > 0);
+    const canAdd = !catalogPending && otherOptions.some(option => option.value === selectedRental && availableUnits(option) > 0);
 
     const handleAddRental = () => {
         if (!canAdd) return;
@@ -638,8 +640,8 @@ const InventoryEditModal = ({ onClose, available, onSave, currentOptions, create
                         size="small"
                     >
                         {otherOptions.map((option) => (
-                            <MenuItem key={option.value} value={option.value} disabled={!availableRentalUnits(option)}>
-                                {option.label || option.value} · {availableRentalUnits(option)} available
+                            <MenuItem key={option.value} value={option.value} disabled={!availableUnits(option)}>
+                                {option.label || option.value} · {availableUnits(option)} available
                             </MenuItem>
                         ))}
                     </TextField>
@@ -1198,7 +1200,8 @@ class EditSelectedForm extends Component {
     importGroup = async (group, entries) => {
         const { firebase, uid, canImportGroup, form } = this.props;
         if (!canImportGroup || !uid || uid !== firebase.auth.currentUser?.uid) throw new Error('Sign in to the rental desk again.');
-        await importRentalParticipants(firebase.rentalGroups(), form.key, group, entries, rentalIdentity(form));
+        const groupProof = await readBirthdayGroupProof(firebase, group, this.props.birthdayHolds);
+        await importRentalParticipants(firebase.rentals(), form.key, group, entries, rentalIdentity(form), groupProof);
     };
 
     // A second desk can add arrivals while equipment is being issued. Keep newer
@@ -1365,7 +1368,7 @@ class EditSelectedForm extends Component {
         const { form, firebase } = this.props;
         const row = gearRows(form).find(item => item.personKey === String(participantIndex) && item.unitKey === String(rentalIndex));
         if (!row || !form.complete) throw new Error('Reopen the activated rental form to number this item.');
-        return changeEquipment(firebase, form, [row], 'assign', number);
+        return changeEquipment(firebase, form, [row], 'assign', number, false, { birthdayHolds: this.props.birthdayHolds });
     };
 
     getAvailableItemsSummary = () => {
@@ -1659,7 +1662,10 @@ class EditSelectedForm extends Component {
         this.savingInventory = true;
         this.setState({ savingInventory: true, error: null });
         try {
-            await editRentalInventory(this.props.firebase.rentals(), this.state.inventoryReview, quantities);
+            await editRentalInventory(this.props.firebase.rentals(), this.state.inventoryReview, quantities, {
+                firebase: this.props.firebase, group: this.props.form.checkInGroup,
+                birthdayHolds: this.props.birthdayHolds, catalog: this.props.rentalOptions,
+            });
             this.setState({ showInventoryEdit: false, inventoryReview: null });
         } catch (error) {
             this.setState({ showInventoryEdit: false, inventoryReview: null, error: error.message || 'Failed to update inventory.' });
@@ -1838,6 +1844,9 @@ class EditSelectedForm extends Component {
                     onSave={this.handleInventoryUpdate}
                     createRequestId={this.props.form.createRequestId}
                     currentOptions={this.props.rentalOptions}
+                    availableUnits={option => availableDeskUnits({ group: this.props.rentalForms, birthdayHolds: this.props.birthdayHolds }, option, {
+                        groupId: this.props.form.checkInGroup?.id, date: this.props.form.checkInGroup?.date || this.props.form.playDate, now: this.props.availabilityTime,
+                    })}
                 />}
             </div>
         );

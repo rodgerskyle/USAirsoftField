@@ -1,3 +1,4 @@
+import { assertBirthdayCapacity } from './birthdayHolds';
 import { runTransaction } from 'firebase/database';
 import { rentalParticipants, rentalRows } from './openRental';
 import { rentalInventoryCount, reservationCounts, reservationQuantity } from './rentalGear';
@@ -117,7 +118,9 @@ function rebuildCatalog(desk, reviewed) {
         option.stock = stock.get(option.value);
         if (option.max < option.stock) throw new Error(option.label + ' has ' + option.stock + ' reserved. Include those units in the maximum.');
     }
-    return { ...desk, options };
+    const next = { ...desk, options };
+    assertBirthdayCapacity(desk, next);
+    return next;
 }
 
 export async function restoreRentalCatalog(firebase, rows) {

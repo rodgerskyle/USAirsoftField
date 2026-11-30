@@ -49,6 +49,9 @@ function RentalsManagement(props) {
     const handledLocation = useRef(null);
     const [forms, setForms] = useState(null);
     const [catalog, setCatalog] = useState(null);
+    const [holds, setHolds] = useState(null);
+    const [holdsAttempt, setHoldsAttempt] = useState(0);
+    const [availabilityTime, setAvailabilityTime] = useState(Date.now);
     const [formsAttempt, setFormsAttempt] = useState(0);
     const [catalogAttempt, setCatalogAttempt] = useState(0);
     const [isNavHidden, setIsNavHidden] = useState(false);
@@ -70,6 +73,15 @@ function RentalsManagement(props) {
     const catalogFailed = !!authUser?.uid && catalog?.uid === authUser.uid && catalog.status === 'failed';
     const rentalForms = formsReady ? forms.rows : [];
     const rentalOptions = catalogReady ? catalog.options : [];
+    const holdsReady = canImportGroup && holds?.uid === authUser.uid && holds.status === 'ready';
+    const holdsFailed = canImportGroup && holds?.uid === authUser.uid && holds.status === 'failed';
+    const reservationProps = {
+        birthdayHolds: holdsReady ? holds.rows : null,
+        holdsPending: canImportGroup && !holdsFailed && !holdsReady,
+        holdsError: holdsFailed ? 'Couldn’t load birthday rental reservations.' : '',
+        availabilityTime,
+        availabilityIncomplete: !formsReady || !holdsReady,
+    };
     const requestedGroup = searchParams.get('group');
     const requestedPlayer = searchParams.has('walkOn') || searchParams.has('member');
     const handoff = rentalDesk && requestedPlayer ? rentalCheckInParams(searchParams) : null;
@@ -163,6 +175,37 @@ function RentalsManagement(props) {
         });
         return () => { active = false; stop(); };
     }, [props.firebase,authUser?.uid,catalogAttempt]);
+
+    useEffect(() => {
+        if (!canImportGroup) {
+            setHolds(null);
+            return;
+        }
+        let active = true;
+        const stop = onValue(props.firebase.birthdayHolds(), snapshot => {
+            if (active) setHolds({ uid: authUser.uid, status: 'ready', rows: snapshot.exists() ? snapshot.val() : {} });
+        }, () => {
+            if (active) setHolds({ uid: authUser.uid, status: 'failed' });
+        });
+        return () => { active = false; stop(); };
+    }, [props.firebase, canImportGroup, authUser?.uid, holdsAttempt]);
+
+    useEffect(() => {
+        if (!canImportGroup) return;
+        let timer;
+        const refresh = () => {
+            clearTimeout(timer);
+            const now = Date.now();
+            setAvailabilityTime(now);
+            timer = setTimeout(refresh, 60000 - now % 60000);
+        };
+        refresh();
+        window.addEventListener('focus', refresh);
+        return () => {
+            clearTimeout(timer);
+            window.removeEventListener('focus', refresh);
+        };
+    }, [canImportGroup]);
 
     const verifyPin = (val) => {
         if (authUser?.pin === parseInt(val, 10)) {
@@ -321,12 +364,19 @@ function RentalsManagement(props) {
                                             <Spinner animation="border" />
                                         </Row>
                                     ) : null}
-                                    {needsForms && formsFailed && <div role="alert">
+                                    {(needsForms || needsCatalog) && formsFailed && <div role="alert">
                                         <p>Couldn’t load rental forms.</p>
                                         <button className="btn btn-outline-primary" onClick={() => {
                                             setForms(null);
                                             setFormsAttempt(attempt => attempt + 1);
                                         }}>Retry rental forms</button>
+                                    </div>}
+                                    {holdsFailed && <div role="alert">
+                                        <p>Couldn’t load birthday rental reservations.</p>
+                                        <button className="btn btn-outline-primary" onClick={() => {
+                                            setHolds(null);
+                                            setHoldsAttempt(attempt => attempt + 1);
+                                        }}>Retry birthday reservations</button>
                                     </div>}
                                     {authUser && needsCatalog && !catalogReady && (catalogFailed ? <div role="alert">
                                         <p>Couldn’t load rental inventory.</p>
@@ -351,7 +401,7 @@ function RentalsManagement(props) {
                                         <button className="btn btn-outline-primary" onClick={renter.retry}>Retry {handoff.key === 'walkOn' ? 'walk-on' : 'member'} lookup</button>
                                     </section> : <p role="status">Loading the checked-in player…</p>)}
                                     {!loading && activeView === 'pickup' && canImportGroup && <RentalPickupQueue key={authUser.uid} firebase={props.firebase} uid={authUser.uid}
-                                        isAdmin={!!roles.ADMIN} rentalForms={rentalForms} />}
+                                        isAdmin={!!roles.ADMIN} rentalForms={rentalForms} rentalOptions={rentalOptions} {...reservationProps} />}
                                     {(!loading || (handoff && renter.player)) && !waitingForPlayer && activeView === 'new' ? (
                                         <CreateRentalForm
                                             key={draftKey}
@@ -365,7 +415,8 @@ function RentalsManagement(props) {
                                             onOpenExisting={openExisting}
                                             rentalForms={rentalForms}
                                             rentalOptions={rentalOptions}
-                                            catalogPending={!catalogReady}
+                                            {...reservationProps}
+                                            catalogPending={!catalogReady || (canImportGroup && (!holdsReady || !formsReady))}
                                             onOpenInventory={canImportGroup ? () => setView('inventory') : null}
                                         />
                                     ) : null}
@@ -385,7 +436,8 @@ function RentalsManagement(props) {
                                             initialFormKey={selectedForEdit && String(selectedForEdit.key) === requestedFormKey ? selectedForEdit.key : null}
                                             rentalForms={rentalForms}
                                             rentalOptions={rentalOptions}
-                                            catalogPending={!catalogReady}
+                                            {...reservationProps}
+                                            catalogPending={!catalogReady || (canImportGroup && (!holdsReady || !formsReady))}
                                         />
                                     ) : null}
 
@@ -418,6 +470,7 @@ function RentalsManagement(props) {
                                     {canImportGroup && catalogReady && activeView === 'inventory' ? (
                                         <RentalOptions
                                             {...props}
+                                            {...reservationProps}
                                             rentalOptions={rentalOptions}
                                             rentalForms={rentalForms}
                                         />

@@ -135,7 +135,7 @@ test('opens a number field for equipment issued through Edit Form and Add Partic
 
 test('issues one available item to the selected group participant alongside a handwritten renter', async () => {
     current.available = [{ id: 'reserve-vest', value: 'vest', label: 'Vest' }];
-    await importRentalParticipants('forms', '0', group, [entries[0]]);
+    await importRentalParticipants('rental-desk', '0', group, [entries[0]]);
     onValue.mockImplementation((ref, callback) => {
         callback({ exists: () => true, val: () => [{ value: 'vest', stock: 1 }] });
         return () => {};
@@ -147,14 +147,14 @@ test('issues one available item to the selected group participant alongside a ha
     fireEvent.click(await renter.findByRole('button', { name: /Vest/ }));
     await waitFor(() => expect(current.available).toEqual([]));
     expect(set).not.toHaveBeenCalled();
-    expect(runTransaction.mock.calls.map(call => call[0])).toEqual(['forms', '0']);
+    expect(runTransaction.mock.calls.map(call => call[0])).toEqual(['rental-desk', '0']);
     expect(current.participants[0]).toMatchObject(handEntered);
     expect(current.participants[1]).toMatchObject({ groupEntryId: 'one', rentals: [{ label: 'Vest', number: '', checked: false }] });
 });
 
 test('stages names on a pending rental and enables issuing gear after activation', async () => {
     current.complete = false;
-    await importRentalParticipants('forms', '0', group, [entries[0]]);
+    await importRentalParticipants('rental-desk', '0', group, [entries[0]]);
     const view = render(<EditForm {...formProps()} />);
     const row = (await screen.findByRole('heading', { name: 'Rebel' })).closest('.participant-card');
     expect(within(row).getByRole('button', { name: 'Add Rental' })).toBeDisabled();
@@ -184,14 +184,14 @@ test('a return check preserves imported identity, manual fields and arrivals add
 
 test('rejects imports for a different linked group or a returned or deleted record', async () => {
     others = { second: { name: 'Another open rental', checkInGroup: group } };
-    await expect(importRentalParticipants('forms', '0', group, entries)).rejects.toThrow('another open rental form');
+    await expect(importRentalParticipants('rental-desk', '0', group, entries)).rejects.toThrow('another open rental form');
     others = {};
     current.checkInGroup = { ...group, id: 'different' };
-    await expect(importRentalParticipants('forms', '0', group, entries)).rejects.toThrow('another group');
+    await expect(importRentalParticipants('rental-desk', '0', group, entries)).rejects.toThrow('another group');
     current = { ...current, returned: true };
-    await expect(importRentalParticipants('forms', '0', group, entries)).rejects.toThrow('returned');
+    await expect(importRentalParticipants('rental-desk', '0', group, entries)).rejects.toThrow('returned');
     current = null;
-    await expect(importRentalParticipants('forms', '0', group, entries)).rejects.toThrow('returned');
+    await expect(importRentalParticipants('rental-desk', '0', group, entries)).rejects.toThrow('returned');
     expect(current).toBeNull();
 });
 
@@ -220,7 +220,7 @@ test('protects an older manually selected form against a reused key during a pen
     fireEvent.submit(input.closest('form'));
     expect(await screen.findByRole('alert')).toHaveTextContent('rental form changed');
     expect(current.participants[0].rentals[0].number).toBe('8');
-    await expect(importRentalParticipants('forms', '0', group, entries, rentalIdentity(selected))).rejects.toThrow('returned or removed');
+    await expect(importRentalParticipants('rental-desk', '0', group, entries, rentalIdentity(selected))).rejects.toThrow('returned or removed');
     expect(current.checkInGroup).toBeUndefined();
     view.rerender(<EditForm {...formProps()} initialFormKey={null} />);
     expect(screen.getByText('This rental form is no longer open.')).toBeVisible();

@@ -3,7 +3,8 @@ import { withFirebase } from '../../Firebase';
 import * as ROLES from '../../constants/roles';
 import { withAuthorization } from '../../session';
 import { runTransaction } from 'firebase/database';
-import { availableRentalUnits, clearRepair, heldCount, rentalInventoryCount } from './utils/rentalGear';
+import { assertBirthdayCapacity, availableDeskUnits } from './utils/birthdayHolds';
+import { clearRepair, heldCount, rentalInventoryCount } from './utils/rentalGear';
 import { rentalRows } from './utils/openRental';
 import RentalBackupRestore, { downloadInventoryBackup } from './RentalBackupRestore';
 import RentalCatalogSetup from './RentalCatalogSetup';
@@ -66,8 +67,9 @@ const RentalOptions = (props) => {
                 }
             }
             if (changes.length) {
-                const result = await runTransaction(firebase.rentalOptions(), current => {
-                    if (current === null) return null;
+                const result = await runTransaction(firebase.rentals(), desk => {
+                    if (desk === null) return null;
+                    const current = desk.options || {};
                     const next = Array.isArray(current) ? [...current] : { ...current };
                     for (const change of changes) {
                         const matches = Object.entries(current).filter(([, option]) => option?.value === change.value);
@@ -81,13 +83,15 @@ const RentalOptions = (props) => {
                         }
                         next[key] = { ...row, max };
                     }
-                    return next;
+                    const updated = { ...desk, options: next };
+                    assertBirthdayCapacity(desk, updated);
+                    return updated;
                 }, { applyLocally: false });
                 if (!result.committed || !result.snapshot.exists()) throw new Error('Inventory unavailable.');
             }
             setSuccess("Rental inventory successfully updated.");
         } catch (err) {
-            setError("Failed to update rental inventory.");
+            setError('Failed to update rental inventory. ' + (err.message || 'Refresh and retry.'));
         }
     };
 
@@ -131,14 +135,15 @@ const RentalOptions = (props) => {
                 <form onSubmit={handleSubmit} noValidate>
                     <table>
                         <thead>
-                            <tr><th scope="col">Equipment</th><th scope="col">In use</th><th scope="col">Available</th><th scope="col">Maximum</th></tr>
+                            <tr><th scope="col">Equipment</th><th scope="col">In use</th><th scope="col">Available for walk-ons</th><th scope="col">Maximum</th></tr>
                         </thead>
                         <tbody>
                             {localOptions.map((rental, index) => {
                                 const saved = savedByValue.get(rental.value);
                                 const inUse = rentalInventoryCount(saved?.stock ?? 0);
                                 const configured = rentalInventoryCount(saved?.max) !== null;
-                                let available = availableRentalUnits(saved);
+                                let available = availableDeskUnits({ group: props.rentalForms, birthdayHolds: props.birthdayHolds }, saved, { now: props.availabilityTime });
+                                if (props.availabilityIncomplete) available = 'Unavailable';
                                 if (inUse === null) available = 'Recount needed';
                                 if (!configured) available = 'Set maximum';
                                 return (

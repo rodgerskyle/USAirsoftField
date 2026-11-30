@@ -87,3 +87,17 @@ it('keeps legacy bulk reservation quantities and other forms held stock consiste
     expect(desk.group.other.available[0].amount).toBe(2);
     expect(desk.options.mask.stock).toBe(3);
 });
+
+test('staff cannot give a walk-on gear reserved for a party by editing an existing rental', async () => {
+    const now = Date.now();
+    const hold = { bookingId: 'party', start: new Date(now).toISOString(), end: new Date(now + 60000).toISOString(),
+        items: [{ value: 'mask', quantity: 2 }] };
+    let desk = { ...base, birthdayHolds: { party: hold } };
+    runTransaction.mockImplementation(async (_, change) => {
+        desk = change(desk);
+        return { committed: true, snapshot: snapshot(desk) };
+    });
+    await expect(editRentalInventory(rentalsRef, review, { mask: 2, vest: 1 })).rejects.toThrow(/birthday/i);
+    expect(desk.group.active).toEqual(base.group.active);
+    expect(desk.options.m).toEqual(base.options.m);
+});

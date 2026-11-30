@@ -46,7 +46,7 @@ it('assigns every number at pickup, binds the signed admission, and sends one re
     fireEvent.click(submit);fireEvent.click(submit);
     await screen.findByText(/Riley Bell has their gear/);
     expect(issueRentalGear).toHaveBeenCalledTimes(1);
-    expect(issueRentalGear).toHaveBeenCalledWith(props.firebase,form,'0',{'0':'M2','1':'V17'},expect.any(String),expect.objectContaining({playerId:row.playerId,checkedInAt:row.checkedInAt}));
+    expect(issueRentalGear).toHaveBeenCalledWith(props.firebase,form,'0',{'0':'M2','1':'V17'},expect.any(String),expect.objectContaining({playerId:row.playerId,checkedInAt:row.checkedInAt}),props.birthdayHolds);
     const writes=requestStaffFieldTool.mock.calls.filter(([, , , opts])=>opts.method==='POST');
     expect(writes.map(([, , ,opts])=>opts.body)).toEqual([{action:'handOut',playerId:row.playerId,date,checkedInAt:row.checkedInAt,formKey:form.key,createRequestId:form.createRequestId}]);
 });

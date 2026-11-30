@@ -9,6 +9,7 @@ import { v4 as uuid } from 'uuid';
 import { runTransaction } from 'firebase/database';
 import EmptyState from './components/EmptyState';
 import { GearScan, QuickGearDesk } from './QuickGearDesk';
+import { releaseUnissuedBirthdayClaim } from './utils/birthdayHolds';
 import { gearRows, reservationCounts } from './utils/rentalGear';
 import { archiveClosedGear, reservedGearReview } from './utils/closedGearReceipt';
 import { matchesRental, rentalIdentity, rentalRows } from './utils/openRental';
@@ -61,7 +62,7 @@ async function closeRental(firebase, key, expected, discard, reviewedReservation
         const catalog = rentalRows(options);
         const byValue = new Map();
         for (const option of catalog) {
-            if (typeof option.value === 'string' && option.value) {
+            if ((typeof option.value === 'string' && option.value) || Number.isFinite(option.value)) {
                 // A duplicated catalog value is ambiguous for older form rows.
                 byValue.set(option.value, byValue.has(option.value) ? null : option);
             }
@@ -88,7 +89,8 @@ async function closeRental(firebase, key, expected, discard, reviewedReservation
         }
         receipt = { name: form.name || '', receipt: form.transaction || '',
             last4: String(form.cc?.last4 || form.cc?.number || '').replace(/\D/g, '').slice(-4) || null };
-        return { ...rentals, ...archive, group: groups, ...(release.size && { options }) };
+        const next = { ...rentals, ...archive, group: groups, ...(release.size && { options }) };
+        return discard ? releaseUnissuedBirthdayClaim(rentals, next, key) : next;
     }, { applyLocally: false });
     if (!result.committed || !receipt) throw new Error(reason || 'The rental form could not be closed. Refresh the rental desk.');
     return receipt;
