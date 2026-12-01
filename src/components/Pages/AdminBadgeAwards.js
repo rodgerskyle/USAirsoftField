@@ -13,7 +13,7 @@ import './AdminBadgeAwards.css';
 const MAX_RESULTS = 8;
 const PLAYER_ID = /^[A-Za-z0-9_-]{10,128}$/;
 const badgeNames = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
-const awardablePatches = BADGE_CATALOG.filter(badge => !badge.knifeKills);
+const awardablePatches = BADGE_CATALOG.filter(badge => !badge.knifeKills && !badge.automaticAward);
 const awardGroups = [
   { label: 'Game modes', patches: awardablePatches.filter(badge => gameModeIds.has(badge.id))
     .sort((a, b) => badgeNames.compare(a.name, b.name)) },

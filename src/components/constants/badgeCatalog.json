@@ -5,6 +5,12 @@
     "description": "Recognized for sportsmanship, kindness, and setting an example for others."
   },
   {
+    "id": "player-of-the-month",
+    "name": "Player of the Month",
+    "description": "Finish the month in first place on the USAW monthly leaderboard as an active member.",
+    "automaticAward": true
+  },
+  {
     "id": "hivefall-victor",
     "name": "Hivefall Victor",
     "description": "Awarded to members of the team that wins Operation Hivefall and claims control of the Hive."
