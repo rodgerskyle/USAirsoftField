@@ -117,45 +117,43 @@
         "name": "Member Package",
         "price": "$50",
         "accent": "red",
-        "description": "For members who want field entry plus the basics to play.",
+        "description": "Member admission with the standard rental package.",
         "items": [
           "Full day of gameplay at US Airsoft",
-          "Equipment to play with: mask and gun"
+          "M4 AEG replica, mask, and vest with an extra magazine and magazine loader"
         ]
       },
       {
         "name": "Non-Member Package",
-        "price": "$60",
+        "price": "$65",
         "accent": "blue",
-        "description": "An easy all-in starting point for new or visiting players.",
+        "description": "Non-member admission with the standard rental package.",
         "items": [
           "Full day of gameplay at US Airsoft",
-          "Equipment to play with: mask and gun"
+          "M4 AEG replica, mask, and vest with an extra magazine and magazine loader"
         ]
       }
     ],
     "rentals": [
       {
         "name": "Standard Rental",
-        "price": "$20",
+        "price": "$25",
         "accent": "highlight",
-        "description": "The main rental price customers should notice first.",
+        "description": "Gear rental for one player. Field admission is separate.",
         "items": [
-          "Updated rental price for customers",
-          "Affordable option for new players",
-          "Comes with a fully loaded mag; bottles of BBs can be purchased separately",
-          "Great add-on for private parties and walk-ins"
+          "M4 AEG replica with one loaded magazine",
+          "Mask",
+          "Vest with an extra magazine and a magazine loader",
+          "Additional BBs sold separately"
         ]
       },
       {
-        "name": "Popular Rental Options",
+        "name": "Other Rental Options",
         "price": "Loadout Options",
         "accent": "blue",
-        "description": "Most commonly requested gear packages.",
+        "description": "Pistol and combination rentals.",
         "items": [
-          "$20 - Regular Rifle (w/ Mask)",
           "$35 - Pistol (w/ Mask)",
-          "$45 - Premier Rifle (w/ Mask)",
           "$55 - Regular Rifle and Pistol (w/ Mask)"
         ]
       },
