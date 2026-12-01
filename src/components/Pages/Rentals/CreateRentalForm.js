@@ -1,3 +1,4 @@
+import { confirmInventoryChange } from './utils/confirmInventoryChange';
 import React, { Component } from 'react';
 import { Card, Col, Container, Form, Row, Spinner } from 'react-bootstrap/';
 import { TextField, Collapse } from '@mui/material';
@@ -14,7 +15,7 @@ import GroupRentalPicker from './GroupRentalPicker';
 import StaffWaiverPicker from '../StaffWaiverPicker';
 import { searchRentalWaivers } from './utils/rentalWaiverProof';
 import RenterGearChoices from './RenterGearChoices';
-import { activateVerifiedRental, depositErrors, readRentalProofs, rentalFieldDay, rentalDraftProblem, pendingRentalMessage } from './utils/rentalActivation';
+import { approveGearRequest, activateVerifiedRental, depositErrors, readRentalProofs, rentalFieldDay, rentalDraftProblem, pendingRentalMessage } from './utils/rentalActivation';
 import { availableRentalUnits, heldCount, rentalInventoryCount } from './utils/rentalGear';
 import { readBirthdayGroupProof, verifyBirthdayGroup } from './utils/birthdayGroupVerification';
 import { applyBirthdayRentalChange, availableDeskUnits, futureBirthdayHold } from './utils/birthdayHolds';
@@ -130,7 +131,14 @@ async function saveRentalForm(firebase, form, reservations, player, proofReview,
         existing = Object.entries(groups).find(([, row]) => row?.createRequestId === form.createRequestId ||
             (!row?.returned && ((form.checkInGroup && row?.checkInGroup?.id === form.checkInGroup.id) ||
                 playerRentalMatch(row, player))));
-        if (existing) return undefined;
+        if (existing) {
+            if (existing[1].createRequestId === form.createRequestId && existing[1].requestedUnits &&
+                existing[1].requestedUnits !== form.requestedUnits) {
+                problem = 'Your earlier rental was already saved with different equipment or renter assignments. Open it in Edit Forms to change the equipment.';
+                existing = null;
+            }
+            return undefined;
+        }
         try {
             current = verifyBirthdayGroup(current, form.checkInGroup, groupProof);
         } catch (error) {
@@ -272,7 +280,7 @@ class CreateRentalForm extends Component {
         event.preventDefault();
         if (this.saving || this.props.catalogPending || !this.validateCreateForm()) return;
         const { cvc, number, expiry, name, zipcode, rentalName, numParticipants, rentalQuantities, checkInGroup } = this.state;
-        const participants = this.includedRenters()
+        let participants = this.includedRenters()
             .map(row => ({ ...row, name: row.name.trim() }));
         if ((checkInGroup || this.props.checkedInPlayer) && (!participants.length || participants.some(row => !row.name))) {
             this.setState({ rentalsError: 'Select at least one renter and enter a name for each selected player.' });
@@ -285,6 +293,16 @@ class CreateRentalForm extends Component {
         }
         const selected = Object.entries(rentalQuantities).filter(([, quantity]) => quantity > 0);
         if (!selected.length) return;
+        const catalog = Object.values(this.props.rentalOptions || {}).filter(Boolean);
+        const labels = new Map(catalog.map(option => [String(option.value), option.label || String(option.value)]));
+        const lines = selected.map(([value, amount]) => (labels.get(value) || value) + ' · reserve ' + amount + ' (0 → ' + amount + ' on this form)');
+        for (const person of participants) {
+            const requests = Object.values(person.requestedItems || {}).filter(item => item?.quantity > 0);
+            if (requests.length) lines.push(person.name + ' · ' + requests.map(item =>
+                item.quantity + ' × ' + (labels.get(String(item.value)) || item.value)).join(', '));
+        }
+        if (!confirmInventoryChange('Reserve rental equipment for ' + rentalName.trim() + '?', lines)) return;
+        participants = participants.map(approveGearRequest);
         this.saving = true;
         this.createRequestId ??= uuid();
         this.setState({ submitting: true, rentalsError: null });
@@ -318,7 +336,7 @@ class CreateRentalForm extends Component {
                     throw new RentalReservationError('The player’s group changed. Reopen their check-in before creating the rental.');
                 }
             }
-            const deskOptions = Object.values(this.props.rentalOptions || {}).filter(Boolean);
+            const deskOptions = catalog;
             const available = reservations.flatMap(({value,itemIds})=>{
                 const option=deskOptions.find(row=>row.value != null && String(row.value)===value);
                 return option ? itemIds.map(id=>({id,value:option.value,label:option.label})) : [];
@@ -335,7 +353,13 @@ class CreateRentalForm extends Component {
             } catch (error) {
                 throw new RentalReservationError(error.message || 'Could not verify the party booking.');
             }
-            const result = await saveRentalForm(this.props.firebase, form, reservations, this.props.checkedInPlayer, review, groupProof);
+            const requestedUnits = JSON.stringify({
+                equipment: [...selected].sort(([left], [right]) => left.localeCompare(right)),
+                assignments: participants.filter(person => person.approvedGearRequest).map(person => [
+                    person.groupEntryId || person.renterKey || person.ref || person.name, person.approvedGearRequest,
+                ]),
+            });
+            const result = await saveRentalForm(this.props.firebase, { ...form, requestedUnits }, reservations, this.props.checkedInPlayer, review, groupProof);
             if (result.duplicate) {
                 this.setState({
                     existingRental: { key: result.key, groupId: checkInGroup?.id || this.props.checkedInPlayer?.playerId },

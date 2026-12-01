@@ -12,6 +12,7 @@ import { GearScan, QuickGearDesk } from './QuickGearDesk';
 import { releaseUnissuedBirthdayClaim } from './utils/birthdayHolds';
 import { gearRows, reservationCounts } from './utils/rentalGear';
 import { archiveClosedGear, reservedGearReview } from './utils/closedGearReceipt';
+import { confirmInventoryChange } from './utils/confirmInventoryChange';
 import { matchesRental, rentalIdentity, rentalRows } from './utils/openRental';
 
 const Alert = React.forwardRef((props, ref) => (
@@ -26,7 +27,7 @@ const owesGear = rows => rows.some(row => row.physicallyIssued && !row.checked);
 const hasNumber = (row, term) => Boolean(term && (row.number.toLowerCase() === term ||
     row.previousNumbers?.some(item => item.number.toLowerCase() === term)));
 
-async function closeRental(firebase, key, expected, discard, reviewedReservations) {
+async function closeRental(firebase, key, expected, discard, review) {
     const fallbackId = uuid();
     const closedAt = new Date().toISOString();
     let receipt;
@@ -51,8 +52,13 @@ async function closeRental(firebase, key, expected, discard, reviewedReservation
             return undefined;
         }
 
-        if (reservedGearReview(form).signature !== reviewedReservations) {
+        const currentReview = reservedGearReview(form, rentals.options);
+        if (currentReview.signature !== review.signature) {
             reason = 'The unissued reservations changed. Review them before releasing equipment.';
+            return undefined;
+        }
+        if (currentReview.returnedSignature !== review.returnedSignature) {
+            reason = 'The returned equipment changed. Review the rental before closing it.';
             return undefined;
         }
         const archive = discard ? {} : archiveClosedGear(rentals, form, key, fallbackId, closedAt);
@@ -109,7 +115,7 @@ const ReturnForm = (props) => {
     const [error, setError] = useState(null);
     const [complete, setComplete] = useState(false);
     const [reviewedRelease, setReviewedRelease] = useState(null);
-    const unissued = index >= 0 ? reservedGearReview(rentalForms[index]) : null;
+    const unissued = index >= 0 ? reservedGearReview(rentalForms[index], props.rentalOptions) : null;
     const [email, setEmail] = useState('');
     const [success, setSuccess] = useState(false);
     const [successMessage, setSuccessMessage] = useState('');
@@ -126,14 +132,18 @@ const ReturnForm = (props) => {
 
     const finish = async (form, discard) => {
         if (!form || submitting.current) return;
-        if (discard && !window.confirm('Discard this rental form and release its reserved equipment?')) return;
+        const reservations = reservedGearReview(form, props.rentalOptions);
+        if (discard && !confirmInventoryChange('Discard ' + (form.name || 'this damaged rental form') + '?', [
+            reservations.labels.length ? 'Remove this rental and release its unissued reservations.' : 'Remove this rental form.',
+            ...reservations.labels,
+        ])) return;
         submitting.current = true;
         setLoading(true);
         setError(null);
         setSuccess(false);
         try {
-            const release = discard ? reservedGearReview(form).signature : (reviewedRelease || '');
-            const receipt = await closeRental(firebase, form.key, discard ? returnIdentity(form) : selection.identity, discard, release);
+            const review = {...reservations, signature: discard ? reservations.signature : (reviewedRelease || '')};
+            const receipt = await closeRental(firebase, form.key, discard ? returnIdentity(form) : selection.identity, discard, review);
             setSelection(null);
             setComplete(false);
             setEmail('');
@@ -252,6 +262,9 @@ const ReturnForm = (props) => {
             <Typography variant="h4" className="completion-title">
                 Complete rental return
             </Typography>
+            <Typography variant="body1">Close the rental for {rentalForms[index].name || 'this group'}.</Typography>
+            {unissued.returned.length > 0 && <><p>Archive the following returns and release any stock still reserved on this form.</p>
+                <ul>{unissued.returned.map((line, i) => <li key={i}>{line}</li>)}</ul></>}
             <Typography variant="body1" className="completion-text">
                 Enter an email to send a receipt (optional).
             </Typography>
@@ -276,8 +289,9 @@ const ReturnForm = (props) => {
                 className="complete-button"
                 disabled={loading || Boolean(unissued?.signature && reviewedRelease !== unissued.signature)}
             >
-                {loading ? <CircularProgress size={32} color="inherit" /> : 'Complete Form'}
+                {loading ? <CircularProgress size={32} color="inherit" /> : 'Confirm rental close'}
             </Button>
+            <Button type="button" disabled={loading} onClick={() => { setComplete(false); setReviewedRelease(null); }}>Cancel</Button>
             <img src={logo} alt="US Airsoft logo" className="company-logo" />
         </Paper>
     );

@@ -1,11 +1,17 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { runTransaction } from 'firebase/database';
+import { get, runTransaction } from 'firebase/database';
 import RentalOptions from './RentalOptions';
 
 jest.mock('../../Firebase', () => ({ withFirebase: Component => Component }));
 jest.mock('../../session', () => ({ withAuthorization: () => Component => Component }));
-jest.mock('firebase/database', () => ({ runTransaction: jest.fn() }));
+jest.mock('firebase/database', () => ({ get: jest.fn(), runTransaction: jest.fn() }));
+
+beforeEach(() => {
+    jest.spyOn(window, 'confirm').mockReturnValue(true);
+    get.mockResolvedValue({val: () => ({})});
+});
+afterEach(() => jest.restoreAllMocks());
 
 test('an empty inventory lets an admin preview and restore only equipment from a backup', async () => {
     const firebase = { rentals: () => 'rental-desk', onAuthUserListener: cb => { cb({ roles: { ADMIN: true } }); return () => {}; } };
@@ -24,6 +30,10 @@ test('an empty inventory lets an admin preview and restore only equipment from a
     const backup = new File([JSON.stringify(old)], 'morning.json', { type: 'application/json' });
     fireEvent.change(screen.getByLabelText(/Rental inventory or Firebase backup/), { target: { files: [backup] } });
     await screen.findByText('1 equipment type');
+    expect(runTransaction).not.toHaveBeenCalled();
+    window.confirm.mockReturnValueOnce(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Restore this inventory' }));
+    await waitFor(() => expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Full Face Mask: unlisted → maximum 20, 9 in use')));
     expect(runTransaction).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Restore this inventory' }));
     await waitFor(() => expect(saved).toEqual({ ...current, options: { equipment: option } }));
@@ -55,6 +65,11 @@ test('keeps inventory edits local until save and identifies the equipment and re
     expect(options[0].max).toBe(12);
     expect(runTransaction).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: /reset/i })).toBeNull();
+    window.confirm.mockReturnValueOnce(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Mask maximum: 12 → 14'));
+    expect(runTransaction).not.toHaveBeenCalled();
+    expect(capacity).toHaveValue(14);
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByRole('status')).toHaveTextContent('updated');
     expect(saved).toEqual([{ ...options[0], stock: 4, max: 14, repairHolds: { tag: { number: '14' } } }]);
@@ -107,6 +122,7 @@ test('the superuser recount recovers stranded stock while preserving reservation
     } };
     const firebase = { onAuthUserListener: callback => { callback({ roles: { ADMIN: true, SUPER: true } }); return () => {}; }, rentals: () => 'rentals' };
     let saved;
+    get.mockResolvedValueOnce({val: () => desk});
     runTransaction.mockImplementationOnce(async (path, recount) => {
         expect(path).toBe('rentals');
         saved = recount(desk);
@@ -114,6 +130,7 @@ test('the superuser recount recovers stranded stock while preserving reservation
     });
     render(<RentalOptions firebase={firebase} rentalOptions={options} />);
     fireEvent.click(screen.getByRole('button', { name: 'Recount reserved equipment' }));
+    await waitFor(() => expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Mask in use: 12 → 4')));
     expect(await screen.findByRole('status')).toHaveTextContent('recounted');
     expect(saved).toEqual({ ...desk, options: { ...options, mask: { ...options.mask, stock: 4 } } });
 });
@@ -137,4 +154,40 @@ test('a capacity change checks future commitments against live reservations at s
     expect(await screen.findByRole('alert')).toHaveTextContent(/reserved for a birthday/i);
     expect(changed).toBeUndefined();
     expect(desk.options[0].max).toBe(6);
+});
+
+
+test('cancel or a concurrent equipment replacement cannot release an inspection hold', async () => {
+    const mask = { id:'m', value:'mask', label:'Mask', stock:1, max:12, repairHolds:{h:{number:'M-14',reason:'Broken buckle',at:123}}};
+    const firebase = { rentals: () => 'rental-desk', onAuthUserListener: callback => { callback({roles:{ADMIN:true}}); return () => {}; } };
+    render(<RentalOptions firebase={firebase} rentalOptions={[mask]} />);
+    window.confirm.mockReturnValueOnce(false);
+    fireEvent.click(screen.getByRole('button',{name:'Release after inspection'}));
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Mask #M-14'));
+    expect(runTransaction).not.toHaveBeenCalled();
+    let saved;
+    runTransaction.mockImplementationOnce(async (_,update) => {
+        saved = update({options:[{...mask,repairHolds:{h:{...mask.repairHolds.h,number:'M-15'}}}]});
+        return {committed:saved !== undefined};
+    });
+    fireEvent.click(screen.getByRole('button',{name:'Release after inspection'}));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/changed/i);
+    expect(saved).toBeUndefined();
+});
+
+test('recounts only the changes approved, even when another desk updates a rental during confirmation', async () => {
+    const options = [{value:'mask',label:'Mask',stock:4,max:9}];
+    const firebase = { rentals: () => 'desk', onAuthUserListener: callback => { callback({roles:{SUPER:true,ADMIN:true}}); return () => {}; } };
+    const preview = {options,group:{r:{available:[{value:'mask'}]}}};
+    get.mockResolvedValueOnce({val: () => preview});
+    let saved;
+    runTransaction.mockImplementationOnce(async (_,update) => {
+        saved = update({...preview,group:{}});
+        return {committed:saved !== undefined};
+    });
+    render(<RentalOptions firebase={firebase} rentalOptions={options}/>);
+    fireEvent.click(screen.getByRole('button',{name:'Recount reserved equipment'}));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/changed/i);
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Mask in use: 4 → 1'));
+    expect(saved).toBeUndefined();
 });

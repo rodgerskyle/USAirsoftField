@@ -6,6 +6,7 @@ import AssignmentOutlined from '@mui/icons-material/AssignmentOutlined';
 import { v4 as uuid } from 'uuid';
 import { GearMovementTimes } from './GearMovementTimes';
 import { QuickGearDesk } from './QuickGearDesk';
+import { confirmInventoryChange } from './utils/confirmInventoryChange';
 import { validGearTag } from './utils/rentalGear';
 
 export function ArmoryPlayer({ card, formLink, formLabel, onIssue, onSync, firebase }) {
@@ -22,6 +23,13 @@ export function ArmoryPlayer({ card, formLink, formLabel, onIssue, onSync, fireb
     async function save(event) {
         event.preventDefault();
         if (lock.current) return;
+        if (!syncRequired) {
+            if (!complete) return;
+            const items = person.rows.map(row => (row.label || 'Equipment') + ' #' + String(numbers[row.unitKey]).trim());
+            if (!confirmInventoryChange('Confirm gear pickup for ' + name + '?', [
+                ...items, 'Record ' + items.length + (items.length === 1 ? ' reserved item' : ' reserved items') + ' as handed over.',
+            ])) return;
+        }
         setError(''); setWorking(true); lock.current = true;
         try {
             if (syncRequired) await onSync(card);

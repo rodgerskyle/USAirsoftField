@@ -2,7 +2,7 @@ import { runTransaction } from 'firebase/database';
 import { v4 as uuid } from 'uuid';
 import { DateTime } from 'luxon';
 import { rentalRows } from './openRental';
-import { releaseBirthdayEquipment } from './releaseBirthdayEquipment';
+import { releaseCanceledBirthdayForms } from './releaseBirthdayEquipment';
 import { gearRows, reservationCounts, rentalInventoryCount } from './rentalGear';
 
 const timeZone = 'America/Los_Angeles';
@@ -247,71 +247,79 @@ function validId(id) {
     if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(id) || Object.hasOwn(Object.prototype, id)) throw bookingChanged();
 }
 
-export function saveBirthdayHold(ref, draft, expectedRevision = null) {
+export function planBirthdayHold(desk, draft, expectedRevision, revision) {
     const { bookingId, groupId } = draft;
     validId(bookingId);
     const window = slot(draft);
+    const guard = desk.birthdayCalendarGuards?.[bookingId];
+    const old = desk.birthdayHolds?.[bookingId];
+    if ((guard && (guard.status === 'pending' || !sameBooking(guard.booking, window))) ||
+        (old?.revision || null) !== expectedRevision || (old && !sameBooking(old, window))) throw bookingChanged();
+    if (old?.groupId && groupId !== old.groupId) throw bookingChanged();
+    if (groupId && confirmedHolds(desk).some(hold => hold.bookingId !== bookingId && hold.groupId === groupId &&
+        dateFormat.format(timestamp(hold.start)) === dateFormat.format(timestamp(window.start)))) {
+        throw new Error('This group is already linked to another birthday hold that day.');
+    }
+    const instance = old?.instance || old?.bookingId || revision;
+    const wanted = rentalRows(draft.items);
+    if (!wanted.length || !wanted.some(item => (item.requested ?? item.quantity) > 0) || new Set(wanted.map(valueOf)).size !== wanted.length) throw new Error('Choose quantities for the birthday reservation.');
+    const options = rentalRows(desk.options);
+    const items = wanted.map(item => {
+        const matches = options.filter(option => valueOf(option) === valueOf(item));
+        if (matches.length !== 1) throw new Error('The selected rental option changed. Refresh before reserving.');
+        const option = matches[0];
+        const previous = itemFor(old, option);
+        const requested = item.requested ?? item.quantity;
+        if (!Number.isSafeInteger(item.quantity) || item.quantity < 0 || !Number.isSafeInteger(requested) || requested < item.quantity ||
+            item.quantity < (previous?.claimed || 0)) throw new Error('Check requested, confirmed and already allocated quantities.');
+        return {value: option.value, label: option.label || String(option.value), requested, quantity: item.quantity, claimed: previous?.claimed || 0};
+    });
+    if (holdItems(old).some(item => item.claimed && !items.some(row => valueOf(item) === valueOf(row)))) throw new Error('A rental has already claimed this equipment.');
+    const hold = {bookingId, ...window, ...(groupId && {groupId}), revision, instance, items};
+    if (Number.isSafeInteger(draft.guestRequestsAtConfirmation) && draft.guestRequestsAtConfirmation >= 0) hold.guestRequestsAtConfirmation = draft.guestRequestsAtConfirmation;
+    let next = {...desk, birthdayHolds: {...desk.birthdayHolds, [bookingId]: hold}};
+    // A group may already have a form when the hold is first confirmed or linked.
+    // Adopt its open allocations once, leaving ordinary rental stock unchanged.
+    if (groupId) {
+        for (const [key, form] of Object.entries(desk.group || {})) {
+            if (!form || form.returned || form.checkInGroup?.id !== groupId || formDate(form) !== dateFormat.format(timestamp(window.start))) continue;
+            const claims = [];
+            for (const item of items) {
+                const option = options.find(entry => valueOf(entry) === valueOf(item));
+                const already = claimFor(form, hold, option);
+                const count = Math.min(Math.max(0, formCount(form, option) - already), unclaimed(item));
+                item.claimed += count;
+                if (already + count) claims.push({value: item.value, quantity: already + count});
+            }
+            next = {...next, group: {...next.group, [key]: {...form, birthdayHoldId: bookingId, birthdayHoldInstance: instance, birthdayClaims: claims}}};
+        }
+    }
+    for (const item of items) {
+        const option = options.find(entry => valueOf(entry) === valueOf(item));
+        if (unclaimed(item) > availableBirthdayUnits(next, option, {...window, excludeBookingId: bookingId})) {
+            throw new Error('Not enough ' + item.label + ' is available for the booked time. Reduce the confirmed quantity.');
+        }
+    }
+    return next;
+}
+
+
+export function saveBirthdayHold(ref, draft, expectedRevision = null, checkReview) {
     const revision = uuid();
     return changeDesk(ref, desk => {
-        const guard = desk.birthdayCalendarGuards?.[bookingId];
-        const old = desk.birthdayHolds?.[bookingId];
-        if ((guard && (guard.status === 'pending' || !sameBooking(guard.booking, window))) ||
-            (old?.revision || null) !== expectedRevision || (old && !sameBooking(old, window))) throw bookingChanged();
-        if (old?.groupId && groupId !== old.groupId) throw bookingChanged();
-        if (groupId && confirmedHolds(desk).some(hold => hold.bookingId !== bookingId && hold.groupId === groupId &&
-            dateFormat.format(timestamp(hold.start)) === dateFormat.format(timestamp(window.start)))) {
-            throw new Error('This group is already linked to another birthday hold that day.');
-        }
-        const instance = old?.instance || old?.bookingId || revision;
-        const wanted = rentalRows(draft.items);
-        if (!wanted.length || !wanted.some(item => (item.requested ?? item.quantity) > 0) || new Set(wanted.map(valueOf)).size !== wanted.length) throw new Error('Choose quantities for the birthday reservation.');
-        const options = rentalRows(desk.options);
-        const items = wanted.map(item => {
-            const matches = options.filter(option => valueOf(option) === valueOf(item));
-            if (matches.length !== 1) throw new Error('The selected rental option changed. Refresh before reserving.');
-            const option = matches[0];
-            const previous = itemFor(old, option);
-            const requested = item.requested ?? item.quantity;
-            if (!Number.isSafeInteger(item.quantity) || item.quantity < 0 || !Number.isSafeInteger(requested) || requested < item.quantity ||
-                item.quantity < (previous?.claimed || 0)) throw new Error('Check requested, confirmed and already allocated quantities.');
-            return {value: option.value, label: option.label || String(option.value), requested, quantity: item.quantity, claimed: previous?.claimed || 0};
-        });
-        if (holdItems(old).some(item => item.claimed && !items.some(row => valueOf(item) === valueOf(row)))) throw new Error('A rental has already claimed this equipment.');
-        const hold = {bookingId, ...window, ...(groupId && {groupId}), revision, instance, items};
-        if (Number.isSafeInteger(draft.guestRequestsAtConfirmation) && draft.guestRequestsAtConfirmation >= 0) hold.guestRequestsAtConfirmation = draft.guestRequestsAtConfirmation;
-        let next = {...desk, birthdayHolds: {...desk.birthdayHolds, [bookingId]: hold}};
-        // A group may already have a form when the hold is first confirmed or linked.
-        // Adopt its open allocations once, leaving ordinary rental stock unchanged.
-        if (groupId) {
-            for (const [key, form] of Object.entries(desk.group || {})) {
-                if (!form || form.returned || form.checkInGroup?.id !== groupId || formDate(form) !== dateFormat.format(timestamp(window.start))) continue;
-                const claims = [];
-                for (const item of items) {
-                    const option = options.find(entry => valueOf(entry) === valueOf(item));
-                    const already = claimFor(form, hold, option);
-                    const count = Math.min(Math.max(0, formCount(form, option) - already), unclaimed(item));
-                    item.claimed += count;
-                    if (already + count) claims.push({value: item.value, quantity: already + count});
-                }
-                next = {...next, group: {...next.group, [key]: {...form, birthdayHoldId: bookingId, birthdayHoldInstance: instance, birthdayClaims: claims}}};
-            }
-        }
-        for (const item of items) {
-            const option = options.find(entry => valueOf(entry) === valueOf(item));
-            if (unclaimed(item) > availableBirthdayUnits(next, option, {...window, excludeBookingId: bookingId})) {
-                throw new Error('Not enough ' + item.label + ' is available for the booked time. Reduce the confirmed quantity.');
-            }
-        }
+        const next = planBirthdayHold(desk, draft, expectedRevision, revision);
+        checkReview?.(desk, next);
         return next;
     });
 }
 
-export function releaseBirthdayHold(ref, bookingId, expectedRevision) {
+export function releaseBirthdayHold(ref, bookingId, expectedRevision, checkReview) {
     validId(bookingId);
     return changeDesk(ref, desk => {
         const old = desk.birthdayHolds?.[bookingId];
         if (!old) return desk;
         if (old.revision !== expectedRevision || desk.birthdayCalendarGuards?.[bookingId]?.status === 'pending') throw bookingChanged();
+        checkReview?.(desk);
         const birthdayHolds = {...desk.birthdayHolds};
         delete birthdayHolds[bookingId];
         const group = {...desk.group};
@@ -324,7 +332,7 @@ export function releaseBirthdayHold(ref, bookingId, expectedRevision) {
     });
 }
 
-export function beginBirthdayCalendarChange(ref, {bookingId, oldBooking, newBooking, operationId, priorCalendarRevision}) {
+export function beginBirthdayCalendarChange(ref, {bookingId, oldBooking, newBooking, operationId, priorCalendarRevision, checkReview}) {
     validId(bookingId);
     validId(operationId);
     const before = slot(oldBooking), after = slot(newBooking);
@@ -351,11 +359,12 @@ export function beginBirthdayCalendarChange(ref, {bookingId, oldBooking, newBook
             }
             next.birthdayHolds = {...desk.birthdayHolds, [bookingId]: {...hold, pendingWindow: after}};
         }
+        if (desk && Object.keys(desk).length) checkReview?.(desk);
         return next;
     }, true);
 }
 
-export function finishBirthdayCalendarChange(ref, {bookingId, operationId, committed}) {
+export function finishBirthdayCalendarChange(ref, {bookingId, operationId, committed, checkReview}) {
     validId(bookingId);
     validId(operationId);
     return changeDesk(ref, desk => {
@@ -363,8 +372,10 @@ export function finishBirthdayCalendarChange(ref, {bookingId, operationId, commi
         const status = committed ? 'committed' : 'aborted';
         if (guard?.operationId === operationId && guard.status === status) return desk;
         if (guard?.operationId !== operationId || guard.status !== 'pending') throw bookingChanged();
+        if (committed) checkReview?.(desk);
         const booking = committed ? guard.newBooking : guard.oldBooking;
-        let next = {...desk, birthdayCalendarGuards: {...desk.birthdayCalendarGuards, [bookingId]: {
+        const inventory = committed && !booking ? releaseCanceledBirthdayForms(desk, bookingId) : desk;
+        let next = {...inventory, birthdayCalendarGuards: {...desk.birthdayCalendarGuards, [bookingId]: {
             operationId, status, ...(booking && {booking}),
         }}};
         const previous = desk.birthdayHolds?.[bookingId];
@@ -377,15 +388,6 @@ export function finishBirthdayCalendarChange(ref, {bookingId, operationId, commi
             } else delete next.birthdayHolds[bookingId];
         }
         if (committed && !booking) {
-            // A desk may have released the unused balance before cancelling.
-            // Forms remember the exact reservation instance they claimed.
-            const instances = new Map();
-            if (previous) instances.set(previous.instance || bookingId, previous);
-            for (const form of rentalRows(next.group)) {
-                if (form.returned || form.birthdayHoldId !== bookingId || !form.birthdayHoldInstance) continue;
-                instances.set(form.birthdayHoldInstance, {bookingId, instance: form.birthdayHoldInstance, groupId: form.checkInGroup?.id});
-            }
-            for (const hold of instances.values()) next = releaseBirthdayEquipment(next, hold);
             const group = {...next.group};
             for (const [key, form] of Object.entries(group)) {
                 if (form?.birthdayHoldId === bookingId && form.birthdayWindow) {

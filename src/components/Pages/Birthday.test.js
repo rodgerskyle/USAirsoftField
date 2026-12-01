@@ -4,14 +4,14 @@ import { HelmetProvider } from 'react-helmet-async';
 import { MemoryRouter } from 'react-router-dom';
 import { webcrypto } from 'crypto';
 import { TextEncoder } from 'util';
-import { onValue, runTransaction } from 'firebase/database';
+import { get, onValue, runTransaction } from 'firebase/database';
 import { requestStaffFieldTool } from '../constants/fieldStaffApi';
 import Birthday from './Birthday';
 import AuthUserContext from '../session/context';
 
 jest.mock('../Firebase', () => ({ withFirebase: Component => Component }));
 jest.mock('../session', () => ({ withAuthorization: () => Component => Component }));
-jest.mock('firebase/database', () => ({ onValue: jest.fn(), runTransaction: jest.fn(), child: (base, key) => base + '/' + key }));
+jest.mock('firebase/database', () => ({ get: jest.fn(), onValue: jest.fn(), runTransaction: jest.fn(), child: (base, key) => base + '/' + key }));
 jest.mock('../constants/fieldStaffApi', () => ({ ...jest.requireActual('../constants/fieldStaffApi'), requestStaffFieldTool: jest.fn() }));
 // Use the real editor and save flows with explicit slot/event selections.
 jest.mock('react-big-calendar', () => ({
@@ -22,6 +22,8 @@ jest.mock('react-big-calendar', () => ({
     {events.map(event => <button type="button" key={event.index} title={titleAccessor(event)} onClick={() => onSelectEvent(event)}>{event.title}</button>)}
   </>,
 }));
+
+afterEach(() => jest.restoreAllMocks());
 
 const ref = {};
 const staff = { auth: { currentUser: { uid: 'fixture-staff' } }, calendar: () => ref, rentals: () => 'rentals', birthdayHolds: () => 'rentals/birthdayHolds' };
@@ -44,6 +46,8 @@ beforeEach(() => {
   guardListener = null;
   loseAck = false;
   jest.clearAllMocks();
+  jest.spyOn(window, 'confirm').mockReturnValue(true);
+  get.mockImplementation(async path => ({ val: () => path.slice('rentals/'.length).split('/').reduce((obj, key) => obj?.[key], desk) ?? null }));
   onValue.mockImplementation((location, callback) => {
     if (location !== ref) {
       if (location === 'rentals/birthdayCalendarGuards') {
@@ -235,4 +239,32 @@ test('staff can finish a canceled party hold from the calendar after reloading w
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Recover interrupted change' })).toBeNull());
   expect(desk.birthdayCalendarGuards[id].status).toBe('committed');
   expect(desk.birthdayHolds[id]).toBeUndefined();
+});
+
+test('declining a move or cancellation with a hold preserves the calendar, gear, and edit dialog', async () => {
+  const id = 'b'.repeat(64);
+  const booking = { bookingId: id, title: 'Gear party', start: '2030-07-12T19:00:00Z', end: '2030-07-12T21:00:00Z' };
+  records = { 0: booking };
+  desk.birthdayHolds = { [id]: { ...booking, revision: 'first', items: [{ value: 'mask', label: 'Mask', quantity: 3, claimed: 0 }] } };
+  window.confirm.mockReturnValue(false);
+  openPage();
+  fireEvent.click(await screen.findByRole('button', { name: 'Gear party' }));
+  fireEvent.change(screen.getByLabelText('Party date (Pacific)'), { target: { value: '2030-07-13' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+  await waitFor(() => expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Mask: move 3 units held for pickup.')));
+  fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+  await waitFor(() => expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('release 3 units from the hold')));
+  expect(runTransaction).not.toHaveBeenCalled();
+  expect(records[0]).toEqual(booking);
+  expect(desk.birthdayHolds[id].items[0].quantity).toBe(3);
+  expect(screen.getByRole('dialog')).toBeVisible();
+  window.confirm.mockImplementationOnce(() => {
+    // Another desk reduces the hold between the preview and the calendar guard.
+    desk.birthdayHolds[id].items[0].quantity = 2;
+    return true;
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+  await screen.findByText(/Review the current birthday inventory and confirm again/);
+  expect(records[0]).toEqual(booking);
+  expect(desk.birthdayCalendarGuards).toBeUndefined();
 });

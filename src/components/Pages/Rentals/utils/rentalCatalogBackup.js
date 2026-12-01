@@ -1,5 +1,5 @@
 import { assertBirthdayCapacity } from './birthdayHolds';
-import { runTransaction } from 'firebase/database';
+import { get, runTransaction } from 'firebase/database';
 import { rentalInventoryCount } from './rentalGear';
 import { assertEmptyRentalCatalog, openRentalStock } from './restoreRentalCatalog';
 
@@ -119,33 +119,39 @@ export async function readRentalCatalogBackup(file) {
     return prepare(document);
 }
 
-export async function restoreRentalCatalogBackup(firebase, reviewed) {
+function backupOptions(desk, options) {
+    assertEmptyRentalCatalog(desk);
+    const currentHolds = openRentalStock(desk?.group, Object.values(options).filter(Boolean));
+    const restored = Array.isArray(options) ? [...options] : { ...options };
+    for (const [key, option] of Object.entries(options)) {
+        if (!option) continue;
+        const held = currentHolds.get(option.value) || 0;
+        // A newer reservation can raise the backed-up count. A missing form
+        // cannot silently release previously reserved gear.
+        if (held > Number(option.stock ?? 0)) restored[key] = { ...option, stock: held };
+    }
+    return restored;
+}
+
+export async function restoreRentalCatalogBackup(firebase, reviewed, confirm) {
     const { options, count } = prepare(reviewed?.options);
-    const rows = Object.values(options).filter(Boolean);
+    const ref = firebase.rentals();
+    let approved;
+    if (confirm) {
+        approved = backupOptions((await get(ref)).val(), options);
+        if (!confirm(Object.values(approved).filter(Boolean))) return null;
+    }
     let conflict;
-    const result = await runTransaction(firebase.rentals(), desk => {
-        // A null starting cache proposes the selected inventory. A real server
-        // desk causes a retry against that desk before Firebase can commit.
-        let currentHolds;
+    let matched = false;
+    const result = await runTransaction(ref, desk => {
         try {
-            assertEmptyRentalCatalog(desk);
-            currentHolds = openRentalStock(desk?.group, rows);
-        } catch (error) {
-            // An RTDB conflict can rerun this callback asynchronously. Abort
-            // the transaction and surface its reason to the caller.
-            conflict = error;
-            return undefined;
-        }
-        const restored = Array.isArray(options) ? [...options] : { ...options };
-        for (const [key, option] of Object.entries(options)) {
-            if (!option) continue;
-            const held = currentHolds.get(option.value) || 0;
-            // A newer, verified reservation can raise the backed-up count. A
-            // missing form cannot silently release previously reserved gear.
-            if (held > Number(option.stock ?? 0)) restored[key] = { ...option, stock: held };
-        }
-        const next = { ...desk, options: restored };
-        try {
+            const restored = backupOptions(desk, options);
+            matched = !approved || Object.keys(approved).every(key => approved[key]?.stock === restored[key]?.stock);
+            if (!matched) {
+                if (desk === null) return null;
+                throw new Error('Reserved quantities changed. Review the backup restore again.');
+            }
+            const next = { ...desk, options: restored };
             assertBirthdayCapacity(desk, next);
             return next;
         } catch (error) {
@@ -153,6 +159,6 @@ export async function restoreRentalCatalogBackup(firebase, reviewed) {
             return undefined;
         }
     }, { applyLocally: false });
-    if (!result.committed) throw conflict || new Error('Inventory changed before the backup could be restored. Reopen Inventory.');
+    if (!result.committed || !matched) throw conflict || new Error('Inventory changed before the backup could be restored. Reopen Inventory.');
     return count;
 }

@@ -7,12 +7,13 @@ import Camera, { FACING_MODES, IMAGE_TYPES } from 'react-html5-camera-photo';
 import 'react-html5-camera-photo/build/css/index.css';
 import ImagePreview from './ImagePreview';
 import { withFirebase } from '../Firebase';
-import { onValue, update } from "firebase/database";
+import { onValue } from "firebase/database";
 
 import { uploadBytes } from "firebase/storage";
 
 import Snackbar from '@mui/material/Snackbar';
 import Alert from '@mui/lab/Alert';
+import { appendWaiverParticipant, selectWaiverRental } from '../Pages/Rentals/utils/waiverRentalParticipant';
 import { normalizeRentalGroups } from './CameraModule.utils';
 
 const max_width = 595;
@@ -69,6 +70,7 @@ class CameraModule extends Component {
     photo: null,
     fullname: "",
     selectedGroup: [],
+    selectedRental: null,
     groupsObject: {},
     groupIndex: {},
     groups: [],
@@ -139,7 +141,7 @@ class CameraModule extends Component {
   }
 
   handleAcceptPhoto = async () => {
-    const { imgWidth, imgHeight, fullname, groupsObject, groupIndex, selectedGroup } = this.state
+    const { imgWidth, imgHeight, fullname, selectedRental, selectedGroup } = this.state
 
     const trimmedFullname = fullname.trim();
     if (trimmedFullname === "") {
@@ -149,18 +151,8 @@ class CameraModule extends Component {
 
     if (this.state.uploading) return;
 
-    const selectedGroupName = selectedGroup[0];
-    const selectedGroupKey = selectedGroupName ? groupIndex[selectedGroupName] : null;
-    const rentalGroup = selectedGroupKey != null ? groupsObject[selectedGroupKey] : null;
-
-    if (selectedGroupName && !rentalGroup) {
-      this.setState({ error: "That rental group is no longer available. Please select it again." });
-      return;
-    }
-
-    const participants = rentalGroup?.participants || [];
-    if (rentalGroup && participants.length >= rentalGroup.size) {
-      this.setState({ error: "That rental group is already full." });
+    if (selectedGroup.length && !selectedRental) {
+      this.setState({ error: "Select a current rental group or clear the group selection." });
       return;
     }
 
@@ -192,10 +184,8 @@ class CameraModule extends Component {
       await uploadBytes(this.props.firebase.nonmembersWaivers(`${waiverName}.pdf`), waiverPdf);
       waiverUploaded = true;
 
-      if (rentalGroup) {
-        await update(this.props.firebase.rentalGroup(selectedGroupKey), {
-          participants: [...participants, { name: waiverName, gamepass: false }]
-        });
+      if (selectedRental) {
+        await appendWaiverParticipant(this.props.firebase, selectedRental, { name: waiverName, gamepass: false });
       }
 
       this.setState({
@@ -203,6 +193,7 @@ class CameraModule extends Component {
         photo: null,
         fullname: "",
         selectedGroup: [],
+        selectedRental: null,
         uploading: false,
       });
     } catch (error) {
@@ -214,6 +205,7 @@ class CameraModule extends Component {
         photo: waiverUploaded ? null : this.state.photo,
         fullname: waiverUploaded ? "" : this.state.fullname,
         selectedGroup: waiverUploaded ? [] : this.state.selectedGroup,
+        selectedRental: waiverUploaded ? null : this.state.selectedRental,
         uploading: false,
       });
     }
@@ -221,7 +213,7 @@ class CameraModule extends Component {
 
   // Set group from typeahead
   setGroup = (val) => {
-    this.setState({ selectedGroup: val })
+    this.setState({ selectedGroup: val, selectedRental: selectWaiverRental(this.state.groupsObject, this.state.groupIndex?.[val[0]]) })
   }
 
   // Set full name for text field

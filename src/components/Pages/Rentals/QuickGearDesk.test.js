@@ -9,6 +9,7 @@ jest.mock('../StaffCardScanner', () => ({
 }));
 
 test('staff can swap a broken unit, then return all remaining gear while the party stays open', async () => {
+    const confirm = jest.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
     const firebase = { rentals: () => 'rentals' };
     const rentals = ['14', '15'].map(number => ({ value: 'mask', label: 'Mask', id: number, number, checked: false }));
     let desk = { group: { 0: {name: 'Birthday', createRequestId: 'demo', participants: [{name:'Avery', ref:'one', rentals}], cc:{ last4:'1234' }} },
@@ -30,8 +31,17 @@ test('staff can swap a broken unit, then return all remaining gear while the par
     expect(screen.getByRole('button', {name:'Save swap'})).toBeDisabled();
     fireEvent.change(screen.getByLabelText('What is wrong with Mask #14?'), {target:{value:'Strap buckle broke'}});
     fireEvent.click(screen.getByRole('button', {name:'Save swap'}));
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/Avery[\s\S]*Mask #14 → #27[\s\S]*Hold #14 for inspection[\s\S]*Strap buckle broke/));
+    expect(runTransaction).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Replacement equipment number')).toHaveValue('27');
+    fireEvent.click(screen.getByRole('button', {name:'Save swap'}));
     expect(await screen.findByText('Mask #14 swapped for #27. Original item held for inspection.')).toBeVisible();
     expect(screen.getByText('2 picked up · 0 awaiting pickup · 0 returned')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', {name:'Return all 2 outstanding items'}));
+    expect(screen.getByText(/Record these 2 items as returned/)).toBeVisible();
+    expect(screen.getByText('Avery · Mask #27')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', {name:'Cancel'}));
+    expect(runTransaction).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', {name:'Return all 2 outstanding items'}));
     fireEvent.click(screen.getByRole('button', {name:'Confirm return'}));
     expect(await screen.findByText('0 picked up · 0 awaiting pickup · 2 returned')).toBeVisible();
@@ -58,3 +68,5 @@ test('a single-renter view only offers swaps and returns for that player’s col
     expect(within(screen.getByText('Returned').closest('li')).queryByRole('button')).toBeNull();
     expect(screen.queryByText(/Toby|T4|Equipment history|Return all/)).toBeNull();
 });
+
+afterEach(() => jest.restoreAllMocks());

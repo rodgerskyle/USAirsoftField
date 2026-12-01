@@ -106,3 +106,18 @@ export function releaseBirthdayEquipment(desk, hold) {
     }
     return {...desk, group, options: adjusted};
 }
+
+export function releaseCanceledBirthdayForms(desk, bookingId) {
+    // A desk may already have released the unused balance. Open forms retain
+    // the identity of the reservation instance they claimed.
+    const instances = new Map();
+    const hold = desk.birthdayHolds?.[bookingId];
+    if (hold) instances.set(hold.instance || bookingId, hold);
+    for (const form of rentalRows(desk.group)) {
+        if (form.returned || form.birthdayHoldId !== bookingId || !form.birthdayHoldInstance) continue;
+        instances.set(form.birthdayHoldInstance, { bookingId, instance: form.birthdayHoldInstance, groupId: form.checkInGroup?.id });
+    }
+    let next = desk;
+    for (const instance of instances.values()) next = releaseBirthdayEquipment(next, instance);
+    return next;
+}

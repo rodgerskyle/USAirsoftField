@@ -45,6 +45,35 @@ function forAllocation(form) {
     return {...form,participants:intakeEntries(form).map(([,person])=>person)};
 }
 
+function requestSignature(person) {
+    return rentalRows(person.requestedItems)
+        .map(item => JSON.stringify([item.value, item.quantity]))
+        .sort()
+        .join('\n');
+}
+
+export function approveGearRequest(person) {
+    if (!rentalRows(person.requestedItems).length) {
+        if (!person.approvedGearRequest) return person;
+        const cleared = { ...person };
+        delete cleared.approvedGearRequest;
+        return cleared;
+    }
+    return { ...person, approvedGearRequest: requestSignature(person) };
+}
+
+// Older forms may have requests but no record that staff reviewed an allocation.
+// Waiver refreshes can proceed if all requested equipment is already assigned.
+export function needsGearApproval(person) {
+    const requested = rentalRows(person.requestedItems);
+    if (!requested.length || person.approvedGearRequest === requestSignature(person)) return false;
+    const assigned = new Map();
+    for (const unit of rentalRows(person.rentals)) {
+        assigned.set(unit.value, (assigned.get(unit.value) || 0) + 1);
+    }
+    return requested.some(item => item.quantity > (assigned.get(item.value) || 0));
+}
+
 export function rentalDraftProblem(form) {
     if (!form || form.returned) return 'This rental is closed.';
     if (!form.name?.trim()) return 'Enter a rental name.';
@@ -58,6 +87,9 @@ export function rentalDraftProblem(form) {
     if (!String(form.transaction || '').trim()) return 'Enter the payment receipt or transaction number.';
     try { allocateRequestedGear(forAllocation(form)); }
     catch (failure) { return failure.message || 'Review each renter’s equipment choices.'; }
+    if (intakeEntries(form).some(([, person]) => needsGearApproval(person))) {
+        return 'Review the equipment for each renter and save rental details to confirm the assignments.';
+    }
     return '';
 }
 

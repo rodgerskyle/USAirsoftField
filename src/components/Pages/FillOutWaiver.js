@@ -1,3 +1,5 @@
+import { appendWaiverParticipant, selectWaiverRental } from './Rentals/utils/waiverRentalParticipant';
+import { normalizeRentalGroups } from '../constants/CameraModule.utils';
 import WaiverMemberPicker from './WaiverMemberPicker';
 import { membershipWaiverRequest } from './MembershipWaiverCheck';
 import { waiverAge } from '../utils/waiverAge';
@@ -22,7 +24,7 @@ import { withFirebase } from '../Firebase';
 import * as ROLES from '../constants/roles';
 import { Helmet } from 'react-helmet-async';
 import { uploadBytes } from 'firebase/storage';
-import { get, onValue, set, update, ref, push } from 'firebase/database';
+import { get, onValue, set, ref, push } from 'firebase/database';
 
 // Helper function to convert dataURL to Blob
 const dataURLtoBlob = (dataURL) => {
@@ -94,6 +96,7 @@ const INITIAL_STATE = {
   acceptEmailSubscription: true,
   loading: false,
   selectedGroup: [],
+  selectedRental: null,
   selectedMember: null,
   submitted: false,
 };
@@ -109,7 +112,9 @@ class WaiverPageFormBase extends Component {
   async completeWaiver() {
     if (this.saving) return;
     this.saving = true;
+    const { selectedGroup, selectedRental } = this.state;
     try {
+      if (selectedGroup.length && !selectedRental) throw new Error('Select a current rental group or clear the group selection.');
       this.setState({ loading: true, errorWaiver: null }); // Only set loading initially
 
       // More flexible phone validation - strip non-digits and check length
@@ -211,53 +216,13 @@ class WaiverPageFormBase extends Component {
         await set(emailRef, { secret });
       }
 
-      // If there's a selected group, update the group with the participant
-      if (this.state.selectedGroup && this.state.selectedGroup.length > 0) {
-        const groupName = this.state.selectedGroup[0];
-        const groupIndex = this.state.groupIndex?.[groupName];
-
-        if (groupIndex !== undefined) {
-          const groupRef = ref(this.props.firebase.db, `rentals/group/${groupIndex}`);
-          const groupSnapshot = await get(groupRef);
-          const groupData = groupSnapshot.val();
-
-          if (!groupData) {
-            this.setState({
-              errorWaiver: "Selected group not found",
-              loading: false
-            });
-            return;
-          }
-
-          // Check if group is at capacity
-          const currentParticipants = groupData.participants || [];
-          const alreadyAdded = currentParticipants.some(entry => entry?.ref === newWaiverRef.key);
-          if (!alreadyAdded && groupData.size && currentParticipants.length >= groupData.size) {
-            this.setState({
-              errorWaiver: "Selected group is at maximum capacity",
-              loading: false
-            });
-            return;
-          }
-
-          // Add participant to group
-          const newParticipant = {
-            name: `${this.state.fname} ${this.state.lname}`,
-            ref: newWaiverRef.key,
-            date: Date.now(),
-            rentals: []
-          };
-
-          if (!alreadyAdded) await update(groupRef, {
-            participants: [...currentParticipants, newParticipant]
-          });
-        } else {
-          this.setState({
-            errorWaiver: "Selected group not found",
-            loading: false
-          });
-          return;
-        }
+      if (selectedRental) {
+        await appendWaiverParticipant(this.props.firebase, selectedRental, {
+          name: `${this.state.fname} ${this.state.lname}`,
+          ref: newWaiverRef.key,
+          date: saved.timestamp,
+          rentals: [],
+        });
       }
 
       this.pendingWaiver = null;
@@ -295,34 +260,7 @@ class WaiverPageFormBase extends Component {
 
     // Listen for rental groups
     onValue(this.props.firebase.rentalGroups(), obj => {
-      const groupsObj = obj.val() || {};
-
-      let groups = [];
-      let groupsObject = [];
-      let groupIndex = {};
-
-      // Only process if we have groups
-      if (Object.keys(groupsObj).length > 0) {
-        groupsObject = Object.keys(groupsObj).map(key => ({
-          ...groupsObj[key],
-          index: key,
-        }));
-
-        // Build groups array and index
-        Object.entries(groupsObj).forEach(([index, group]) => {
-          if (group?.name) {  // Only add if group has a name
-            groups.push(group.name);
-            groupIndex[group.name] = index;
-          }
-        });
-      }
-
-      this.setState({
-        groups,
-        loading: false,
-        groupsObject,
-        groupIndex
-      });
+      this.setState({ ...normalizeRentalGroups(obj.val()), loading: false });
     });
   }
 
@@ -443,7 +381,7 @@ class WaiverPageFormBase extends Component {
                             labelKey="Groupname"
                             id="group-join"
                             onChange={(val) => {
-                              this.setState({ selectedGroup: val });
+                              this.setState({ selectedGroup: val, selectedRental: selectWaiverRental(this.state.groupsObject, this.state.groupIndex?.[val[0]]) });
                             }}
                             options={this.state.groups}
                             selected={this.state.selectedGroup}

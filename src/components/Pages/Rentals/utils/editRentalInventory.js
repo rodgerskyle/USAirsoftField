@@ -14,6 +14,16 @@ function inventorySignature(items) {
             : value);
 }
 
+export function unassignedRentalQuantities(available, form, catalog) {
+    const counts = Object.create(null);
+    const options = new Map(rentalRows(catalog).map(option => [option.value, option]));
+    for (const item of rentalRows(available)) {
+        const value = String(item.value);
+        counts[value] = (counts[value] || 0) + reservationQuantity(form, item, options.get(item.value));
+    }
+    return counts;
+}
+
 export async function editRentalInventory(rentalsRef, review, quantities, verification = {}) {
     const signature = inventorySignature(review.available);
     const desired = new Map(Object.entries(quantities));
@@ -23,14 +33,8 @@ export async function editRentalInventory(rentalsRef, review, quantities, verifi
     const newIds = new Map();
     let groupProof;
     if (verification.group && verification.birthdayHolds) {
-        const originals = new Map();
-        const catalog = rentalRows(verification.catalog);
-        for (const row of rentalRows(review.available)) {
-            const value = String(row.value);
-            const option = catalog.find(item => item.value === row.value);
-            originals.set(value, (originals.get(value) || 0) + reservationQuantity({ createRequestId: review.identity?.requestId }, row, option));
-        }
-        if ([...desired].some(([value, count]) => count > (originals.get(value) || 0))) {
+        const originals = unassignedRentalQuantities(review.available, { createRequestId: review.identity?.requestId }, verification.catalog);
+        if ([...desired].some(([value, count]) => count > (originals[value] || 0))) {
             groupProof = await readBirthdayGroupProof(verification.firebase, verification.group, verification.birthdayHolds);
         }
     }
@@ -54,6 +58,7 @@ export async function editRentalInventory(rentalsRef, review, quantities, verifi
             if (keep) nextAvailable.push(keep === count ? item : {...item,amount:keep});
             counts.set(type, alreadyCounted + count);
         }
+        if (review.before && [...counts].some(([type, count]) => review.before[type] !== count)) return undefined;
         for (const type of new Set([...counts.keys(), ...desired.keys()])) {
             const delta = (desired.get(type) || 0) - (counts.get(type) || 0);
             if (!delta) continue;

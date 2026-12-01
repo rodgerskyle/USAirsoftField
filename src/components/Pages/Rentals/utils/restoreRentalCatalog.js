@@ -126,15 +126,24 @@ function rebuildCatalog(desk, reviewed) {
 export async function restoreRentalCatalog(firebase, rows) {
     const reviewed = reviewedRows(rows);
     let failure;
+    let approvedStock;
     const result = await runTransaction(firebase.rentals(), desk => {
         // An empty cache must propose the catalog. During a server replay, use
         // undefined to abort cleanly if another desk has already restored it.
         try {
-            return rebuildCatalog(desk, reviewed);
+            const next = rebuildCatalog(desk, reviewed);
+            approvedStock = next.options.every((option, index) =>
+                rows[index].stock === undefined || option.stock === rows[index].stock);
+            if (!approvedStock) {
+                // A cold null cache needs a server comparison before declaring a conflict.
+                if (desk === null) return null;
+                throw new Error('Reserved quantities changed. Edit quantities and review the inventory again.');
+            }
+            return next;
         } catch (error) {
             failure = error;
             return undefined;
         }
     }, { applyLocally: false });
-    if (!result.committed) throw failure || new Error('Inventory changed. Refresh the desk before trying again.');
+    if (!result.committed || !approvedStock) throw failure || new Error('Inventory changed. Refresh the desk before trying again.');
 }

@@ -27,8 +27,9 @@ import { requestStaffFieldTool } from '../constants/fieldStaffApi';
 import { isPartyType, partyTypeLabel } from '../constants/partyBookingKey';
 import { newPartyBookingId } from '../constants/partyCalendarRecords';
 
-import { mutateCalendarWithBirthdayHold, recoverBirthdayCalendarChange } from '../constants/calendarBirthdayHold';
+import { mutateCalendarWithBirthdayHold, recoverBirthdayCalendarChange, reviewBirthdayCalendarChange } from '../constants/calendarBirthdayHold';
 import AuthUserContext from '../session/context';
+import { confirmInventoryChange } from './Rentals/utils/confirmInventoryChange';
 
 const fieldZone = { zone: 'America/Los_Angeles' };
 const fieldClock = date => DateTime.fromJSDate(date, fieldZone);
@@ -197,10 +198,12 @@ class Birthday extends Component {
         this.setState({ saving: true, saveError: '' });
         try {
             if (action === 'create' && !this.draftBookingId) this.draftBookingId = newPartyBookingId();
-            const { bookingId: savedId, refreshBookingIds } = await mutateCalendarWithBirthdayHold(this.props.firebase, {
+            const saved = await mutateCalendarWithBirthdayHold(this.props.firebase, {
                 action, original: savedBooking, originalCalendar, index, values,
                 bookingId: action === 'create' ? this.draftBookingId : undefined,
-            });
+            }, confirmInventoryChange);
+            if (!saved) return;
+            const { bookingId: savedId, refreshBookingIds } = saved;
             if (this.mounted) {
                 this.resetDialog();
                 if (action === 'remove') this.setState({ cancellationMessage: 'Party canceled. Review any paid rental form and collect gear already picked up.' });
@@ -328,7 +331,9 @@ class Birthday extends Component {
         if (this.state.recovering || this.writePending) return;
         this.setState({ recovering: true, recoveryError: '' });
         try {
-            await recoverBirthdayCalendarChange(this.props.firebase, id, guard);
+            const review = await reviewBirthdayCalendarChange(this.props.firebase, id, guard.oldBooking, guard.newBooking, confirmInventoryChange, true);
+            if (review.declined) return;
+            await recoverBirthdayCalendarChange(this.props.firebase, id, guard, review.checkReview);
             await this.refreshLinkedGroups(id, this.props.firebase.auth.currentUser.uid);
         } catch (error) {
             if (this.mounted) this.setState({ recoveryError: error.message || 'Could not finish the rental hold change. Reload and retry.' });

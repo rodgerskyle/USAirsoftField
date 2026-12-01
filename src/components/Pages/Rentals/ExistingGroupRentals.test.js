@@ -4,7 +4,7 @@ import { get, onValue, query, runTransaction, set, startAfter } from 'firebase/d
 import EditForm from './EditForm';
 import ReturnForm from './ReturnForm';
 import GroupRentalPicker from './GroupRentalPicker';
-import { importRentalParticipants, rentalIdentity } from './utils/openRental';
+import { importRentalParticipants, previewGroupClaim, rentalIdentity } from './utils/openRental';
 
 jest.mock('../../Firebase', () => ({ withFirebase: component => component }));
 jest.mock('../../session', () => ({ withAuthorization: () => component => component }));
@@ -24,6 +24,7 @@ let others;
 const formProps = () => ({ initialFormKey: '0', initialGroupId: group.id, uid: 'staff', canImportGroup: true, firebase, rentalForms: [{ ...current, key: '0' }] });
 
 beforeEach(() => {
+    jest.spyOn(window, 'confirm').mockReturnValue(true);
     jest.clearAllMocks();
     others = {};
     current = { name: 'Birthday rental', transaction: 'T100', complete: true, cc: { last4: '1234' }, size: 2, participants: [handEntered] };
@@ -364,4 +365,61 @@ test('editing inventory uses the shared catalog and preserves the quantity draft
     expect(quantity).toHaveValue(3);
     fireEvent.mouseDown(screen.getByRole('combobox'));
     expect(await screen.findByRole('option', { name: 'Mask · 7 available' })).toBeEnabled();
+});
+
+afterEach(() => jest.restoreAllMocks());
+
+test('changing the unassigned quantity can be cancelled without losing the edited value', async () => {
+    current.available = [{ id: 'unit1', value: 'vest', label: 'Vest' }];
+    render(<EditForm {...formProps()} rentalOptions={[{id:'catalog-vest',value:'vest',label:'Vest',stock:1,max:8}]} />);
+    fireEvent.click(await screen.findByRole('button', {name:'Edit Inventory'}));
+    const quantity = await screen.findByRole('spinbutton', {name:'Vest quantity'});
+    fireEvent.change(quantity, { target: {value:'2'} });
+    window.confirm.mockReturnValueOnce(false);
+    fireEvent.click(screen.getByRole('button', {name:'Save Changes'}));
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Vest · 1 → 2 unassigned (reserve 1)'));
+    expect(runTransaction).not.toHaveBeenCalled();
+    expect(quantity).toHaveValue(2);
+    expect(current.available).toHaveLength(1);
+});
+
+test('bulk assignment previews each renter, preserves earlier keys and splits a legacy quantity', async () => {
+    current.participants = { alpha: { name: 'Sage', rentals: { old: gear } }, beta: { name: 'Rebel', rentals: [] } };
+    current.available = [{ id: 'catalog-mask', value: 'mask', label: 'Mask', amount: 3 }];
+    render(<EditForm {...formProps()} rentalOptions={[{id:'catalog-mask',value:'mask',label:'Mask'}]} />);
+    const apply = await screen.findByRole('button', {name:'Apply to All'});
+    window.confirm.mockReturnValueOnce(false);
+    fireEvent.click(apply);
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringMatching(/1 Mask → Sage[\s\S]*1 Mask → Rebel/));
+    expect(runTransaction).not.toHaveBeenCalled();
+    fireEvent.click(apply);
+    await waitFor(() => expect(current.available[0].amount).toBe(1));
+    expect(Object.keys(current.participants)).toEqual(['alpha','beta']);
+    expect(current.participants.alpha.rentals.old).toEqual(gear);
+    expect(Object.values(current.participants.alpha.rentals)).toHaveLength(2);
+    expect(current.participants.beta.rentals[0]).toMatchObject({value:'mask', amount:1});
+});
+
+test('a changed birthday import claim requires a fresh review and preserves historical roster keys', async () => {
+    jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-20T19:00:00Z'));
+    const hold = { bookingId:'h', instance:'instance', title:'Birthday', groupId:group.id, revision:'v1',
+        start:'2026-11-20T18:00:00Z', end:'2026-11-20T21:00:00Z',
+        items:[{value:'vest',label:'Vest',quantity:3,claimed:0}] };
+    const proof = {groupId:group.id,date:group.date,bookingId:'h',revision:'v1'};
+    let desk = { group:{0:{name:'Desk rental',createRequestId:'r1',participants:{old:handEntered}}},
+        options:[{value:'vest',label:'Vest',stock:1,max:10}],birthdayHolds:{h:hold} };
+    const identity = rentalIdentity(desk.group[0]);
+    const claim = previewGroupClaim(desk, '0', group, proof);
+    expect(claim.items).toEqual([{value:'vest',label:'Vest',from:0,to:1}]);
+    runTransaction.mockImplementation(async (_, apply) => {
+        const updated = apply(desk);
+        if (updated) desk = updated;
+        return {committed: Boolean(updated)};
+    });
+    desk = {...desk,birthdayHolds:{h:{...hold,items:[{...hold.items[0],claimed:1}]}}};
+    await expect(importRentalParticipants('rental-desk','0',group,entries,identity,proof,claim)).rejects.toThrow(/claim changed/);
+    expect(desk.group[0].checkInGroup).toBeUndefined();
+    await importRentalParticipants('rental-desk','0',group,entries,identity,proof,previewGroupClaim(desk,'0',group,proof));
+    expect(desk.group[0].participants.old).toEqual(handEntered);
+    expect(desk.birthdayHolds.h.items[0].claimed).toBe(2);
 });

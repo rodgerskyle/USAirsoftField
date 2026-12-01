@@ -51,7 +51,9 @@ test('uses reviewed quantities for release and allows a retry after a failure', 
     expect(await screen.findByRole('alert')).toHaveTextContent('Connection interrupted');
     fireEvent.click(screen.getByRole('button',{name:'Confirm release'}));
     await waitFor(()=>expect(screen.getByRole('status')).toHaveTextContent('Released the unused birthday hold'));
-    expect(releaseBirthdayHold).toHaveBeenCalledWith('rentals','cal1','v1');
+    expect(releaseBirthdayHold).toHaveBeenCalledWith('rentals','cal1','v1',expect.any(Function));
+    const validateReview = releaseBirthdayHold.mock.calls[0][3];
+    expect(() => validateReview({birthdayHolds:{cal1:hold}})).toThrow(/confirm again/);
 });
 
 test('does not count another booking or a replayed active receipt as an extra pickup', () => {

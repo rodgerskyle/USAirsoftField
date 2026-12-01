@@ -25,8 +25,8 @@ beforeEach(() => {
         expect(config.applyLocally).toBe(false);
         expect(fn(null)).toBeNull();
         const next = fn(db);
-        db = next;
-        return { committed: true, snapshot: { child: path => ({ val: () => path.split('/').reduce((row, key) => row[key], db) }) } };
+        if (next !== undefined) db = next;
+        return { committed: next !== undefined, snapshot: { child: path => ({ val: () => path.split('/').reduce((row, key) => row[key], db) }) } };
     });
 });
 

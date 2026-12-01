@@ -1,14 +1,22 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { withFirebase } from '../../Firebase';
 import * as ROLES from '../../constants/roles';
 import { withAuthorization } from '../../session';
-import { runTransaction } from 'firebase/database';
+import { get, runTransaction } from 'firebase/database';
 import { assertBirthdayCapacity, availableDeskUnits } from './utils/birthdayHolds';
 import { clearRepair, heldCount, rentalInventoryCount } from './utils/rentalGear';
+import { confirmInventoryChange } from './utils/confirmInventoryChange';
 import { rentalRows } from './utils/openRental';
 import RentalBackupRestore, { downloadInventoryBackup } from './RentalBackupRestore';
 import RentalCatalogSetup from './RentalCatalogSetup';
 import '../FrontDeskForms.css';
+
+function recountChanges(desk) {
+    return Object.entries(desk?.options || {}).filter(([, option]) => option).map(([key, option]) => ({
+        key, id: option.id ?? null, value: option.value, label: option.label || String(option.value),
+        before: option.stock ?? 0, after: heldCount(desk.group, option),
+    })).filter(row => rentalInventoryCount(row.before) !== row.after);
+}
 
 const RentalOptions = (props) => {
     const { firebase, rentalOptions } = props;
@@ -16,6 +24,22 @@ const RentalOptions = (props) => {
     const [localOptions, setLocalOptions] = useState(rentalRows(rentalOptions));
     const [error, setError] = useState(null);
     const [success, setSuccess] = useState(null);
+    const mutation = useRef(false);
+    const [busy, setBusy] = useState(false);
+
+    function begin() {
+        if (mutation.current) return false;
+        mutation.current = true;
+        setBusy(true);
+        setError(null);
+        setSuccess(null);
+        return true;
+    }
+
+    function finish() {
+        mutation.current = false;
+        setBusy(false);
+    }
 
     const [authUser, setAuthUser] = useState(null);
     const canRestore = !!ROLES.officialAccountRoles(authUser?.roles)[ROLES.ADMIN] || authUser?.roles?.[ROLES.SUPER] === true;
@@ -50,8 +74,7 @@ const RentalOptions = (props) => {
 
     const handleSubmit = async event => {
         event.preventDefault();
-        setError(null);
-        setSuccess(null);
+        if (!begin()) return;
         try {
             const changes = localOptions.filter(option => option.max !== savedByValue.get(option.value)?.max);
             for (const option of changes) {
@@ -67,52 +90,67 @@ const RentalOptions = (props) => {
                 }
             }
             if (changes.length) {
+                const approved = confirmInventoryChange('Save rental inventory maximums?', changes.map(option =>
+                    (option.label || option.value) + ' maximum: ' + (savedByValue.get(option.value)?.max ?? 'unset') + ' → ' + option.max));
+                if (!approved) return;
+                let conflict;
                 const result = await runTransaction(firebase.rentals(), desk => {
                     if (desk === null) return null;
-                    const current = desk.options || {};
-                    const next = Array.isArray(current) ? [...current] : { ...current };
-                    for (const change of changes) {
-                        const matches = Object.entries(current).filter(([, option]) => option?.value === change.value);
-                        if (matches.length !== 1) throw new Error('Inventory changed. Review the current options.');
-                        const [key, row] = matches[0];
-                        const previous = savedByValue.get(row.value);
-                        const max = rentalInventoryCount(change.max);
-                        const inUse = rentalInventoryCount(row.stock ?? 0);
-                        if (!previous || previous.max !== row.max || max === null || inUse === null || max < inUse) {
-                            throw new Error('Inventory changed. Review the current stock and maximum.');
+                    try {
+                        const current = desk.options || {};
+                        const next = Array.isArray(current) ? [...current] : { ...current };
+                        for (const change of changes) {
+                            const matches = Object.entries(current).filter(([, option]) => option?.value === change.value);
+                            if (matches.length !== 1) throw new Error('Inventory changed. Review the current options.');
+                            const [key, row] = matches[0];
+                            const previous = savedByValue.get(row.value);
+                            const max = rentalInventoryCount(change.max);
+                            const inUse = rentalInventoryCount(row.stock ?? 0);
+                            if (!previous || previous.max !== row.max || previous.label !== row.label || previous.id !== row.id || max === null || inUse === null || max < inUse) {
+                                throw new Error('Inventory changed. Review the current stock and maximum.');
+                            }
+                            next[key] = { ...row, max };
                         }
-                        next[key] = { ...row, max };
+                        const updated = { ...desk, options: next };
+                        assertBirthdayCapacity(desk, updated);
+                        return updated;
+                    } catch (failure) {
+                        conflict = failure;
+                        return undefined;
                     }
-                    const updated = { ...desk, options: next };
-                    assertBirthdayCapacity(desk, updated);
-                    return updated;
                 }, { applyLocally: false });
+                if (conflict) throw conflict;
                 if (!result.committed || !result.snapshot.exists()) throw new Error('Inventory unavailable.');
             }
             setSuccess("Rental inventory successfully updated.");
         } catch (err) {
             setError('Failed to update rental inventory. ' + (err.message || 'Refresh and retry.'));
-        }
+        } finally { finish(); }
     };
 
     const handleReset = async () => {
-        setError(null);
-        setSuccess(null);
+        if (!begin()) return;
         try {
-            const result = await runTransaction(firebase.rentals(), desk => {
+            const ref = firebase.rentals();
+            const changes = recountChanges((await get(ref)).val());
+            if (!changes.length) {
+                setSuccess('Recorded inventory already matches open rentals and inspection holds.');
+                return;
+            }
+            if (!confirmInventoryChange('Recount reserved rental equipment?', changes.map(row =>
+                row.label + ' in use: ' + row.before + ' → ' + row.after))) return;
+            const result = await runTransaction(ref, desk => {
                 if (desk === null) return null;
-                if (!rentalRows(desk.options).length) return undefined;
+                if (JSON.stringify(changes) !== JSON.stringify(recountChanges(desk))) return undefined;
                 const options = Array.isArray(desk.options) ? [...desk.options] : { ...desk.options };
-                for (const [key, option] of Object.entries(options)) {
-                    if (option) options[key] = { ...option, stock: heldCount(desk.group, option) };
-                }
+                for (const row of changes) options[row.key] = { ...options[row.key], stock: row.after };
                 return { ...desk, options };
             }, { applyLocally: false });
-            if (!result.committed || !result.snapshot.exists()) throw new Error('Inventory unavailable.');
-            setSuccess("Inventory recounted from open rentals and items awaiting inspection.");
+            if (!result.committed || !result.snapshot.exists()) throw new Error('The counts changed. Run the recount again to review the latest quantities.');
+            setSuccess('Inventory recounted from open rentals and items awaiting inspection.');
         } catch (err) {
-            setError("Failed to recount rental inventory.");
-        }
+            setError('Failed to recount rental inventory. ' + (err.message || 'Refresh and retry.'));
+        } finally { finish(); }
     };
 
     return (
@@ -121,14 +159,17 @@ const RentalOptions = (props) => {
             {localOptions.some(option => Object.keys(option.repairHolds || {}).length > 0) && <section aria-label="Items awaiting inspection">
                 <h4>Items awaiting inspection</h4>
                 <ul>{localOptions.flatMap(option => Object.entries(option.repairHolds || {}).map(([id, item]) => <li key={id}>
-                    {option.label} #{item.number}{item.reason && ' · ' + item.reason} <button type="button" className="btn btn-outline-primary" onClick={async () => {
-                        setError(null); setSuccess(null);
+                    {option.label} #{item.number}{item.reason && ' · ' + item.reason} <button type="button" disabled={busy} className="btn btn-outline-primary" onClick={async () => {
+                        if (!begin()) return;
                         try {
-                            await clearRepair(firebase, option.value, id);
+                            if (!confirmInventoryChange('Release equipment after inspection?', [
+                                (option.label || option.value) + ' #' + item.number + ': awaiting inspection → cleared for rental',
+                            ])) return;
+                            await clearRepair(firebase, option.value, id, { optionId: option.id, label: option.label, item });
                             setSuccess(option.label + ' #' + item.number + ' released for rental.');
                         } catch (reason) {
                             setError(reason.message || 'Could not release this equipment.');
-                        }
+                        } finally { finish(); }
                     }}>Release after inspection</button></li>))}</ul>
             </section>}
             {localOptions?.length ? (
@@ -162,7 +203,7 @@ const RentalOptions = (props) => {
                         </tbody>
                     </table>
                     <div className="desk-inventory-actions">
-                        <button type="submit" className="btn btn-primary">Save changes</button>
+                        <button type="submit" disabled={busy} className="btn btn-primary">Save changes</button>
                         {canRestore && <button type="button" className="btn btn-outline-primary" onClick={() => {
                             try {
                                 downloadInventoryBackup(rentalOptions);
@@ -171,7 +212,7 @@ const RentalOptions = (props) => {
                             }
                         }}>Download inventory backup</button>}
                         {authUser?.roles[ROLES.SUPER] && (
-                            <button type="button" onClick={handleReset} className="btn btn-outline-danger">
+                            <button type="button" disabled={busy} onClick={handleReset} className="btn btn-outline-danger">
                                 Recount reserved equipment
                             </button>
                         )}

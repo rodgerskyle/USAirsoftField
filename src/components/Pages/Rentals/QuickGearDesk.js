@@ -3,6 +3,7 @@ import { v4 as uuid } from 'uuid';
 import { GearMovementTimes, GearTime } from './GearMovementTimes';
 import { StaffCardScanner } from '../StaffCardScanner';
 import { changeEquipment, gearRows, tag, validGearTag } from './utils/rentalGear';
+import { confirmInventoryChange } from './utils/confirmInventoryChange';
 import { rentalIdentity } from './utils/openRental';
 import './quick-gear.css';
 
@@ -51,6 +52,16 @@ function RentalGearReview({ form, firebase, initialTag = '', personKey }) {
     async function save(event) {
         event.preventDefault();
         if (!review || inFlight.current) return;
+        if (review.action === 'swap') {
+            const item = review.items[0];
+            if (!validGearTag(replacement) || (repair && !reason.trim())) return;
+            if (!confirmInventoryChange('Confirm equipment swap for ' + item.name + '?', [
+                labelOf(item) + ' → #' + tag(replacement),
+                repair ? 'Hold #' + item.number + ' for inspection. One additional unit is unavailable for rental.'
+                    : 'Return #' + item.number + ' to available inventory.',
+                ...(repair ? ['Reported issue: ' + reason.trim()] : []),
+            ])) return;
+        }
         inFlight.current = true; setBusy(true); setError('');
         try {
             await changeEquipment(firebase, form, review.items, review.action, replacement, review.action === 'swap' && repair,
@@ -74,6 +85,7 @@ function RentalGearReview({ form, firebase, initialTag = '', personKey }) {
         {review ? <form className="gear-review" onSubmit={save}>
             <h4>{review.action === 'swap' ? 'Swap equipment' : 'Confirm returned equipment'}</h4>
             <ul>{review.items.map(item => <li key={keyOf(item)}>{item.name} · {labelOf(item)}</li>)}</ul>
+            {review.action === 'return' && <p>Record {review.items.length === 1 ? 'this item' : 'these ' + review.items.length + ' items'} as returned and release the rental allocation.</p>}
             {review.action === 'swap' && <>
                 <label>Replacement equipment number<input className="form-control" required maxLength={80} autoFocus
                     autoComplete="off" value={replacement} onChange={event => setReplacement(event.target.value)} /></label>
@@ -83,7 +95,7 @@ function RentalGearReview({ form, firebase, initialTag = '', personKey }) {
                     value={reason} required maxLength={200} onChange={event => setReason(event.target.value)} /></label>}
             </>}
             {error && <p role="alert">{error}</p>}
-            <div className="gear-actions"><button type="submit" className="btn btn-primary" disabled={busy || (review.action === 'swap' && repair && !reason.trim())}>{review.action === 'swap' ? 'Save swap' : 'Confirm return'}</button>
+            <div className="gear-actions"><button type="submit" className="btn btn-primary" disabled={busy || (review.action === 'swap' && (!validGearTag(replacement) || (repair && !reason.trim())))}>{review.action === 'swap' ? 'Save swap' : 'Confirm return'}</button>
                 <button type="button" className="btn btn-outline-secondary" disabled={busy} onClick={() => select(null)}>Cancel</button></div>
         </form> : <>
             {rows.length > 0 && <>

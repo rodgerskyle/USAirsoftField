@@ -474,14 +474,18 @@ export async function changeEquipment(firebase, form, rows, action, replacement 
     if (!result.committed || !saved) throw new Error('The equipment change was not confirmed. Refresh the form.');
 }
 
-export async function clearRepair(firebase, type, id) {
+export async function clearRepair(firebase, type, id, review) {
     let found = false;
     const result = await runTransaction(firebase.rentals(), desk => {
         found = false;
         if (desk === null) return null;
         const options = copy(desk.options);
         const [key, option] = entries(options).find(([, o]) => o.value === type && o.repairHolds?.[id]) || [];
-        if (!option) throw new Error('That service hold has already changed.');
+        const item = option?.repairHolds?.[id];
+        if (!option || (review && (option.id !== review.optionId || option.label !== review.label ||
+            item?.number !== review.item.number || item?.reason !== review.item.reason || item?.at !== review.item.at))) {
+            return undefined;
+        }
         const repairHolds = { ...option.repairHolds };
         delete repairHolds[id];
         const stock = Number(option.stock) || 0;
@@ -490,5 +494,5 @@ export async function clearRepair(firebase, type, id) {
         found = true;
         return { ...desk, options };
     }, { applyLocally: false });
-    if (!result.committed || !found) throw new Error('The updated inventory could not be confirmed.');
+    if (!result.committed || !found) throw new Error('That inspection hold changed. Review the current equipment before releasing it.');
 }
