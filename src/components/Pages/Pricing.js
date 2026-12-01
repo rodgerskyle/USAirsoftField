@@ -24,7 +24,7 @@ const SECTION_META = {
     [PRICING_SECTIONS.RENTALS]: {
         title: 'Rental Pricing',
         eyebrow: 'Rental Gear',
-        intro: 'Simple rental pricing for new players, plus upgrade and add-on options for a better day at the field.',
+        intro: 'See what comes with the standard rental, compare other rentals, or choose individual add-ons.',
     },
     [PRICING_SECTIONS.MEMBERSHIP]: {
         title: 'Membership Pricing',
