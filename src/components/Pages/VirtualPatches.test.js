@@ -166,7 +166,12 @@ test('loads only the selected patch standings and keeps the full catalog visible
   expect(screen.getByRole('heading', { name: 'Power Rush' })).toHaveFocus();
   expect(getBadgeStandings).toHaveBeenLastCalledWith('power-rush', expect.objectContaining({ page: 1 }));
   expect(container.querySelector('.virtual-patches__brief img')).toHaveAttribute('src', '/badges/power-rush.png');
-  for (const [name, id] of [['Ninja Warrior 25', 'ninja-warrior-25'], ['Ninja Warrior 50', 'ninja-warrior-50'], ['Bayonet 100', 'bayonet-100']]) {
+  const eliteWall = screen.getByRole('region', { name: 'Factor 3 · Elite' });
+  expect(eliteWall).toContainElement(tileTitle('Player of the Month'));
+  for (const [name, id] of [
+    ['Ninja Warrior 25', 'ninja-warrior-25'], ['Ninja Warrior 50', 'ninja-warrior-50'],
+    ['Bayonet 100', 'bayonet-100'], ['Player of the Month', 'player-of-the-month'],
+  ]) {
     fireEvent.click(tileTitle(name).closest('button'));
     expect(await screen.findByText('No players have earned this patch yet.')).toBeVisible();
     expect(getBadgeStandings).toHaveBeenLastCalledWith(id, expect.objectContaining({ page: 1 }));
@@ -354,6 +359,7 @@ test('offers the expanded patch collection in the unlocked staff award picker', 
   expect(picker).toHaveValue('');
   const patchIds = within(picker).getAllByRole('option').map(option => option.value).filter(Boolean);
   expect(patchIds).toHaveLength(70);
+  expect(patchIds).not.toContain('player-of-the-month');
   expect(within(otherPatches).getByRole('option', { name: 'Hivefall Victor' })).toHaveValue('hivefall-victor');
   for (const milestone of ['ninja-warrior-25', 'ninja-warrior-50', 'bayonet-100']) {
     expect(patchIds).not.toContain(milestone);
@@ -767,11 +773,14 @@ test('shows the catalog description and earned count for a badge with a legacy a
   expect(within(wall).queryByText('First award for sportsmanship.')).not.toBeInTheDocument();
 });
 
-test('features an earned badge from the profile shortcut and shows it when the leaderboard is revisited', async () => {
+test.each([
+  ['pocket-bbs', 'Pocket BBs'],
+  ['player-of-the-month', 'Player of the Month'],
+])('features an earned %s patch on the profile and leaderboard', async (badgeId, badgeName) => {
   let featuredBadgeId = null;
-  getMyBadges.mockResolvedValue({ awards: [{ badgeId: 'pocket-bbs', earnedCount: 2 }], featuredBadgeId });
-  setFeaturedBadge.mockImplementation(async (_, badgeId) => {
-    featuredBadgeId = badgeId;
+  getMyBadges.mockResolvedValue({ awards: [{ badgeId, earnedCount: 2 }], featuredBadgeId });
+  setFeaturedBadge.mockImplementation(async (_, selection) => {
+    featuredBadgeId = selection;
     return { featuredBadgeId };
   });
   onValue.mockImplementation((_ref, next) => {
@@ -782,21 +791,21 @@ test('features an earned badge from the profile shortcut and shows it when the l
 
   const board = renderPage(<Leaderboard />, { path: '/leaderboard' });
   const standings = within(screen.getByRole('table', { name: 'All time player standings' }));
-  expect(standings.queryByAltText('Featured badge: Pocket BBs')).not.toBeInTheDocument();
+  expect(standings.queryByAltText(`Featured badge: ${badgeName}`)).not.toBeInTheDocument();
   const profile = renderPage(<PlayerProfileView firebase={firebase} user={user} playerId={playerId} account />, { path: '/account' });
   fireEvent.click(within(profile.container).getByRole('button', { name: 'Choose featured badge' }));
   const selector = await within(profile.container).findByRole('combobox', { name: 'Featured badge' });
-  fireEvent.change(selector, { target: { value: 'pocket-bbs' } });
+  fireEvent.change(selector, { target: { value: badgeId } });
   fireEvent.click(within(profile.container).getByRole('button', { name: 'Save selection' }));
   expect(await within(profile.container).findByText('Featured badge updated.')).toBeVisible();
   expect(within(profile.container).getByRole('button', { name: 'Change featured badge' })).toBeVisible();
-  expect(setFeaturedBadge).toHaveBeenCalledWith(firebase, 'pocket-bbs');
+  expect(setFeaturedBadge).toHaveBeenCalledWith(firebase, badgeId);
 
   fireEvent(window, new Event('focus'));
-  const featured = await within(board.container).findByAltText('Featured badge: Pocket BBs');
+  const featured = await within(board.container).findByAltText(`Featured badge: ${badgeName}`);
   expect(featured).toBeVisible();
-  expect(featured).toHaveAttribute('src', '/badges/thumbs/pocket-bbs.png');
-  expect(featured).toHaveAttribute('srcset', '/badges/thumbs/pocket-bbs.png 72w, /badges/pocket-bbs.png 256w');
+  expect(featured).toHaveAttribute('src', `/badges/thumbs/${badgeId}.png`);
+  expect(featured).toHaveAttribute('srcset', `/badges/thumbs/${badgeId}.png 72w, /badges/${badgeId}.png 256w`);
 });
 
 test('the owner can reach badge settings from a public profile without exposing their collection there', async () => {

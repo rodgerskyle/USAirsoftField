@@ -16,7 +16,7 @@ const specialistPatches = new Set([
 ]);
 
 const elitePatches = new Set([
-  'ambassador', 'community-builder', 'objective-mvp', 'buzzer-beater',
+  'ambassador', 'player-of-the-month', 'community-builder', 'objective-mvp', 'buzzer-beater',
   'return-to-sender', 'second-wind', 'no-shots-fired', 'bayonet-100',
 ]);
 
