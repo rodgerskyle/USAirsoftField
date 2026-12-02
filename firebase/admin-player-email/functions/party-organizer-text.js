@@ -91,11 +91,13 @@ async function sendPartyOrganizerText(request, { db, config, http = fetch }) {
       firstName.length > 60 || /[\x00-\x1f\x7f]/.test(firstName)) throw changed();
   const month = partyMonths[Number(date.slice(5, 7)) - 1];
   const day = Number(date.slice(-2));
-  const body = 'US Airsoft World: Hi ' + firstName + '! Here’s your private organizer checklist for your ' + month + ' ' + day +
+  const checklist = 'US Airsoft World: Hi ' + firstName + '! Here’s your private organizer checklist for your ' + month + ' ' + day +
     ' party: https://www.usairsoftfield.com/group-check-in#organizer/' + organizerToken +
     '\nOpen it to add players and share their guest checklists. Please keep this link for yourself.';
+  const body = checklist + '\nReply STOP to unsubscribe.';
   const service = provider(config);
-  const receipt = db.ref('_partyOrganizerTexts/' + partyKey + '/' + digest([phone, body]));
+  // Existing receipts identify the checklist before the opt-out line was added.
+  const receipt = db.ref('_partyOrganizerTexts/' + partyKey + '/' + digest([phone, checklist]));
   const lastFour = phone.slice(-4);
   const claimed = await receipt.transaction(current => current == null ? { status: 'pending', lastFour, startedAt: Date.now() } : undefined);
   if (!claimed.committed) {
