@@ -5,6 +5,8 @@ import { BrowserRouter as Router, Route, Routes, useLocation, useMatch, Navigate
 import Login from "./Login"
 import Navigation from "./Navigation"
 import Footer from "./components/Pages/Footer";
+import PartyPolicy from './components/Pages/PartyPolicy';
+import partyPolicies from './components/Pages/partyPolicyContent';
 import { withAuthentication } from './components/session';
 import { PasswordForgetForm } from './passwordForgot';
 import AccountPage from './components/Pages/Account';
@@ -97,6 +99,8 @@ const App = () => (
       <Route exact path="/map" element={<Map />} />
       <Route exact path="/waiver" element={<Waiver />} />
       <Route exact path="/membership" element={<Membership />} />
+      <Route path="/privacy" element={<PartyPolicy policy={partyPolicies.privacy} />} />
+      <Route path="/terms" element={<PartyPolicy policy={partyPolicies.terms} />} />
       <Route exact path="/contact" element={<Contact />} />
       <Route exact path="/information/contact" element={<Contact />} />
       <Route exact path="/about" element={<About />} />

@@ -67,3 +67,23 @@ test.each([
     window.localStorage.removeItem('authUser');
   }
 });
+
+test.each([
+  ['/privacy', 'Privacy Policy', 'How your number is shared'],
+  ['/terms', 'Terms & Conditions', 'SMS Terms'],
+])('opens the public campaign page at %s without signing in', async (path, title, section) => {
+  window.history.replaceState(null, '', path);
+  const firebase = {
+    auth: { currentUser: null },
+    onAuthUserListener: () => () => {},
+    emailOptMenu: () => jest.fn(),
+  };
+  try {
+    render(<FirebaseContext.Provider value={firebase}><HelmetProvider><App /></HelmetProvider></FirebaseContext.Provider>);
+    expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: section })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: title })).toHaveAttribute('href', path);
+  } finally {
+    window.history.replaceState(null, '', '/');
+  }
+});

@@ -1,0 +1,26 @@
+.party-policy {
+  margin: 0 auto;
+  max-width: 50rem;
+  padding: clamp(1.5rem, 5vw, 3.5rem) 1rem;
+  font-family: var(--usaw-font-body);
+  text-align: left;
+  color: var(--usaw-text);
+}
+
+.party-policy article {
+  padding: clamp(1.25rem, 5vw, 3rem);
+  border: 1px solid var(--usaw-line);
+  border-top: .3rem solid var(--usaw-red);
+  background: var(--usaw-surface);
+}
+
+.party-policy h1,
+.party-policy h2 {
+  color: var(--usaw-text);
+  font-family: var(--usaw-font-display);
+}
+
+.party-policy h1 { font-size: clamp(2rem, 6vw, 3rem); }
+.party-policy h2 { margin: 2rem 0 .5rem; font-size: 1.3rem; }
+.party-policy p { font-size: 1.0625rem; line-height: 1.65; }
+.party-policy a { color: var(--usaw-accent); text-decoration: underline; overflow-wrap: anywhere; }

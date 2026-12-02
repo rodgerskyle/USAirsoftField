@@ -38,6 +38,8 @@ const Redirect = ({ firebase }) => {
             const canUsePlayerTools = matchPath('/player-hub', pathname)
                 || matchPath('/player-comparison', pathname)
                 || matchPath('/player-milestones/:id', pathname)
+                || matchPath('/privacy', pathname)
+                || matchPath('/terms', pathname)
                 || matchPath('/group-check-in', pathname)
                 || matchPath('/information/rules/*', pathname);
             const canBrowseLeaderboard = matchPath('/leaderboard/:view?', pathname)
