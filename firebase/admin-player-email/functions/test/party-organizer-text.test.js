@@ -57,9 +57,20 @@ test('one text uses the saved phone, exact copy, website checklist, and Pacific 
   assert.deepEqual(await x.send(), expected);
   assert.deepEqual(x.messages, [{ To: '+15305550123', MessagingServiceSid: config.messagingServiceSid,
     Body: 'US Airsoft World: Hi Jamie! Here’s your private organizer checklist for your Dec. 12 party: https://www.usairsoftfield.com/group-check-in#organizer/' + token +
-        '\nOpen it to add players and share their guest checklists. Please keep this link for yourself.' }]);
+        '\nOpen it to add players and share their guest checklists. Please keep this link for yourself.\nReply STOP to unsubscribe.' }]);
   assert.equal(x.receipts.size, 1);
   assert.doesNotMatch(JSON.stringify([...x.receipts.values()]), /Jamie|5305550123|checklist|cccccccc/);
+});
+
+test('receipts created before the opt-out line was added still prevent a second send', async () => {
+  const x = fixture();
+  const path = '_partyOrganizerTexts/' + partyKey + '/2976b2a2e14258fa82dfbadb3bd7f58d7b682c121ae3af971267c2a465851a19';
+  x.receipts.set(path, { status: 'pending', lastFour: '0123', startedAt: 1 });
+  await assert.rejects(x.send(), { code: 'unavailable' });
+  x.receipts.set(path, { status: 'accepted', lastFour: '0123', sid, acceptedAt: 2 });
+  assert.deepEqual(await x.send(), { status: 'accepted', lastFour: '0123' });
+  assert.equal(x.messages.length, 0);
+  assert.equal(x.receipts.size, 1);
 });
 
 test('legacy fingerprint still identifies its booking and international saved numbers retain their country code', async () => {
