@@ -11,15 +11,17 @@ export function PartyReadinessSummary({ readiness, kind }) {
     <h3>Ready before arrival</h3>
     <p><strong>{ready} of {expected} ready</strong></p>
     <p>Ready means the player has a verified waiver and has answered the rental question.</p>
-    {!!unlisted && <p>{unlisted} expected {unlisted === 1 ? 'player still needs' : 'players still need'} a roster entry.</p>}
+    {!!unlisted && <p>{unlisted} expected {unlisted === 1 ? 'player still needs' : 'players still need'} to join the guest list.</p>}
     <p>{rentalsRequested} {rentalsRequested === 1 ? 'player has' : 'players have'} requested rental gear.</p>
   </section>;
 }
 
 export function PartyEntryReadiness({ preparation }) {
   if (!preparation) return null;
+  const waiverSubmitted = preparation.waiverStatus !== 'signed' &&
+    ['pending', 'review', 'confirmed'].includes(preparation.waiverSubmissionStatus);
   return <div className="party-entry-readiness">
-    <WaiverStatus status={preparation.waiverStatus} />
+    {waiverSubmitted ? <span>Waiver submitted for review</span> : <WaiverStatus status={preparation.waiverStatus} />}
     <span>{preparation.rentalIntent === 'requested' ? 'Rental gear requested' :
       preparation.rentalIntent === 'bringing' ? 'Bringing own gear' : 'Rental choice needed'}</span>
   </div>;

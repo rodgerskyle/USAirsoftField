@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { validPartyToken, websiteInvitationLink } from '../constants/groupInvitationLinks';
-import { CopyPartyLink, PartyEntryReadiness, PartyReadinessSummary } from './PartyReadiness';
+import { PartyEntryReadiness, PartyReadinessSummary } from './PartyReadiness';
+import ShareGuestInvitation from './ShareGuestInvitation';
 import DirectionsOutlined from '@mui/icons-material/DirectionsOutlined';
 import EventOutlined from '@mui/icons-material/EventOutlined';
 import Inventory2Outlined from '@mui/icons-material/Inventory2Outlined';
@@ -13,7 +14,11 @@ import './PartyChecklistPortal.css';
 const endpoint = 'https://app.usairsoftfield.com/api/party-readiness';
 const visitDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' });
 const expiredStatuses = [401, 403, 404, 410];
-const accessError = 'This private link does not open this checklist. Ask the organizer for a current invitation.';
+function accessError(role) {
+  return role === 'organizer'
+    ? 'This organizer link could not open your checklist. Ask US Airsoft World staff for the link to your booking.'
+    : 'This private link does not open this checklist. Ask the organizer for the link with your player’s name.';
+}
 
 function checklistGroup(data, role, token) {
   const group = data?.group;
@@ -38,39 +43,75 @@ const directions = {
 function GuestChecklist({ entry, token, busy, load }) {
   const { preparation } = entry;
   const [gearChoice, setGearChoice] = useState(preparation.rentalIntent);
+  const [editingGear, setEditingGear] = useState(false);
   useEffect(() => setGearChoice(preparation.rentalIntent), [preparation.rentalIntent]);
   const admitted = entry.nextStop && entry.nextStop !== 'check-in';
   const signed = preparation.waiverStatus === 'signed';
-  const pending = ['pending', 'review', 'confirmed'].includes(preparation.waiverSubmissionStatus);
+  const pending = !signed && ['pending', 'review', 'confirmed'].includes(preparation.waiverSubmissionStatus);
+  const rentalSaved = ['requested', 'bringing'].includes(preparation.rentalIntent);
+  const ready = signed && rentalSaved && preparation.ready !== false;
+  const rentalAnswer = preparation.rentalIntent === 'requested' ? 'Rental gear requested' : 'Bringing own gear';
+  const completedSteps = Number(signed) + Number(rentalSaved);
+  let progressLabel = completedSteps + ' of 2 steps complete';
+  let nextAction = 'Before arrival, complete the waiver and save a gear choice for this player. Your organizer can see your progress.';
+  if (ready) {
+    progressLabel = 'Ready for check-in';
+    nextAction = 'Your organizer can see that you’re ready. Tell the check-in desk the player’s name when you arrive.';
+  } else if (pending) {
+    progressLabel = rentalSaved ? 'Waiting for waiver verification' : 'Waiver submitted. Choose gear next.';
+    nextAction = rentalSaved ? 'Your gear choice is saved. Staff still need to verify the waiver.' : 'Save this player’s gear choice below while the waiver is reviewed.';
+  } else if (signed) {
+    nextAction = rentalSaved ? 'Both steps are saved. Check with staff when you arrive.' : 'The waiver is verified. Choose whether this player needs rental gear.';
+  } else if (rentalSaved) {
+    nextAction = 'The gear choice is saved. Complete the waiver for this player before arrival.';
+  }
+
+  async function saveGear(event) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const rentalIntent = data.get('rental');
+    if (!['requested', 'bringing'].includes(rentalIntent)) return;
+    const requestedGear = String(data.get('requestedGear') || '').trim();
+    const changes = { action: 'setRental', rentalIntent };
+    if (rentalIntent === 'requested' && (requestedGear || preparation.requestedGear)) changes.requestedGear = requestedGear;
+    if (await load(changes, 'Rental choice saved.')) setEditingGear(false);
+  }
+
   return <section className="party-checklist__card party-checklist__guest">
     <h2>{entry.displayName}</h2>
-    <PartyEntryReadiness preparation={preparation} />
     {entry.nextStop && <div className="party-checklist__route"><DirectionsOutlined aria-hidden="true" />
       <div><strong>Your next stop</strong><p>{directions[entry.nextStop]}</p></div></div>}
+    {!admitted && <>
+      <p>This checklist is for the player named above. If you received another player’s link, ask the organizer for yours.</p>
+      <div className="party-guest-progress" aria-live="polite">
+        <strong>{progressLabel}</strong>
+        <p>{nextAction}</p>
+      </div>
+    </>}
     <div className="party-checklist__tasks">
-      <section className="party-checklist__task"><h3><AssignmentOutlined aria-hidden="true" /> Field waiver</h3>
-      {signed ? <p>Your signed waiver is verified for this visit.</p> :
-        pending ? <p>Your waiver was submitted. Refresh to check its status, or ask staff when you arrive.</p> :
-        <><p>A parent or guardian must also sign for players under 18.</p>
-          <a className="btn btn-primary" href={'/waiver#party/' + token} rel="noreferrer">Complete my waiver <ArrowForward fontSize="small" aria-hidden="true" /></a></>}
+      <section className="party-checklist__task"><h3><AssignmentOutlined aria-hidden="true" /> 1. Field waiver</h3>
+        {signed ? <p>Your signed waiver is verified for this visit.</p> :
+          pending ? <p>Your waiver was submitted. Staff will verify it. {rentalSaved ? 'Refresh this checklist to check its status.' : 'You can choose gear while you wait.'}</p> :
+          <><p>Fill out the waiver in the player’s name. For players under 18, a parent or legal guardian must also sign.</p>
+            <a className="btn btn-primary" href={'/waiver#party/' + token} rel="noreferrer">Open player waiver <ArrowForward fontSize="small" aria-hidden="true" /></a></>}
       </section>
-      {admitted ? <section className="party-checklist__task"><h3><Inventory2Outlined aria-hidden="true" /> Rental gear</h3>
-        <p>{preparation.requestedGear || (preparation.rentalIntent === 'requested' ? 'Rental gear requested for this visit.' : preparation.rentalIntent === 'bringing' ? 'You’re bringing your own gear.' : 'Check with the desk about your gear.')}</p>
-      </section> : <form className="party-checklist__task" onSubmit={event => {
-        event.preventDefault();
-        const data = new FormData(event.currentTarget);
-        const rentalIntent = data.get('rental');
-        const requestedGear = String(data.get('requestedGear') || '').trim();
-        if (['requested', 'bringing'].includes(rentalIntent)) load({ action: 'setRental', rentalIntent,
-          ...(rentalIntent === 'requested' && (requestedGear || preparation.requestedGear) && { requestedGear }) }, 'Rental choice saved.');
-      }}>
-        <fieldset disabled={busy || admitted} key={preparation.rentalIntent}>
-          <legend><Inventory2Outlined aria-hidden="true" /> Will you need rental gear?</legend>
-          <label className="party-checklist__choice"><input type="radio" name="rental" value="requested" required onChange={event => setGearChoice(event.target.value)} defaultChecked={preparation.rentalIntent === 'requested'} /> I need rental gear</label>
-          <label className="party-checklist__choice"><input type="radio" name="rental" value="bringing" required onChange={event => setGearChoice(event.target.value)} defaultChecked={preparation.rentalIntent === 'bringing'} /> I’m bringing my own gear</label>
-          {gearChoice === 'requested' && <label>Requested equipment (optional)
+      {(admitted || (rentalSaved && !editingGear)) ? <section className="party-checklist__task">
+        <h3><Inventory2Outlined aria-hidden="true" /> 2. Gear choice</h3>
+        <p>{rentalSaved ? rentalAnswer : 'Check with the desk about your gear.'}</p>
+        {(admitted || preparation.rentalIntent === 'requested') && preparation.requestedGear && <p>{preparation.requestedGear}</p>}
+        {!admitted && <button type="button" className="btn btn-outline-primary" disabled={busy} onClick={() => {
+          setGearChoice(preparation.rentalIntent);
+          setEditingGear(true);
+        }}>Change gear choice</button>}
+      </section> : <form className="party-checklist__task" onSubmit={saveGear}>
+        <fieldset disabled={busy} key={preparation.rentalIntent}>
+          <legend><Inventory2Outlined aria-hidden="true" /> 2. Gear choice</legend>
+          <p>Will this player need rental gear at the field?</p>
+          <label className="party-checklist__choice"><input type="radio" name="rental" value="requested" required onChange={event => setGearChoice(event.target.value)} checked={gearChoice === 'requested'} /> Yes, we need rental gear</label>
+          <label className="party-checklist__choice"><input type="radio" name="rental" value="bringing" required onChange={event => setGearChoice(event.target.value)} checked={gearChoice === 'bringing'} /> No, we’ll bring our own gear</label>
+          {gearChoice === 'requested' && <label>Gear needed (optional)
             <input name="requestedGear" maxLength={120} defaultValue={preparation.requestedGear || ''} placeholder="e.g. mask and vest" /></label>}
-          <button className={signed || pending ? 'btn btn-primary' : 'btn btn-outline-primary'}>Save rental choice</button>
+          <button className={signed || pending ? 'btn btn-primary' : 'btn btn-outline-primary'}>Save gear choice</button>
         </fieldset>
       </form>}
     </div>
@@ -87,7 +128,7 @@ function OrganizerChecklist({ group, busy, load }) {
     if (pendingGuest.current?.displayName !== displayName) {
       pendingGuest.current = { action: 'addGuest', displayName, requestId: window.crypto.randomUUID() };
     }
-    if (await load(pendingGuest.current, 'Guest added. Copy their personal checklist to share it.')) {
+    if (await load(pendingGuest.current, `Guest added. Share ${displayName}’s checklist with the player or their parent.`)) {
       pendingGuest.current = null;
       form.reset();
     }
@@ -101,7 +142,22 @@ function OrganizerChecklist({ group, busy, load }) {
   }
   const arrived = group.entries.filter(entry => entry.nextStop && entry.nextStop !== 'check-in');
   const destinations = [['rentals','rental pickup'], ['briefing','the barracks for briefing'], ['ask-staff','the desk to confirm gear']];
-  return <div className="party-checklist__layout">
+  const dateLabel = visitDate.format(new Date(group.date + 'T00:00:00Z'));
+  const hasInvitation = Boolean(websiteInvitationLink('join', group.code));
+  return <>
+    <section className="party-checklist__card party-checklist__invite" aria-labelledby="party-invite-heading">
+      <h2 id="party-invite-heading">{hasInvitation ? 'Send the guest invitation before arrival' : 'Send each player their checklist'}</h2>
+      {hasInvitation ? <>
+        <p>Text this invitation to players who still need to join, or to their parents. It opens with the group code filled in so each family can add their player, check their waiver and choose gear.</p>
+        <div className="party-checklist__invite-actions">
+          <ShareGuestInvitation group={group} dateLabel={dateLabel} />
+          <span>Group code <strong>{group.code}</strong></span>
+        </div>
+        <p>Already added a player? Share the personal checklist beside their name below.</p>
+      </> : <p>Add each player by name below, then share their personal checklist with them or their parent.</p>}
+      <p className="party-checklist__privacy"><strong>Keep this organizer page private.</strong> Use the share buttons on this page when you message families.</p>
+    </section>
+    <div className="party-checklist__layout">
     <section className="party-checklist__card" aria-label={group.kind === 'visit' ? 'Group overview' : 'Party overview'}>
       {group.readiness.expected ? <PartyReadinessSummary readiness={group.readiness} kind={group.kind} /> : <h2>How many guests are coming?</h2>}
       {arrived.length > 0 && <section className="party-checklist__destinations" aria-label="Next stops"><h3><DirectionsOutlined aria-hidden="true" /> Next stops for checked-in guests</h3>
@@ -113,21 +169,21 @@ function OrganizerChecklist({ group, busy, load }) {
         <label>Expected guests<input type="number" name="expected" inputMode="numeric" min="1" max="30" key={group.readiness.expected} defaultValue={group.readiness.expected || ''} required /></label>
         <button className="btn btn-outline-primary">Save expected count</button>
       </fieldset></form>}
-      {group.code && <CopyPartyLink url={websiteInvitationLink('join', group.code)} label="Copy invitation for new guests" privateLink={false} />}
     </section>
     <section className="party-checklist__card" aria-label="Guest checklist">
-      <h2>Guest checklist <span className="party-checklist__count" aria-label={group.entries.length + ' guests'}>{group.entries.length}</span></h2>
+      <h2>Players and their checklists <span className="party-checklist__count" aria-label={group.entries.length + ' guests'}>{group.entries.length}</span></h2>
+      <p>Each personal link belongs to one player. For siblings using the same phone, add each name here and send their parent a checklist for each child.</p>
       {group.entries.length ? <ul>{group.entries.map(entry => <li key={entry.id}>
         <h3>{entry.displayName}</h3><PartyEntryReadiness preparation={entry.preparation} />
         {entry.nextStop && <p className="party-checklist__guest-stop"><DirectionsOutlined fontSize="small" aria-hidden="true" /> {directions[entry.nextStop]}</p>}
-        <CopyPartyLink url={websiteInvitationLink('guest', entry.preparation.guestToken)} label="Copy guest checklist" context={entry.displayName} />
-      </li>)}</ul> : <p>Add a guest to share their personal checklist.</p>}
+        <ShareGuestInvitation group={group} player={entry} dateLabel={dateLabel} />
+      </li>)}</ul> : <p>No players on the list yet.</p>}
       <form onSubmit={add}><fieldset disabled={busy}>
         <label>Guest’s full name as it appears on their waiver<input name="displayName" minLength="2" maxLength="80" autoComplete="off" required /></label>
         <button className="btn btn-primary">Add guest</button>
       </fieldset></form>
     </section>
-  </div>;
+  </div></>;
 }
 
 function Checklist({ role, token }) {
@@ -160,7 +216,7 @@ function Checklist({ role, token }) {
         throw new Error(data?.error || 'The checklist could not confirm the request. Refresh and try again.');
       }
       const next = checklistGroup(data, role, token);
-      if (!next) { setGroup(null); throw new Error(accessError); }
+      if (!next) { setGroup(null); throw new Error(accessError(role)); }
       setGroup(next);
       setError('');
       if (!background) setNotice(message || '');
@@ -200,7 +256,7 @@ function Checklist({ role, token }) {
   const isParty = group && group.kind !== 'visit';
   return <main className={'party-checklist party-checklist--' + role}>
     <header className="party-checklist__header"><h1>{role === 'guest' ? (isParty ? 'Your party checklist' : 'Your group checklist') :
-      (isParty ? 'Party readiness' : 'Group readiness')}</h1>
+      'Your organizer checklist'}</h1>
       {group && <p><strong>{group.name}</strong><time dateTime={group.date}><EventOutlined fontSize="small" aria-hidden="true" /> {visitDate.format(new Date(group.date + 'T00:00:00Z'))}</time></p>}
     </header>
     {error && <p className="alert alert-warning" role="alert"><WarningAmberOutlined aria-hidden="true" /> {error}</p>}
@@ -216,7 +272,7 @@ function Checklist({ role, token }) {
 
 export default function PartyChecklistPortal({ role, token }) {
   if (!['guest', 'organizer'].includes(role) || !validPartyToken(token)) {
-    return <main className="party-checklist"><h1>Invitation unavailable</h1><p role="alert">{accessError}</p></main>;
+    return <main className="party-checklist"><h1>Invitation unavailable</h1><p role="alert">{accessError(role)}</p></main>;
   }
   return <Checklist key={role + token} role={role} token={token} />;
 }

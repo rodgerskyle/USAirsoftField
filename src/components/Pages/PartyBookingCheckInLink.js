@@ -144,7 +144,7 @@ function CodeControls({ firebase, uid, date, partyKey, isAdmin, booking, organiz
             firebase={firebase} uid={uid} date={date} partyKey={partyKey} token={group.organizerToken}
             booking={booking} contactChanged={organizerContactChanged} />
           <CopyPartyLink url={partyChecklistLink('organizer', group.organizerToken)} label="Copy organizer link" />
-          <small>Share privately with the party organizer so they can prepare the guest list before arrival.</small>
+          <small>Send the organizer link only to the person running the party. From their checklist they can share the guest invitation with families.</small>
         </>}
         {group.readiness && <button type="button" className="btn btn-outline-primary" onClick={() => request('load')}>Refresh party readiness</button>}
       </>}

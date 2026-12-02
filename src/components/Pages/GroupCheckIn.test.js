@@ -454,7 +454,7 @@ test('organizer checks expected headcount, missing waiver and equipment choices,
   setup();
   fireEvent.click(await screen.findByRole('button', {name: /Family game day/}));
   expect(await screen.findByText('1 of 4 ready')).toBeVisible();
-  expect(screen.getByText('2 expected players still need a roster entry.')).toBeVisible();
+  expect(screen.getByText('2 expected players still need to join the guest list.')).toBeVisible();
   const guest = screen.getByText('New Friend').closest('li');
   expect(within(guest).getByText('Rental choice needed')).toBeVisible();
   expect(within(guest).getByText(/Waiver needed/)).toBeVisible();
@@ -470,14 +470,14 @@ test('a website guest invitation prefills only its own group without joining or 
   global.fetch.mockResolvedValueOnce(reply({ preview: { id: group.id, name: group.name, date: group.date } }))
     .mockResolvedValueOnce(reply({ group: invited }));
   setup(false, '/group-check-in#join/rebels-4');
-  const code = await screen.findByLabelText('Organizer’s group code');
-  expect(code).toHaveValue('rebels-4');
-  expect(code).toHaveAttribute('readonly');
+  expect(await screen.findByText('rebels-4')).toBeVisible();
+  expect(screen.queryByRole('textbox', { name: /group code/i })).toBeNull();
+  expect(screen.getByText(/No account needed/)).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Create group' })).toBeNull();
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(fetch.mock.calls[0][0]).toBe('https://app.usairsoftfield.com/api/check-in-groups?code=rebels-4');
   expect(fetch.mock.calls[0][1].method).toBe('GET');
-  fireEvent.change(screen.getByLabelText('Your name or callsign'), { target: { value: 'New Friend' } });
+  fireEvent.change(screen.getByLabelText('Player’s first and last name'), { target: { value: 'New Friend' } });
   fireEvent.click(screen.getByRole('button', { name: 'Join group' }));
   expect(await screen.findByRole('heading', { name: invited.name })).toBeVisible();
   expect(fetch).toHaveBeenCalledTimes(2);
@@ -489,15 +489,43 @@ test('joining a birthday invitation opens the joining participant’s own websit
   const guestToken = 'b'.repeat(64);
   const guest = { ...group.entries[1], isYou: true, preparation: { guestToken, waiverStatus: 'missing', rentalIntent: 'unknown' } };
   global.fetch.mockResolvedValueOnce(reply({ preview: { id: group.id, date: group.date, name: group.name } }))
-    .mockResolvedValueOnce(reply({ group: { ...group, entries: [
+    .mockResolvedValueOnce(reply({ group: { ...group, isOwner: false, entries: [
     { ...group.entries[0], isYou: false, preparation: { guestToken: 'a'.repeat(64) } }, guest] } }))
     .mockResolvedValueOnce(reply({ role: 'guest', group: { ...group, entries: [guest] } }));
   setup(true, '/group-check-in#join/' + group.code);
   fireEvent.click(await screen.findByRole('button', { name: 'Join group' }));
   expect(await screen.findByRole('heading', { name: 'Your party checklist' })).toBeVisible();
-  expect(await screen.findByRole('link', { name: 'Complete my waiver' })).toHaveAttribute('href', '/waiver#party/' + guestToken);
+  expect(await screen.findByRole('heading', { name: guest.displayName })).toBeVisible();
+  expect(screen.getByRole('link', { name: /waiver/i })).toHaveAttribute('href', '/waiver#party/' + guestToken);
   expect(fetch.mock.calls[2][1].headers.Authorization).toBe('Party ' + guestToken);
   expect(fetch.mock.calls[2][0]).not.toContain(guestToken);
+});
+
+test('a family entering a group code opens only their player checklist', async () => {
+  const token = 'e'.repeat(64);
+  const player = { id: 'child', displayName: 'Avery Reed', isYou: true, preparation: { guestToken: token } };
+  const joined = { ...group, isOwner: false, entries: [player] };
+  fetch.mockResolvedValueOnce(reply({ groups: [] })).mockResolvedValueOnce(reply({ group: joined }))
+    .mockResolvedValueOnce(reply({ role: 'guest', group: joined }));
+  setup(false);
+  const join = screen.getByRole('button', { name: 'Join group' });
+  await waitFor(() => expect(join).toBeEnabled());
+  fireEvent.change(join.form.elements.code, { target: { value: group.code } });
+  fireEvent.change(join.form.elements.displayName, { target: { value: player.displayName } });
+  fireEvent.click(join);
+  expect(await screen.findByRole('heading', { name: player.displayName })).toBeVisible();
+  expect(fetch.mock.calls[2][1].headers.Authorization).toBe('Party ' + token);
+});
+
+test('a returning guest can resume their named checklist without another join', async () => {
+  const token = 'e'.repeat(64);
+  const player = { id: 'child', displayName: 'Avery Reed', isYou: true, preparation: { guestToken: token } };
+  fetch.mockResolvedValueOnce(reply({ group: { ...group, isOwner: false, entries: [player] } }));
+  setup(false, '/group-check-in#join/' + group.code);
+  expect(await screen.findByRole('link', { name: 'Open checklist for Avery Reed' })).toHaveAttribute('href',
+    'https://www.usairsoftfield.com/group-check-in#guest/' + token);
+  expect(screen.queryByRole('button', { name: 'Join group' })).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(1);
 });
 
 test('declines a different returned group before displaying names or following a personal link', async () => {
