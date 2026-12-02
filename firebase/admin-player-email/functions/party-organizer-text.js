@@ -91,13 +91,16 @@ async function sendPartyOrganizerText(request, { db, config, http = fetch }) {
       firstName.length > 60 || /[\x00-\x1f\x7f]/.test(firstName)) throw changed();
   const month = partyMonths[Number(date.slice(5, 7)) - 1];
   const day = Number(date.slice(-2));
-  const checklist = 'US Airsoft World: Hi ' + firstName + '! Here’s your private organizer checklist for your ' + month + ' ' + day +
-    ' party: https://www.usairsoftfield.com/group-check-in#organizer/' + organizerToken +
-    '\nOpen it to add players and share their guest checklists. Please keep this link for yourself.';
-  const body = checklist + '\nReply STOP to unsubscribe.';
+  const partyDate = month + ' ' + day;
+  const organizerLink = 'https://www.usairsoftfield.com/group-check-in#organizer/' + organizerToken;
+  const body = 'US Airsoft World: Hi ' + firstName + '! Your private ' + partyDate + ' party link: ' + organizerLink +
+    '\nTap "Share guest invitation" to text families. For players already added, send their own link.' +
+    '\nReply STOP to unsubscribe.';
   const service = provider(config);
-  // Existing receipts identify the checklist before the opt-out line was added.
-  const receipt = db.ref('_partyOrganizerTexts/' + partyKey + '/' + digest([phone, checklist]));
+  // Keep the original receipt key so template edits cannot resend a previously claimed text.
+  const originalChecklist = 'US Airsoft World: Hi ' + firstName + '! Here’s your private organizer checklist for your ' + partyDate +
+    ' party: ' + organizerLink + '\nOpen it to add players and share their guest checklists. Please keep this link for yourself.';
+  const receipt = db.ref('_partyOrganizerTexts/' + partyKey + '/' + digest([phone, originalChecklist]));
   const lastFour = phone.slice(-4);
   const claimed = await receipt.transaction(current => current == null ? { status: 'pending', lastFour, startedAt: Date.now() } : undefined);
   if (!claimed.committed) {
