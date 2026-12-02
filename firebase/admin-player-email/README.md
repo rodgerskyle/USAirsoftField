@@ -61,7 +61,13 @@ For local end-to-end testing, use a `demo-` project and set the Functions, Auth 
 
 ## Party Calendar organizer texts
 
-The `sendPartyOrganizerText` callable sends one transactional checklist text from USAW’s Twilio Messaging Service. Bind the active USAW account and its messaging service with an SMS-capable, registered sender. Use the interactive prompts to store the values in Secret Manager. From this directory:
+The `sendPartyOrganizerText` callable sends one transactional checklist text from USAW’s Twilio Messaging Service. Bind the active USAW account and its messaging service with an SMS-capable, registered sender. In a Google Cloud Shell checkout, run the following from the repository root. Replace the two SID placeholders with the values from the campaign’s Messaging Service. Paste the Twilio Auth Token at the hidden prompt. The helper checks the service, reuses matching secret versions, and deploys only the party organizer callable.
+
+```sh
+bash firebase/admin-player-email/configure-party-sender.sh ACCOUNT_SID MESSAGING_SERVICE_SID
+```
+
+For manual setup, use the interactive prompts to store the values in Secret Manager. From this directory:
 
 ```sh
 firebase functions:secrets:set TWILIO_ACCOUNT_SID --project usairsoftfield
