@@ -93,11 +93,11 @@ export default function PartyGuestWaiver({ token, children }) {
     <section className="party-waiver-intro" aria-label="Field waiver for your visit">
       <h2>{view ? `Field waiver for ${view.entry.displayName}` : 'Your field waiver'}</h2>
       {view && <p>{view.groupName}</p>}
-      {signed ? <p role="status">Waiver verified. Return to your checklist to check your rental choice.</p> :
-        pending || uncertain ? <p role="status">Waiver verification is pending. Check the status before submitting another form. Staff can help at check-in.</p> :
-        view ? <p>Use the player’s first and last name on the agreement. A parent or guardian must also sign for a minor.</p> : busy && <p role="status">Checking your personal link…</p>}
+      {signed ? <p role="status">Waiver verified. Return to this player’s checklist to see if anything is left to do.</p> :
+        pending || uncertain ? <p role="status">Waiver verification is pending. Return to the player’s checklist to choose gear while you wait. If the waiver is still pending when you arrive, staff can check it at the desk.</p> :
+        view ? <p>Enter the player’s first and last name. If the player is under 18, their parent or legal guardian must also complete the guardian section. After submitting, return to the checklist to see the player’s next step.</p> : busy && <p role="status">Checking your personal link…</p>}
       {error && <p role="alert">{error}</p>}
-      <a className="btn btn-outline-primary me-2" href={returnUrl} rel="noreferrer">Return to my {label} checklist</a>
+      <a className={canSign ? 'btn btn-outline-primary me-2' : 'btn btn-primary me-2'} href={returnUrl} rel="noreferrer">Return to my {label} checklist</a>
       {!signed && !canSign && <button className="btn btn-outline-primary" type="button" disabled={busy} onClick={refresh}>Check waiver status</button>}
     </section>
     {canSign && children(sign)}

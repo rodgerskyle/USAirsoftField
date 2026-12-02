@@ -35,6 +35,28 @@
 .group-placement button[data-team=solid] { border-inline-start: 4px solid #488fda; }
 
 .visit-groups__invite-layout { max-width: 48rem; }
+.visit-groups--invitation { max-width: 48rem; }
+.visit-groups--invitation .visit-groups__heading { margin-bottom: 1rem; }
+.visit-groups--invitation .visit-groups__panel :is(input, select, .ph-button),
+.visit-groups__resume .ph-button { min-height: 44px; font-size: 1rem; }
+.visit-groups--invitation .visit-groups__panel label { font-size: 1rem; }
+.visit-groups--invitation .visit-groups__panel fieldset { margin-bottom: 0; }
+.visit-groups__family-tip, .visit-groups__resume {
+  padding: .9rem 1rem;
+  background: var(--usaw-subtle);
+  border-inline-start: 3px solid var(--ph-blue);
+  border-radius: .4rem;
+}
+.visit-groups__resume { margin-block: 1rem; }
+.visit-groups__resume h3 { margin: 0 0 .65rem; font-size: 1.15rem; }
+.visit-groups__resume p:last-child { margin: .65rem 0 0; }
+.visit-groups__panel .visit-groups__field-help,
+.visit-groups__included-code { margin: 0; }
+.visit-groups__included-code strong { margin-inline-start: .4rem; overflow-wrap: anywhere; }
+.visit-groups--invitation .visit-groups__panel :is(input, select, a, button):focus-visible {
+  outline: 3px solid var(--usaw-focus);
+  outline-offset: 3px;
+}
 
 .party-desk {
   --party-surface: var(--usaw-surface, var(--card, #fff));

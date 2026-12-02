@@ -1,3 +1,12 @@
+.party-guest-progress {
+  padding: .85rem 1rem;
+  border-inline-start: .25rem solid var(--usaw-accent);
+  background: var(--usaw-subtle);
+  border-radius: .35rem;
+}
+.party-guest-progress strong { color: var(--usaw-text); font-size: 1.15rem; }
+.party-guest-progress p { margin: .25rem 0 0; }
+.party-checklist__guest fieldset > p { margin: 0 0 .3rem; }
 .party-checklist {
   width: min(100% - 2rem, 70rem);
   margin: clamp(1.25rem, 4vw, 3rem) auto 4rem;
@@ -83,3 +92,19 @@
 
 .party-checklist button.btn svg { margin-inline-end: .45rem; }
 .party-checklist a.btn svg { margin-inline-start: .45rem; }
+
+.party-checklist__invite { margin-bottom: 1rem; border-top: .25rem solid var(--usaw-accent); }
+.party-checklist__invite p { max-width: 68ch; margin: .6rem 0; }
+.party-checklist__invite-actions { display: flex; flex-wrap: wrap; align-items: baseline; gap: .65rem 1.25rem; margin: 1rem 0; }
+.party-checklist__invite-actions > span { color: var(--usaw-muted); }
+.party-checklist__invite-actions strong { color: var(--usaw-text); }
+.party-checklist__privacy { border-top: 1px solid var(--usaw-line); padding-top: .75rem; }
+.party-checklist__share { min-width: 0; max-width: 100%; }
+.party-checklist__share p, .party-checklist__share label { margin: .55rem 0 0; }
+.party-checklist__share textarea { width: 100%; min-width: 0; padding: .6rem; border: 1px solid var(--usaw-muted); border-radius: .45rem; background: var(--usaw-surface); color: var(--usaw-text); font: inherit; }
+.party-checklist__share textarea:focus-visible { outline: 3px solid var(--usaw-focus); outline-offset: 3px; }
+.party-checklist li .party-checklist__share { margin-top: .65rem; }
+@media (max-width: 440px) {
+  .party-checklist__invite-actions { align-items: stretch; flex-direction: column; }
+  .party-checklist__share .btn { width: 100%; }
+}

@@ -15,6 +15,7 @@ const response = (data, status = 200) => ({ ok: status === 200, status, json: as
 const portal = (role, token) => <PartyChecklistPortal role={role} token={token} />;
 const original = global.fetch;
 const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+const nativeShare = Object.getOwnPropertyDescriptor(navigator, 'share');
 const cryptoDescriptor = Object.getOwnPropertyDescriptor(window, 'crypto');
 const addId = '00000000-0000-4000-8000-000000000099';
 
@@ -27,6 +28,8 @@ afterEach(() => {
   global.fetch = original;
   if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
   else delete navigator.clipboard;
+  if (nativeShare) Object.defineProperty(navigator, 'share', nativeShare);
+  else delete navigator.share;
   if (cryptoDescriptor) Object.defineProperty(window, 'crypto', cryptoDescriptor);
   else delete window.crypto;
 });
@@ -38,15 +41,17 @@ test('a guest opens the same website waiver and saves a personal rental decision
   const [url, options] = fetch.mock.calls[0];
   expect(url).toBe(endpoint);
   expect(options).toMatchObject({ method: 'GET', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', redirect: 'error', headers: { Authorization: 'Party ' + guest } });
-  expect(screen.getByRole('link', { name: 'Complete my waiver' })).toHaveAttribute('href', '/waiver#party/' + guest);
+  expect(screen.getByRole('link', { name: 'Open player waiver' })).toHaveAttribute('href', '/waiver#party/' + guest);
   expect(screen.queryByText('Add guest')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('radio', { name: 'I need rental gear' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Save rental choice' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Yes, we need rental gear' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save gear choice' }));
   await screen.findByText('Rental choice saved.');
   expect(fetch.mock.calls[1][0]).toBe(endpoint);
   expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ action: 'setRental', rentalIntent: 'requested' });
-  expect(screen.getByRole('radio', { name: 'I need rental gear' })).toBeChecked();
   expect(screen.getByText('Rental gear requested')).toBeInTheDocument();
+  expect(screen.getByText('1 of 2 steps complete')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Change gear choice' }));
+  expect(screen.getByRole('radio', { name: 'Yes, we need rental gear' })).toBeChecked();
   expect(document.querySelector('a[href*="app.usairsoftfield.com"]')).toBeNull();
 });
 
@@ -58,11 +63,17 @@ test('organizers share website invitations, change headcount, and safely retry a
     .mockResolvedValueOnce(response(organizerView({ entries: [first, second] })));
   render(portal('organizer', organizer));
   await screen.findByText('0 of 3 ready');
-  fireEvent.click(screen.getByRole('button', { name: 'Copy invitation for new guests' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Copy guest checklist for ' + fullName }));
-  expect(navigator.clipboard.writeText.mock.calls.map(([value]) => value)).toEqual([
-    'https://www.usairsoftfield.com/group-check-in#join/afternoon-3', 'https://www.usairsoftfield.com/group-check-in#guest/' + guest,
-  ]);
+  fireEvent.click(screen.getByRole('button', { name: 'Share guest invitation' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Share ' + fullName + '’s checklist' }));
+  await screen.findByText(/Checklist copied/);
+  const [invitation, personal] = navigator.clipboard.writeText.mock.calls.map(([value]) => value);
+  expect(invitation).toContain('Your group code is afternoon-3.');
+  expect(invitation).toContain('https://www.usairsoftfield.com/group-check-in#join/afternoon-3');
+  expect(invitation).not.toContain(fullName);
+  expect(personal).toContain(fullName);
+  expect(personal).toContain('https://www.usairsoftfield.com/group-check-in#guest/' + guest);
+  expect(personal).not.toContain('#join');
+  expect(invitation + personal).not.toContain(organizer);
   fireEvent.change(screen.getByRole('spinbutton', { name: 'Expected guests' }), { target: { value: '4' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save expected count' }));
   await screen.findByText('0 of 4 ready');
@@ -76,6 +87,26 @@ test('organizers share website invitations, change headcount, and safely retry a
   expect(fetch.mock.calls[2][1].body).toBe(fetch.mock.calls[3][1].body);
   expect(JSON.parse(fetch.mock.calls[3][1].body)).toEqual({ action: 'addGuest', displayName: second.displayName, requestId: addId });
   expect(screen.getByRole('textbox', { name: /Guest’s full name/ })).toHaveValue('');
+});
+
+test('native sharing only hands off the guest invitation, with a manual fallback when sharing is blocked', async () => {
+  const share = jest.fn().mockRejectedValueOnce(new DOMException('Cancelled', 'AbortError'))
+    .mockRejectedValueOnce(new Error('Sharing blocked'));
+  Object.defineProperty(navigator, 'share', { configurable: true, value: share });
+  navigator.clipboard.writeText.mockRejectedValueOnce(new Error('Clipboard blocked'));
+  fetch.mockResolvedValue(response(organizerView()));
+  render(portal('organizer', organizer));
+  const button = await screen.findByRole('button', { name: 'Share guest invitation' });
+  await act(async () => fireEvent.click(button));
+  expect(share.mock.calls[0][0]).toEqual({
+    text: expect.stringContaining('Afternoon birthday at US Airsoft World on November 28, 2026'),
+    url: 'https://www.usairsoftfield.com/group-check-in#join/afternoon-3',
+  });
+  expect(navigator.clipboard.writeText).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  const fallback = await screen.findByRole('textbox', { name: 'Copy and send this message' });
+  expect(fallback.value).toContain('#join/afternoon-3');
+  expect(fallback.value).not.toContain(organizer);
 });
 
 test('expired, wrong-role and over-broad responses never render a private roster on a guest invitation', async () => {
@@ -94,7 +125,7 @@ test('expired, wrong-role and over-broad responses never render a private roster
     fireEvent.click(screen.getByRole('button', { name: 'Refresh checklist' }));
   }
   await screen.findByText('Your signed waiver is verified for this visit.');
-  expect(screen.queryByRole('link', { name: 'Complete my waiver' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Open player waiver' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Refresh checklist' }));
   await screen.findByText('This private invitation expired.');
   expect(screen.queryByText(fullName)).not.toBeInTheDocument();
@@ -110,7 +141,7 @@ test('switching guests aborts the old request and pending signatures are not req
   expect(old.signal.aborted).toBe(true);
   await screen.findByText(/Your waiver was submitted/);
   await act(async () => { finish(response(organizerView())); });
-  expect(screen.queryByRole('link', { name: 'Complete my waiver' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Open player waiver' })).not.toBeInTheDocument();
   expect(screen.queryByText('0 of 3 ready')).not.toBeInTheDocument();
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
 });
@@ -118,12 +149,12 @@ test('switching guests aborts the old request and pending signatures are not req
 test('returning from the waiver refreshes a restored personal checklist', async () => {
   fetch.mockResolvedValueOnce(response(guestView())).mockResolvedValueOnce(response(guestView({ waiverStatus: 'signed' })));
   render(portal('guest', guest));
-  await screen.findByRole('link', { name: 'Complete my waiver' });
+  await screen.findByRole('link', { name: 'Open player waiver' });
   const restore = new Event('pageshow');
   Object.defineProperty(restore, 'persisted', { value: true });
   fireEvent(window, restore);
   await screen.findByText('Your signed waiver is verified for this visit.');
-  expect(screen.queryByRole('link', { name: 'Complete my waiver' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Open player waiver' })).not.toBeInTheDocument();
 });
 
 test('regular groups support scoped organizer and guest checklists without reservation details', async () => {
@@ -133,14 +164,14 @@ test('regular groups support scoped organizer and guest checklists without reser
   fetch.mockResolvedValueOnce(response(visit)).mockResolvedValueOnce(response(personal));
   const { rerender } = render(portal('organizer', organizer));
   await screen.findByRole('region', { name: 'Group readiness before arrival' });
-  expect(screen.getByRole('heading', { name: 'Group readiness' })).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Your organizer checklist' })).toBeVisible();
   expect(screen.getByRole('button', { name: 'Add guest' })).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Save expected count' })).not.toBeInTheDocument();
   rerender(portal('guest', guest));
   await screen.findByRole('heading', { name: fullName });
   expect(screen.getByRole('heading', { name: 'Your group checklist' })).toBeVisible();
-  expect(screen.getByRole('link', { name: 'Complete my waiver' })).toHaveAttribute('href', '/waiver#party/' + guest);
-  expect(screen.getByRole('button', { name: 'Save rental choice' })).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Open player waiver' })).toHaveAttribute('href', '/waiver#party/' + guest);
+  expect(screen.getByRole('button', { name: 'Save gear choice' })).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Add guest' })).not.toBeInTheDocument();
 });
 
@@ -164,6 +195,20 @@ test('the admitted guest sees their destination before waiver and gear details',
   const direction = await screen.findByText('Go to rental pickup for your gear.');
   const equipment = screen.getByText('Mask and vest');
   expect(direction.compareDocumentPosition(equipment) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(screen.queryByRole('button', { name:'Save rental choice' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name:'Save gear choice' })).not.toBeInTheDocument();
   expect(screen.getByText('Your signed waiver is verified for this visit.')).toBeVisible();
+});
+
+
+test('a family sees when to check in, and a pending waiver never appears ready', async () => {
+  fetch.mockResolvedValueOnce(response(guestView({ rentalIntent: 'bringing', waiverSubmissionStatus: 'review' })))
+    .mockResolvedValueOnce(response(guestView({ rentalIntent: 'bringing', waiverStatus: 'signed', ready: true })));
+  render(portal('guest', guest));
+  expect(await screen.findByText('Waiting for waiver verification')).toBeVisible();
+  expect(screen.getByText(/Staff still need to verify the waiver/)).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'Open player waiver' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh checklist' }));
+  expect(await screen.findByText('Ready for check-in')).toBeVisible();
+  expect(screen.getByText(/Tell the check-in desk the player’s name/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Change gear choice' })).toBeVisible();
 });

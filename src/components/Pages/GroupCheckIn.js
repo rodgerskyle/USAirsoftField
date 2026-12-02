@@ -166,12 +166,14 @@ function GroupCheckIn({ firebase, inviteCode }) {
 
   async function change(body, signal) {
     const data = await groupRequest(firebase, session, '', body, signal);
-    if (inviteCode && body.action === 'join') {
+    if (body.action === 'join') {
       const group = data.group;
-      if (group?.id !== preview?.id || !matchesGroupCode(group?.code, inviteCode)) throw new Error('The service could not confirm this invitation. Reopen the link and try again.');
+      if (!Array.isArray(group?.entries) || !matchesGroupCode(group.code, body.code) || (inviteCode && group.id !== preview?.id)) {
+        throw new Error('The service could not confirm this invitation. Check the group code with the organizer and try again.');
+      }
       const entry = group.entries.find(person => person.isYou);
       const checklist = websiteInvitationLink('guest', entry?.preparation?.guestToken);
-      if (checklist) {
+      if (checklist && !group.isOwner) {
         navigate('/group-check-in' + new URL(checklist).hash, { replace: true });
         return;
       }
@@ -223,16 +225,41 @@ function GroupCheckIn({ firebase, inviteCode }) {
     void run(signal => change({ action, id: selected.id, ...values, ...fields }, signal));
   }
 
-  return <main className="visit-groups">
+  const returningPlayer = inviteCode && selected && !selected.isOwner && selected.entries.find(entry => entry.isYou);
+  const personalChecklist = websiteInvitationLink('guest', returningPlayer?.preparation?.guestToken);
+
+  const joinForm = (!inviteCode || preview) && <>
+    <h2>{preview ? 'Join ' + preview.name : 'Join with a group code'}</h2>
+    {preview?.date && <p><time dateTime={preview.date}>{dateLabel(preview.date)}</time></p>}
+    {inviteCode && <p className="visit-groups__family-tip">Already on the guest list? Use the personal checklist from the organizer.
+      For siblings, ask the organizer for a separate checklist for each child.</p>}
+    <form onSubmit={join}><fieldset disabled={busy}>
+      {inviteCode
+        ? <p className="visit-groups__included-code">Group code included <strong>{inviteCode}</strong></p>
+        : <label>Organizer’s group code<input name="code" maxLength={64} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} required /></label>}
+      {session?.guest ? <>
+        <RosterName label="Player’s first and last name" onSign={inviteCode ? undefined : setWaiverInput} />
+        <p className="visit-groups__field-help">Use the name on the player’s waiver. If you’re filling this out for your child, enter your child’s name.</p>
+      </> : <p className="visit-groups__field-help">This adds the player on your signed-in USAW account. For a child playing under a different name, ask the organizer for their personal checklist.</p>}
+      <ExperienceField label="Player’s airsoft experience (optional)" />
+      <button className="ph-button ph-button-primary">Join group</button>
+    </fieldset></form>
+  </>;
+
+  return <main className={inviteCode ? 'visit-groups visit-groups--invitation' : 'visit-groups'}>
     <Helmet><title>Group Check-in | US Airsoft Field</title></Helmet>
-    <header className="visit-groups__heading"><div><h1>{inviteCode ? 'Your group invitation' : 'Group check-in'}</h1><p>{inviteCode ? 'Join the roster for your visit.' : 'Prepare your roster and check what each guest needs before arrival.'}</p></div><Link className="ph-button" to="/player-hub">Player Hub</Link></header>
+    <header className="visit-groups__heading"><div><h1>{inviteCode ? 'Your guest invitation' : 'Group check-in'}</h1>
+      <p>{inviteCode ? 'Use your player checklist before you arrive to check the waiver and tell us if you need rental gear.' : 'Prepare your roster and check what each guest needs before arrival.'}</p></div>
+      {!inviteCode && <Link className="ph-button" to="/player-hub">Player Hub</Link>}</header>
     {!inviteCode && <p className="visit-groups__note">Send players a group invitation to join your roster or their personal checklist to complete the waiver and choose rental gear.</p>}
     {!session ? <p role="status">Loading group check-in…</p> : <>
-      {session.guest && <p className="visit-groups__guest-access"><strong>Continue as a guest.</strong>{' '}
-        {session.guest.persistent ? 'Return to this website in the same browser to manage your group. Use your own device.' : 'This browser can only remember your guest access until this page is closed or reloaded.'}{' '}
-        <Link to="/login" state={inviteCode ? { groupInvite: inviteCode } : undefined}>Sign in</Link> to use your USAW account instead.</p>}
+      {session.guest && <p className="visit-groups__guest-access">
+        {inviteCode ? 'No account needed.' : 'Continue as a guest.'}{' '}
+        {!session.guest.persistent ? 'This browser can only remember your guest access until this page is closed or reloaded. ' :
+          !inviteCode && 'Return to this website in the same browser to manage your group. Use your own device. '}
+        <Link to="/login" state={inviteCode ? { groupInvite: inviteCode } : undefined}>Sign in</Link> if the player already has a USAW account.</p>}
       <div className={inviteCode ? "visit-groups__invite-layout" : "visit-groups__layout"} aria-busy={busy} key={session.user?.uid || 'guest'}>
-        {(!inviteCode || !selected) && <section className="visit-groups__panel">{!inviteCode && <><h2>Plan a visit</h2><form onSubmit={create}><fieldset disabled={busy}>
+        {(!inviteCode || !selected) && <section className="visit-groups__panel">{joinForm}{!inviteCode && <><h2>Plan a visit</h2><form onSubmit={create}><fieldset disabled={busy}>
           {session.guest && <RosterName label="Your name or callsign" onSign={setWaiverInput} />}
           <ExperienceField label="Your airsoft experience" />
           <label>Visit type<select name="kind" value={visitKind} onChange={event => setVisitKind(event.target.value)}>
@@ -244,11 +271,6 @@ function GroupCheckIn({ firebase, inviteCode }) {
           <label>Expected group size, including you<input name="headcount" type="number" min={1} max={30} defaultValue={1} required /></label>
           <p className="visit-groups__help">Your group name and size form your code, for example rebels-8. {visitKind === 'party' ? 'Your party checklist stays available through the event date.' : 'Plan a regular visit within five days of arrival.'}</p>
           <button className="ph-button ph-button-primary">Create group</button>
-        </fieldset></form></>}{(!inviteCode || preview) && <><h2>{preview ? 'Join ' + preview.name : 'Join friends'}</h2>
-          {preview?.date && <p>{dateLabel(preview.date)}</p>}<form onSubmit={join}><fieldset disabled={busy}>
-          {session.guest && <RosterName label="Your name or callsign" onSign={setWaiverInput} />}
-          <ExperienceField label="Your airsoft experience" />
-          <label>Organizer’s group code<input name="code" defaultValue={inviteCode || ''} readOnly={Boolean(inviteCode)} maxLength={64} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} required /></label><button className="ph-button">Join group</button>
         </fieldset></form></>}{inviteCode && !preview && (busy ? <p role="status">Checking your invitation…</p> :
           <button className="ph-button" type="button" onClick={() => setRetry(value => value + 1)}>Check invitation again</button>)}
           {!inviteCode && <><h2>Your groups</h2>{groups.length ? <ul className="visit-groups__choices">{groups.map(group => <li key={group.id}><button disabled={busy} onClick={() => void run(async signal => {
@@ -259,6 +281,13 @@ function GroupCheckIn({ firebase, inviteCode }) {
         {(!inviteCode || selected) && <section className="visit-groups__panel">{selected ? <>
           <h2>{selected.name}</h2><p>{dateLabel(selected.date)} · {selected.memberCount ?? selected.entries.length} / {selected.capacity} players</p>
           <GroupPartySchedule group={selected} />
+          {returningPlayer && <div className="visit-groups__resume">
+            <h3>{returningPlayer.displayName} is on the guest list</h3>
+            {personalChecklist
+              ? <a className="ph-button ph-button-primary" href={personalChecklist} rel="noreferrer">Open checklist for {returningPlayer.displayName}</a>
+              : <p>Ask the organizer for this player’s personal checklist to finish before arrival.</p>}
+            <p>Bringing another player? Ask the organizer for a checklist with that player’s name.</p>
+          </div>}
           {selected.readiness && <>
             <PartyReadinessSummary readiness={selected.readiness} kind={selected.kind} />
             <button className="ph-button party-checklist-action" type="button" disabled={busy} onClick={() => void run(async signal => {
@@ -283,7 +312,7 @@ function GroupCheckIn({ firebase, inviteCode }) {
             {entry.pending && <small>Added by organizer</small>}
             <small>Experience · {groupExperienceLabels[entry.experienceBand] || groupExperienceLabels.unrated}</small>
             {entry.preparation ? <PartyEntryReadiness preparation={entry.preparation} /> : entry.waiverStatus && <WaiverStatus status={entry.waiverStatus} />}
-            {entry.isYou && partyChecklistLink('guest', entry.preparation?.guestToken) &&
+            {entry.isYou && !personalChecklist && partyChecklistLink('guest', entry.preparation?.guestToken) &&
               <a className="ph-button party-checklist-action" href={partyChecklistLink('guest', entry.preparation.guestToken)} rel="noreferrer">Open my checklist</a>}
             {selected.isOwner && <CopyPartyLink url={partyChecklistLink('guest', entry.preparation?.guestToken)} label="Copy guest checklist" context={entry.displayName} />}</div>
             {(selected.isOwner || entry.isYou) && <details className="visit-groups__experience"><summary>Edit experience<span className="visually-hidden"> for {entry.displayName}</span></summary>
