@@ -50,26 +50,33 @@ test('play is requested during the enable gesture and changing volume does not r
   expect(track.player.volume).toBeLessThan(volume);
 });
 
-test('a briefing pauses music and effects even if an old play request finishes late', async () => {
+test('a briefing fades to silence and resumes the same track at its saved position', () => {
   stream.sync(hive, .4, .8);
   const track = requests[0];
   start(track);
-  stream.cue('solid');
-  const cue = requests[1];
-  expect(cue.src).toBe(url('solid'));
-  const beforeCue = track.player.volume;
-  cue.player.dispatchEvent(new Event('playing'));
-  jest.advanceTimersByTime(120);
-  expect(track.player.volume).toBeLessThan(beforeCue);
+  track.player.currentTime = 37;
+  const before = track.player.volume;
   stream.sync(null, .4, .62);
-  jest.advanceTimersByTime(700);
-  cue.resolve();
-  await Promise.resolve();
+  jest.advanceTimersByTime(300);
+  expect(track.player.volume).toBeLessThan(before);
+  expect(track.player.volume).toBeGreaterThan(0);
+  jest.advanceTimersByTime(350);
   expect(track.player.paused).toBe(true);
-  expect(cue.player.paused).toBe(true);
-  stream.cue('camo');
-  expect(requests).toHaveLength(2);
-  expect(fail).not.toHaveBeenCalled();
+  expect(track.player.volume).toBe(0);
+  stream.sync(hive, .4, .8);
+  start(requests[1]);
+  expect(requests[1].player).toBe(track.player);
+  expect(track.player.paused).toBe(false);
+  expect(track.player.currentTime).toBe(37);
+});
+
+test('late playback during a briefing cannot undo the fade or mark the track playing', () => {
+  stream.sync(hive, .4, .8);
+  stream.sync(null, .4, .62);
+  start(requests[0]);
+  expect(playing).not.toHaveBeenCalled();
+  expect(requests[0].player.paused).toBe(true);
+  expect(requests[0].player.volume).toBe(0);
 });
 
 test('a rejected request for the previous track cannot stop the new track', async () => {
@@ -96,32 +103,17 @@ test('a rejected current request reports failure without starting a retry loop',
   expect(requests).toHaveLength(1);
 });
 
-test('a TV with one decoder resumes the music if an effect interrupts it', () => {
-  stream.sync(hive, .4, .8);
-  const track = requests[0];
-  start(track);
-  stream.cue('camo');
-  const cue = requests[1];
-  track.player.pause();
-  track.player.dispatchEvent(new Event('pause'));
-  expect(cue.player.paused).toBe(true);
-  expect(requests[2].player).toBe(track.player);
-  start(requests[2]);
-  stream.cue('solid');
-  expect(requests).toHaveLength(3);
-  expect(track.player.paused).toBe(false);
-});
-
 test.each(['www.usairsoftfield.com', 'usairsoftfield.com'])(
-  '%s streams from the audio host and confirms playback only after it begins', hostname => {
+  '%s uses one player and labels music-only playback without Web Audio', async hostname => {
     const host = document.createElement('div');
+    const create = jest.spyOn(document, 'createElement');
     const tv = mountBarracksAudio(host, hostname);
     const toggle = host.querySelector('button');
     toggle.click();
     expect(requests[0].src).toBe(url(lobby));
     expect(host.textContent).toContain('Loading');
     start(requests[0]);
-    expect(host.textContent).toContain('Playing Rally Point');
+    expect(host.textContent).toContain('Playing Rally Point · Music only');
     tv.setScene('briefing');
     expect(host.textContent).toContain('Paused for briefing');
     jest.advanceTimersByTime(700);
@@ -129,8 +121,19 @@ test.each(['www.usairsoftfield.com', 'usairsoftfield.com'])(
     tv.setScene('hive');
     expect(requests[1].src).toBe(url(hive));
     start(requests[1]);
-    tv.cue('camo');
-    expect(requests[2].src).toBe(url('camo'));
+    expect(requests[1].player).toBe(requests[0].player);
+    expect(host.textContent).toContain('Playing Sector Rush · Music only');
+    const track = requests[1].player;
+    const volume = track.volume;
+    for (const owner of ['camo', 'solid', 'neutral']) {
+      await tv.cue(owner);
+      jest.advanceTimersByTime(3200);
+      await tv.cue(null);
+      expect(track.paused).toBe(false);
+      expect(track.volume).toBe(volume);
+    }
+    expect(create.mock.calls.filter(([name]) => name === 'audio')).toHaveLength(1);
+    expect(requests).toHaveLength(2);
     tv.destroy();
   }
 );
