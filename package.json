@@ -68,7 +68,7 @@
   "scripts": {
     "start": "react-scripts start",
     "build": "react-scripts build",
-    "postbuild": "node scripts/build-party-policies.js",
+    "postbuild": "node scripts/build-party-policies.js && node scripts/build-tv-audio.js",
     "test": "react-scripts test",
     "eject": "react-scripts eject"
   },
