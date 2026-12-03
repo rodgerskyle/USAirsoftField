@@ -5,8 +5,14 @@ const themes = {lobby:'rally-point', hive:'sector-rush', victory:'sector-rush'};
 const effects = ['camo', 'solid', 'neutral', 'victor-camo', 'victor-solid'];
 const volumeKey = 'usaw:tv:volume';
 
-// The main website rewrites MP3 requests to index.html. Stream from the
-// Companion's public asset host without a cross-origin fetch or credentials.
+// The website rewrites .mp3 URLs to HTML. Its build wraps the original
+// bytes in JSON for same-origin decoding. The Companion serves MP3 directly.
+function unpack(base64) {
+  const raw = atob(base64), bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; ++i) bytes[i] = raw.charCodeAt(i);
+  return bytes.buffer;
+}
+
 export function mountBarracksAudio(host, hostname = window.location.hostname) {
   const fieldSite = /^(www\.)?usairsoftfield\.com$/i.test(hostname);
   const url = name => (fieldSite ? 'https://app.usairsoftfield.com' : '') +
@@ -26,12 +32,18 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
   } catch { /* Storage is optional on kiosk browsers. */ }
   const status = document.createElement('span');
   status.setAttribute('role', 'status');
-  host.append(button, volume, status);
+  const preview = document.createElement('button');
+  preview.type = 'button';
+  preview.className = button.className;
+  preview.title = 'Hear a sector capture on this TV without changing the board';
+  host.append(button, volume, status, preview);
 
   let scene = 'lobby', enabled = false, destroyed = false, away = false;
   let context, master, musicBus, music, effect, pendingCue;
   let retry = false, stream, issue = '', track, started = false;
-  let useStream = fieldSite || new URLSearchParams(window.location.search).get("tvAudio") === "stream" || /tizen|smart[- ]?tv/i.test(window.navigator.userAgent);
+  // Never launch a second native player. Some TVs stop the first even
+  // before the second starts. Only fall back to music alone if mixing fails.
+  let useStream = false, nextTest = 'camo', cuesReady = false, cuesFailed = false;
   let activation = 0;
   const buffers = new Map();
   const offsets = new Map();
@@ -53,7 +65,12 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
     volume.hidden = !enabled;
     status.textContent = enabled && scene === 'briefing' ? 'Paused for briefing' :
       retry ? issue : !audible() ? '' : !started ? 'Loading sound…' :
-      scene === 'lobby' ? 'Playing Rally Point' : 'Playing Sector Rush';
+      (scene === 'lobby' ? 'Playing Rally Point' : 'Playing Sector Rush') +
+      (stream ? ' · Music only' : effect ? ' + ' + effect.label : '');
+    preview.hidden = !started || !audible() || Boolean(stream) || scene === 'victory';
+    preview.disabled = (!cuesReady && !cuesFailed) || Boolean(effect && !effect.test);
+    preview.textContent = cuesFailed ? 'Reload effects' : !cuesReady ? 'Loading effects…' :
+      nextTest === 'camo' ? 'Test Camo' : 'Test Solid';
   }
 
   function ramp(node, value, seconds) {
@@ -68,16 +85,33 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
 
   function decode(name) {
     if (!buffers.has(name)) {
-      const result = fetch(url(name), {signal:abort.signal})
+      const path = fieldSite ? '/assets/usaw-' + name + '.json' : url(name);
+      const result = fetch(path, {signal:abort.signal})
         .then(response => {
           if (!response.ok || /text\/html/i.test(response.headers?.get('content-type'))) throw Error('Audio unavailable');
-          return response.arrayBuffer();
+          return fieldSite ? response.json().then(unpack) : response.arrayBuffer();
         })
-        .then(bytes => context.decodeAudioData(bytes))
+        .then(bytes => new Promise((resolve, reject) => {
+          // Older TVs implement callback-only decodeAudioData.
+          const task = context.decodeAudioData(bytes, resolve, reject);
+          if (task && task.then) task.then(resolve, reject);
+        }))
         .catch(error => { buffers.delete(name); throw error; });
       buffers.set(name, result);
     }
     return buffers.get(name);
+  }
+
+  async function warmCues() {
+    cuesFailed = false;
+    controls();
+    try {
+      await Promise.all(effects.map(decode));
+      cuesReady = true;
+    } catch {
+      cuesFailed = true;
+    }
+    if (!destroyed) controls();
   }
 
   function play(buffer, bus, loop, offset) {
@@ -95,6 +129,7 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
       if (effect === voice) {
         effect = null;
         ramp(musicBus, 1, .5);
+        controls();
       }
     };
     source.start(0, offset);
@@ -108,25 +143,25 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
 
   function clearCue() {
     pendingCue = null;
-    if (stream) stream.cue(null);
     if (!effect) return;
     stop(effect, .06);
     effect = null;
     ramp(musicBus, 1, .4);
+    controls();
   }
 
-  async function cue(name) {
+  async function cue(name, test = false) {
     if (destroyed) return;
     if (name === null) {
       // A sector correction can arrive as the winners' circle takes over.
       if (scene === 'hive') clearCue();
       return;
     }
-    if (!audible() || !effects.includes(name)) return;
+    if (stream || !audible() || !effects.includes(name)) return;
     const victory = name.startsWith('victor-');
-    if (scene !== (victory ? 'victory' : 'hive')) return;
+    if (test ? (scene === 'victory' || (effect && !effect.test)) :
+      scene !== (victory ? 'victory' : 'hive')) return;
     clearCue();
-    if (stream) { stream.cue(name); return; }
     const reveal = {time:performance.now()};
     pendingCue = reveal;
     try {
@@ -135,10 +170,22 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
       // Never queue a stale sound behind a download, a map, or a newer reveal.
       if (!audible() || pendingCue !== reveal || elapsed > .35) return;
       effect = play(buffer, master, false, elapsed);
+      effect.test = test;
+      effect.label = victory ? 'Victory' : name.charAt(0).toUpperCase() + name.slice(1);
+      if (test) nextTest = name === 'camo' ? 'solid' : 'camo';
+      controls();
       ramp(effect.level, .79, .012);
       ramp(musicBus, victory ? .34 : .46, .09);
-    } catch { /* A missing cue must never interrupt the broadcast. */ }
+    } catch {
+      if (!destroyed && pendingCue === reveal) { cuesFailed = true; controls(); }
+    }
   }
+
+  preview.onclick = () => {
+    if (preview.hidden || preview.disabled) return;
+    if (cuesFailed) warmCues();
+    else cue(nextTest, true);
+  };
 
   async function sync() {
     if (destroyed) return;
@@ -167,6 +214,9 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
       if (useStream || !audible() || themes[scene] !== name || music) return;
       music = play(buffer, musicBus, true, offsets.get(name) || 0);
       music.name = name;
+      // Retain the current loop through briefings, but release the other
+      // decoded theme on track changes to save roughly 50 MB on a TV.
+      buffers.delete(name === themes.lobby ? themes.hive : themes.lobby);
       started = true;
       controls();
       ramp(music.level, name === themes.lobby ? .6 : .85, 1.2);
@@ -189,7 +239,7 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
     if (destroyed || !enabled || useStream) return;
     useStream = true;
     releaseContext();
-    soundFailed('Select Retry sound to use the TV player.');
+    soundFailed('Mixer unavailable. Retry for music only.');
   }
 
   function soundFailed(reason) {
@@ -229,7 +279,7 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
       await context.resume();
       if (attempt !== activation || !enabled || destroyed || useStream) return;
       sync();
-      for (const name of effects) decode(name).catch(() => {});
+      warmCues();
     } catch {
       if (attempt !== activation || destroyed) return;
       if (useStream) soundFailed('This browser could not start audio.');
@@ -256,7 +306,7 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
       scene = next;
       sync();
     },
-    cue,
+    cue: name => cue(name),
     destroy() {
       if (destroyed) return;
       destroyed = true;
