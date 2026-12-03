@@ -82,7 +82,7 @@ function buildBoard(assetOrigin) {
   return {screen, cells, paint, caption, bulletin, connection:screen.querySelector('.hsc-connection')};
 }
 
-export function mountHiveSectorsTV(container, {request, onActive, assetOrigin = ''} = {}) {
+export function mountHiveSectorsTV(container, {request, onActive, onCue, assetOrigin = ''} = {}) {
   if (!container) return {refresh() {}, setCovered() {}, destroy() {}};
   container.hidden = true;
   container.classList.add('hsc-tv-host');
@@ -99,6 +99,7 @@ export function mountHiveSectorsTV(container, {request, onActive, assetOrigin = 
     clearTimeout(finishTimer);
     finishTimer = null;
     if (board && showing) {
+      onCue?.(null);
       board.cells[showing.id - 1].classList.remove('hsc-revealing');
       board.bulletin.classList.remove('hsc-announcing');
       delete board.bulletin.dataset.owner;
@@ -117,6 +118,7 @@ export function mountHiveSectorsTV(container, {request, onActive, assetOrigin = 
     board.bulletin.classList.add('hsc-announcing');
     board.caption(broadcastCaption(showing));
     finishTimer = setTimeout(() => { clearReveal(); playNext(); }, revealDuration);
+    onCue?.(showing.owner || 'neutral');
   }
   function syncVisibility() {
     const next = Boolean(last?.active && !covered && !stopped);

@@ -226,17 +226,24 @@
   height: 100dvh;
   overflow: hidden;
 }
-.hive-sectors-visible .field-barracks-controls {
+.field-barracks:is(.hive-sectors-visible, .hf-takeover-live) .field-barracks-controls {
   position: absolute;
-  bottom: .35rem;
+  bottom: .4vh;
   right: .5rem;
-  z-index: 21;
+  z-index: 31;
+  visibility: visible;
+  justify-content: flex-end;
+  max-width: calc(100% - 1rem);
+  font-size: clamp(.75rem, 1.7vh, 2.25rem);
   opacity: 0;
 }
-.hive-sectors-visible .field-barracks-controls:hover,
-.hive-sectors-visible .field-barracks-controls:focus-within { opacity: 1; }
+.field-barracks:is(.hive-sectors-visible, .hf-takeover-live) .field-barracks-controls :is(a, button) {
+  min-height: 2em;
+  padding: .2em .45em;
+}
+.field-barracks:is(.hive-sectors-visible, .hf-takeover-live) .field-barracks-controls:is(:hover, :focus-within) { opacity: 1; }
 @media (hover: none) {
-  .hive-sectors-visible .field-barracks-controls { opacity: .78; }
+  .field-barracks:is(.hive-sectors-visible, .hf-takeover-live) .field-barracks-controls { opacity: .85; }
 }
 .field-barracks:fullscreen { width: 100%; height: 100%; }
 .field-barracks[data-briefing='true'] { padding: clamp(.5rem, 1vw, 1rem); }
@@ -263,6 +270,10 @@
 }
 .field-barracks-header h1 { margin: 0; font-size: clamp(1.65rem, 4vw, 3rem); }
 .field-barracks-controls { display: flex; flex-wrap: wrap; gap: .45rem; margin-inline-start: auto; }
+.field-barracks-sound { display: flex; flex-wrap: wrap; align-items: center; gap: .45em; }
+.field-barracks-sound input { width: 6em; accent-color: var(--barracks-red); cursor: pointer; }
+.field-barracks-sound [role='status'] { color: var(--barracks-text); background: var(--barracks-panel); padding: .2em .45em; border-radius: .4rem; }
+.field-barracks-sound [role='status']:empty { display: none; }
 
 .field-barracks-controls :is(a, button),
 .field-barracks-notice button {
@@ -278,7 +289,7 @@
 }
 
 .field-barracks :is(a, button):hover { text-decoration: underline; }
-.field-barracks :is(a, button):focus-visible { outline: 2px solid var(--barracks-red); outline-offset: 3px; }
+.field-barracks :is(a, button, input):focus-visible { outline: 2px solid var(--barracks-red); outline-offset: 3px; }
 .field-barracks-notice { display: flex; align-items: center; gap: .8rem; margin: 1rem 0 0; }
 
 .field-barracks-grid {

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { Link } from 'react-router-dom';
 import { useAppearance } from '../../Appearance';
@@ -13,9 +13,17 @@ import { RoundMapViewer, roundPinLocation } from './FieldRoundMap';
 import { RoundBriefingDisplay } from './RoundBriefing';
 import BarracksPatchCelebrations from './BarracksPatchCelebrations';
 import { fitBarracksScreen } from './barracks-tv-frame';
+import { mountBarracksAudio } from './barracks-audio';
 import { mountHivefallTV } from './hivefall-display';
 import { mountHiveSectorsTV } from './hive-sectors-display';
 import './FieldRounds.css';
+
+function soundScene({ briefingActive, hivefallActive, sectorsActive, roundMap, nextMap }) {
+    if (briefingActive) return 'briefing';
+    if (hivefallActive) return 'victory';
+    if (sectorsActive) return 'hive';
+    return roundMap || nextMap ? 'briefing' : 'lobby';
+}
 
 function VotingDisplay({ poll, now }) {
     if (!poll) return null;
@@ -45,11 +53,12 @@ export default function BarracksTV({ request = requestPublicFieldTool }) {
     const winners = useRef(null);
     const sectorHost = useRef(null);
     const sectorReceiver = useRef(null);
-    const [sectorsActive, setSectorsActive] = useState(false);
-    const [hivefallActive, setHivefallActive] = useState(false);
+    const soundHost = useRef(null);
+    const sound = useRef(null);
+    const layers = useRef({ briefingActive: false, hivefallActive: false, sectorsActive: false });
+    const [{ briefingActive, hivefallActive, sectorsActive }, setLayers] = useState(layers.current);
     const [fullscreen, setFullscreen] = useState(false);
     const [fullscreenError, setFullscreenError] = useState('');
-    const [briefingActive, setBriefingActive] = useState(false);
     const displayTime = error && board ? Date.parse(board.serverNow) : now;
     const { current, upcoming } = liveRounds(board?.games, displayTime);
     const round = current || upcoming[0];
@@ -64,30 +73,53 @@ export default function BarracksTV({ request = requestPublicFieldTool }) {
 
     useEffect(() => fitBarracksScreen(display.current), [request]);
 
+    // An animation cue can arrive in the same turn as the scene change, before React renders.
+    const updateLayers = useCallback(change => {
+        const next = { ...layers.current, ...change };
+        layers.current = next;
+        // Uncovering the board can synchronously update sectorsActive.
+        sectorReceiver.current?.setCovered(next.hivefallActive || next.briefingActive);
+        sound.current?.setScene(soundScene(layers.current));
+        setLayers(layers.current);
+    }, []);
+    const onBriefingChange = useCallback(briefingActive => updateLayers({ briefingActive }), [updateLayers]);
+    const onRoundMapChange = useCallback(roundMap => updateLayers({ roundMap }), [updateLayers]);
+    const onNextMapChange = useCallback(nextMap => updateLayers({ nextMap }), [updateLayers]);
+
+    useEffect(() => {
+        const player = mountBarracksAudio(soundHost.current);
+        sound.current = player;
+        player.setScene(soundScene(layers.current));
+        return () => {
+            sound.current = null;
+            player.destroy();
+        };
+    }, []);
+
     useEffect(() => {
         const origin = 'https://app.usairsoftfield.com';
+        const onCue = name => sound.current?.cue(name);
         const show = mountHivefallTV(winners.current, {
             request: options => request('/api/hivefall', options),
             resolvePhoto: path => /^\/api\/hivefall\?photo=[\da-f-]+$/i.test(path) ? origin + path : null,
             assetOrigin: origin,
-            onActiveChange: setHivefallActive,
+            onActiveChange: hivefallActive => updateLayers({ hivefallActive }),
+            onCue,
         });
         const sectors = mountHiveSectorsTV(sectorHost.current, {
             request: options => request('/api/hivefall/sectors', options),
             assetOrigin: origin,
-            onActive: setSectorsActive,
+            onActive: sectorsActive => updateLayers({ sectorsActive }),
+            onCue,
         });
         sectorReceiver.current = sectors;
+        sectors.setCovered(layers.current.hivefallActive || layers.current.briefingActive);
         return () => {
             sectorReceiver.current = null;
             sectors.destroy();
             show.destroy();
         };
-    }, [request]);
-
-    useEffect(() => {
-        sectorReceiver.current?.setCovered(hivefallActive || briefingActive);
-    }, [hivefallActive, briefingActive, request]);
+    }, [request, updateLayers]);
 
     useEffect(() => {
         function updateFullscreen() {
@@ -121,12 +153,13 @@ export default function BarracksTV({ request = requestPublicFieldTool }) {
                 <div className="field-barracks-controls">
                     <Link to="/leaderboard">Leaderboard</Link>
                     <button type="button" onClick={toggleFullscreen}>{fullscreen ? 'Exit full screen' : 'Full screen'}</button>
+                    <div className="field-barracks-sound" ref={soundHost} />
                 </div>
             </header>
             {fullscreenError && <p className="field-barracks-notice" role="status">{fullscreenError}</p>}
             <div ref={winners} hidden />
             <div ref={sectorHost} hidden />
-            <RoundBriefingDisplay request={request} onActiveChange={setBriefingActive} />
+            <RoundBriefingDisplay request={request} onActiveChange={onBriefingChange} />
             <div hidden={briefingActive || sectorsActive || hivefallActive} className="tv-frame-board">
             <div className="tv-frame-content">
             {error && <div className="field-barracks-notice" role="alert">
@@ -159,7 +192,7 @@ export default function BarracksTV({ request = requestPublicFieldTool }) {
                             <div><dt>Briefing</dt><dd>{roundPinLocation(round, 'briefing')}</dd></div>
                         </dl>
                         <RoundRespawns round={round} />
-                        <RoundMapViewer key={round.id} round={round} />
+                        <RoundMapViewer key={round.id} round={round} onOpenChange={onRoundMapChange} />
                         {round.notes && <p className="field-barracks-round-note">{round.notes}</p>}
                     </> : <p>Check here for the next round and its briefing location.</p>}
                 </section>
@@ -183,7 +216,7 @@ export default function BarracksTV({ request = requestPublicFieldTool }) {
                                 {error ? '—' : formatRoundCountdown(Date.parse(next.startsAt) - now)}
                             </strong>
                         </>}</p>
-                        <RoundMapViewer key={next.id} round={next} />
+                        <RoundMapViewer key={next.id} round={next} onOpenChange={onNextMapChange} />
                     </section>}
                     <VotingDisplay poll={poll} now={displayTime} />
                 </aside>}

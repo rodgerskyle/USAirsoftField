@@ -59,7 +59,7 @@ export function renderHivefallDisplay({team, photoUrl}, {animate = true, assetOr
   return screen;
 }
 
-export function mountHivefallTV(container, {request, resolvePhoto = path => path, onActiveChange, assetOrigin = ''} = {}) {
+export function mountHivefallTV(container, {request, resolvePhoto = path => path, onActiveChange, onCue, assetOrigin = ''} = {}) {
   if (!container) return {refresh() {}, destroy() {}};
   container.hidden = true;
   container.classList.add('hf-tv-host');
@@ -102,6 +102,7 @@ export function mountHivefallTV(container, {request, resolvePhoto = path => path
         container.hidden = false;
         if (currentId === null) onActiveChange?.(true);
         currentId = state.showId;
+        if (animate) onCue?.('victor-' + state.team);
       }
       currentPhoto = url;
     } catch { /* A transient disconnect holds the last confirmed screen. */ }
