@@ -120,10 +120,16 @@ export function FieldPinPicker({ pins, onChange }) {
     );
 }
 
-export function RoundMapViewer({ round }) {
+export function RoundMapViewer({ round, onOpenChange }) {
     const pins = readMapPins(round.mapPins);
     const [selected, setSelected] = useState(null);
     const active = pins[selected] ? selected : null;
+    const open = Boolean(active);
+    useLayoutEffect(() => {
+        if (!open || !onOpenChange) return;
+        onOpenChange(true);
+        return () => onOpenChange(false);
+    }, [open, onOpenChange]);
     const available = pinKinds.filter(({ key }) => pins[key]);
     if (!available.length) return null;
 
