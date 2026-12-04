@@ -493,3 +493,23 @@
     box-shadow: 0 1rem 4rem #040914c9;
   }
 }
+
+.field-round-respawns > div[data-team='camo'],
+.field-barracks .field-round-respawns > div[data-team='camo'] { border-inline-start-color: #eabd23; }
+.field-round-respawns > div[data-team='fob'],
+.field-barracks .field-round-respawns > div[data-team='fob'] { grid-column: 1 / -1; border-inline-start-color: #52ba99; }
+.field-barracks > .field-barracks-award {
+  position: fixed; z-index: 1040; left: 8%; right: 8%; top: 46%; transform: translateY(-46%);
+  color: white; box-shadow: 0 1rem 4rem #040914c9; pointer-events: none;
+}
+.usaw-effects-menu { max-width: 52rem; margin: 7vh auto; text-align: center; }
+.usaw-effects-menu h1 { font-size: clamp(2rem, 5vw, 4rem); font-weight: 900; }
+.usaw-effects-menu > div { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 2rem; }
+.usaw-effects-menu button {
+  border: 2px solid #9fb4cd; padding: 1.2em .6em; border-radius: .6rem; color: #fff;
+  font-size: clamp(1rem, 2vw, 1.6rem); font-weight: 800; background: #17273c;
+}
+.usaw-effects-menu button[data-effect='round-camo'] { color: #ffdf50; border-color: currentColor; }
+.usaw-effects-menu button[data-effect='round-solid'] { color: #72bcff; border-color: currentColor; }
+.usaw-effects-menu button:focus { outline: .25rem solid #fa5353; outline-offset: 3px; }
+.usaw-effects-mark { position: fixed; z-index: 1200; background: #152138; color: white; top: 4%; left: 4%; padding: .4em 1em; }

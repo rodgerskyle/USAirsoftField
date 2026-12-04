@@ -1,0 +1,74 @@
+.usaw-win {
+  position: fixed;
+  z-index: 1050;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 0, #163668, #071120 75%);
+  animation: usaw-win-frame 8s linear both;
+}
+
+.usaw-win[data-team='camo'] { background: radial-gradient(ellipse at 50% 0, #4a3b15, #0d1019 75%); }
+.usaw-win-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
+.usaw-win svg { display: block; width: 100%; height: 100%; }
+.usaw-win text {
+  font-family: 'Archivo Black', Arial, sans-serif;
+  font-size: 27px;
+  font-weight: 900;
+  letter-spacing: 5px;
+}
+
+.usaw-win-flank { animation: usaw-win-flank .6s ease-out both; }
+.usaw-win-streak { animation: usaw-win-streak 2.75s .55s ease-in-out 3 both; }
+.usaw-win-crest { animation: usaw-win-crest .6s ease-out both; }
+.usaw-win-wing { transform-origin: 740px 130px; animation: usaw-win-wing .65s .15s ease-out both; }
+.usaw-win-team { transform-origin: 800px 380px; animation: usaw-win-drop .6s .08s ease-in both; }
+.usaw-win-result { transform-origin: 800px 630px; animation: usaw-win-drop .6s .48s ease-in both; }
+.usaw-win-glint { opacity: 0; animation: usaw-win-glint 1.9s 2.9s ease-in-out both; }
+.usaw-win-result .usaw-win-glint { animation-delay: 3.12s; }
+
+@keyframes usaw-win-frame {
+  0%, 100% { opacity: 0; }
+  3%, 93% { opacity: 1; }
+}
+
+@keyframes usaw-win-flank {
+  from { transform: translateX(-600px); }
+  to { transform: none; }
+}
+
+@keyframes usaw-win-streak {
+  0% { opacity: 0; transform: translate(-160px, -280px); }
+  12%, 50% { opacity: .9; }
+  67%, 100% { opacity: 0; transform: translate(456px, 800px); }
+}
+
+@keyframes usaw-win-crest {
+  from { opacity: 0; transform: translateY(-240px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes usaw-win-wing {
+  from { transform: scaleX(.15); }
+  to { transform: none; }
+}
+
+/* Main impacts land on the two fanfare accents at 0.5s and 0.9s. */
+@keyframes usaw-win-drop {
+  0% { opacity: 0; transform: scale(1.5); }
+  70% { opacity: 1; transform: scale(.96); animation-timing-function: ease-out; }
+  100% { opacity: 1; transform: none; }
+}
+
+@keyframes usaw-win-glint {
+  from { opacity: .48; transform: translateX(0); }
+  to { opacity: .48; transform: translateX(480px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .usaw-win, .usaw-win * { animation: none; }
+  .usaw-win-streak { display: none; }
+}

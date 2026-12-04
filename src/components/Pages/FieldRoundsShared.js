@@ -134,16 +134,23 @@ export function useLiveFieldBoard(request, path = LIVE_ROUNDS_PATH) {
 }
 
 export function RoundRespawns({ round }) {
+    const sites = [1, 2, 3, 4].filter(n => round?.mapPins?.['fob' + n]);
     return (
         <dl className="field-round-respawns">
-            <div data-team="camo">
-                <dt>Camo respawn</dt>
-                <dd>{roundPinLocation(round, 'camo')}</dd>
-            </div>
-            <div data-team="solid">
-                <dt>Solid respawn</dt>
-                <dd>{roundPinLocation(round, 'solid')}</dd>
-            </div>
+            {['camo', 'solid'].map(team => (
+                <div key={team} data-team={team}>
+                    <dt>{team === 'camo' ? 'Camo respawn' : 'Solid respawn'}</dt>
+                    <dd>{roundPinLocation(round, team)}</dd>
+                    {round?.mapPins?.[team + 'Secondary'] &&
+                        <dd>Secondary · {roundPinLocation(round, team + 'Secondary')}</dd>}
+                </div>
+            ))}
+            {sites.length > 0 && (
+                <div data-team="fob">
+                    <dt>Possible FOB locations · FOB flag required</dt>
+                    <dd>{sites.map(n => n + '. ' + roundPinLocation(round, 'fob' + n)).join(' · ')}</dd>
+                </div>
+            )}
         </dl>
     );
 }

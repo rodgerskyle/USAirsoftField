@@ -2,26 +2,19 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import mapImage from '../../assets/MapLowerRes.png';
 import './FieldRoundMap.css';
 
-const pinKinds = [
-    { key: 'briefing', label: 'Briefing', letter: 'B', location: 'briefingLocation' },
-    { key: 'camo', label: 'Camo respawn', letter: 'C', location: 'camoSpawn' },
-    { key: 'solid', label: 'Solid respawn', letter: 'S', location: 'solidSpawn' },
-];
+import { pinKinds, pinGroups, isMapPoint, readMapPins } from './field-pin-kinds';
+export { readMapPins };
+
 const mapCenter = { x: 0.5, y: 0.5 };
 const arrowOffsets = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-const isCoordinate = value => Number.isFinite(value) && value >= 0 && value <= 1;
-const isMapPoint = point => isCoordinate(point?.x) && isCoordinate(point?.y);
 const clampCoordinate = value => Math.round(Math.max(0, Math.min(1, value)) * 10000) / 10000;
-
-export function readMapPins(pins) {
-    return Object.fromEntries(pinKinds.flatMap(({ key }) => {
-        const point = pins?.[key];
-        return isMapPoint(point) ? [[key, { x: point.x, y: point.y }]] : [];
-    }));
-}
 
 export function roundPinLocation(round, key) {
     const { location } = pinKinds.find(pin => pin.key === key);
+    if (!location) {
+        const pin = round.mapPins?.[key];
+        return (typeof pin?.label === 'string' && pin.label.trim()) || (isMapPoint(pin) ? 'Marked on map' : '');
+    }
     if (round[location]) return round[location];
     if (isMapPoint(round.mapPins?.[key])) return 'Marked on map';
     return key === 'briefing' ? round.location || 'Main field' : 'At briefing';
@@ -31,7 +24,7 @@ function MapSurface({ pins, selected, onPlace }) {
     const [zoomed, setZoomed] = useState(false);
     const viewport = useRef(null);
     const stage = useRef(null);
-    const current = pins[selected];
+    const current = isMapPoint(pins[selected]) ? pins[selected] : null;
     const x = current?.x;
     const y = current?.y;
     const selectedLabel = pinKinds.find(({ key }) => key === selected)?.label;
@@ -80,7 +73,7 @@ function MapSurface({ pins, selected, onPlace }) {
                 })}>
                     <img src={mapImage} loading="lazy" width="900" height="506" draggable={false}
                         alt={onPlace ? '' : `Official US Airsoft World field map, highlighting ${selectedLabel}`} />
-                    {pinKinds.filter(({ key }) => pins[key]).map(({ key, letter }) => (
+                    {pinKinds.filter(({ key }) => isMapPoint(pins[key])).map(({ key, letter }) => (
                         <span className="round-map-marker" aria-hidden="true" key={key} data-pin={key} data-selected={key === selected}
                             style={{ left: `${pins[key].x * 100}%`, top: `${pins[key].y * 100}%` }}>{letter}</span>
                     ))}
@@ -92,24 +85,49 @@ function MapSurface({ pins, selected, onPlace }) {
 
 export function FieldPinPicker({ pins, onChange }) {
     const [selected, setSelected] = useState('briefing');
-    const { label } = pinKinds.find(({ key }) => key === selected);
-    const point = pins[selected];
+    const { label, location } = pinKinds.find(({ key }) => key === selected);
+    const value = pins[selected];
+    const point = isMapPoint(value) ? value : null;
+    function rename(name) {
+        const next = { ...pins };
+        if (name) next[selected] = { ...value, label: name };
+        else if (point) next[selected] = { x: point.x, y: point.y };
+        else delete next[selected];
+        onChange(next);
+    }
     function clearPin() {
         const next = { ...pins };
-        delete next[selected];
+        if (value?.label?.trim()) next[selected] = { label: value.label };
+        else delete next[selected];
         onChange(next);
     }
 
     return (
         <div className="round-map">
-            <div className="round-map-controls" role="group" aria-label="Choose a map pin">
-                {pinKinds.map(({ key, label: name }) => (
-                    <button className="round-map-control" key={key} type="button" aria-pressed={key === selected}
-                        onClick={() => setSelected(key)}>{name}</button>
+            <div className="round-map-groups" role="group" aria-label="Choose a map pin">
+                {pinGroups.map(({ title, hint, kinds }) => (
+                    <div key={title} role="group" aria-label={title}>
+                        <strong>{title}</strong>
+                        {hint && <p>{hint}</p>}
+                        <div className="round-map-controls">
+                            {kinds.map(({ key, label: name, letter }) => (
+                                <button className="round-map-control" key={key} type="button" aria-pressed={key === selected}
+                                    onClick={() => setSelected(key)}>
+                                    <span className="round-map-key" aria-hidden="true" data-pin={key}>{letter}</span>
+                                    {name}{(isMapPoint(pins[key]) || pins[key]?.label?.trim()) && <span aria-hidden="true">✓</span>}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
                 ))}
             </div>
-            <p>Tap the map to place the selected pin. On a keyboard, focus the map and use the arrow keys.</p>
-            <MapSurface pins={pins} selected={selected} onPlace={point => onChange({ ...pins, [selected]: point })} />
+            {!location && <label>{label} name (optional)
+                <input value={value?.label || ''} onChange={e => rename(e.target.value)} maxLength={100}
+                    placeholder="Landmark or field name" />
+            </label>}
+            <p>Tap the map to place the selected pin. On a keyboard, focus the map and use the arrow keys.
+                {!location && ' You can use a name, a pin, or both. Clear both to remove this location.'}</p>
+            <MapSurface pins={pins} selected={selected} onPlace={point => onChange({ ...pins, [selected]: { ...value, ...point } })} />
             <div className="round-map-controls">
                 <p aria-live="polite">{label} pin {point ? 'placed' : 'unset'}.
                     {point && <span className="visually-hidden"> {Math.round(point.x * 100)}% from the left, {Math.round(point.y * 100)}% from the top.</span>}
@@ -123,14 +141,14 @@ export function FieldPinPicker({ pins, onChange }) {
 export function RoundMapViewer({ round, onOpenChange }) {
     const pins = readMapPins(round.mapPins);
     const [selected, setSelected] = useState(null);
-    const active = pins[selected] ? selected : null;
+    const active = isMapPoint(pins[selected]) ? selected : null;
     const open = Boolean(active);
     useLayoutEffect(() => {
         if (!open || !onOpenChange) return;
         onOpenChange(true);
         return () => onOpenChange(false);
     }, [open, onOpenChange]);
-    const available = pinKinds.filter(({ key }) => pins[key]);
+    const available = pinKinds.filter(({ key }) => isMapPoint(pins[key]));
     if (!available.length) return null;
 
     return (

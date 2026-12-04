@@ -14,6 +14,8 @@ function DetailsFields({ values, update }) {
           required={name === 'location'} placeholder={name === 'location' ? '' : 'Staff to confirm'} onChange={event => update(name, event.target.value)} /></label>
       ))}
     </div>
+    <p>Add secondary respawns and possible FOB sites in Round Controls after publishing.
+      Load the published round to include its locations in a printed briefing.</p>
     <label>Staff notes (optional)<textarea name="notes" value={values.notes} maxLength={300} rows={2} onChange={event => update('notes', event.target.value)} /></label>
   </>;
 }
@@ -23,7 +25,12 @@ function Briefing({ brief }) {
     {brief.missing.length > 0 && <p className="field-mission__missing">Confirm before play · {brief.missing.join(', ')}</p>}
     <h3>{brief.title}</h3><p><strong>Field area</strong> · {brief.location}<br /><strong>Briefing</strong> · {brief.briefingLocation}</p>
     <h4>Objective</h4><p>{brief.objective}</p>{brief.modeNote && <p>{brief.modeNote}</p>}
-    <dl><div><dt>Camo spawn</dt><dd>{brief.camoSpawn}</dd></div><div><dt>Solid spawn</dt><dd>{brief.solidSpawn}</dd></div></dl>
+    <dl>
+      <div><dt>Camo spawn</dt><dd>{brief.camoSpawn}</dd></div>
+      <div><dt>Solid spawn</dt><dd>{brief.solidSpawn}</dd></div>
+      {brief.optionalLocations?.map(({ name, description }) =>
+        <div key={name} style={{ overflowWrap: 'anywhere', breakInside: 'avoid' }}><dt>{name}</dt><dd>{description}</dd></div>)}
+    </dl>
     <h4>Hits, revives, and respawns</h4><p>{brief.respawns}</p><h4>Winning condition</h4><p>{brief.winCondition}</p>
     {brief.notes && <><h4>Staff notes</h4><p>{brief.notes}</p></>}
   </div>;

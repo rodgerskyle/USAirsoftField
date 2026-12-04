@@ -130,24 +130,58 @@ function SpawnInputs({ round }) {
     );
 }
 
-function RoundForm({ catalog, poll, now, disabled, onSave }) {
+function RoundForm({ catalog, poll, now, disabled, onSave, request }) {
     const winners = poll?.options.filter(option => poll.winnerModeIds.includes(option.modeId));
     const defaultMode = winners ? winners[0]?.modeId : catalog.sections.flatMap(section => section.modes)
         .find(mode => mode.id === 'countdown')?.id;
     const [error, setError] = useState('');
     const [mapPins, setMapPins] = useState({});
+    const [copying, setCopying] = useState(false);
+    const [copyStatus, setCopyStatus] = useState('');
+    async function copySetup(event) {
+        const form = event.currentTarget.form;
+        const modeId = form.elements.modeId.value;
+        const names = ['location', 'briefingLocation', 'camoSpawn', 'solidSpawn'];
+        const hasLocations = Object.keys(mapPins).length || names.some(name =>
+            form.elements[name].value !== (name === 'location' ? 'Main field' : ''));
+        if (hasLocations && !window.confirm('Replace the locations and pins in this draft with the last layout for this mode?')) return;
+        const controller = new AbortController();
+        const timeout = window.setTimeout(() => controller.abort(), 12000);
+        setCopying(true);
+        setCopyStatus('Loading the last layout…');
+        try {
+            const { setup } = await request(LIVE_ROUNDS_PATH, {
+                method: 'POST', body: { action: 'lastFieldSetup', modeId }, signal: controller.signal,
+            });
+            if (!form.isConnected || form.elements.modeId.value !== modeId) return;
+            if (!setup) {
+                setCopyStatus('No layout saved for this mode yet. Add locations and schedule a round to save one.');
+                return;
+            }
+            names.forEach(name => { form.elements[name].value = setup[name] || ''; });
+            setMapPins(readMapPins(setup.mapPins));
+            form.querySelector('details').open = true;
+            setCopyStatus('Layout copied. Review the locations before publishing.');
+        } catch (failure) {
+            if (form.isConnected) setCopyStatus('Could not load the last layout. Try again or enter locations below.');
+        } finally {
+            window.clearTimeout(timeout);
+            if (form.isConnected) setCopying(false);
+        }
+    }
     async function submit(event) {
         event.preventDefault();
         const form = event.currentTarget;
         try {
             const values = roundFormData(form);
-            if (Object.keys(mapPins).length) values.mapPins = mapPins;
+            if (Object.keys(mapPins).length) values.mapPins = readMapPins(mapPins);
             setError('');
             const saved = await onSave(poll
                 ? { ...values, action: 'publishWinner', pollId: poll.id }
                 : { ...values, action: 'createGame' });
             if (saved && !poll) {
                 form.reset();
+                setCopyStatus('');
                 setMapPins({});
                 form.elements.startsAt.value = fieldTimeInput(now + 15 * 60000);
             }
@@ -158,16 +192,21 @@ function RoundForm({ catalog, poll, now, disabled, onSave }) {
 
     return (
         <form className="field-rounds-form" onSubmit={submit}>
-            <fieldset disabled={disabled}>
+            <fieldset disabled={disabled || copying}>
                 <label>
                     {winners ? 'Winning mode' : 'Game mode'}
-                    <select name="modeId" defaultValue={defaultMode} required>
+                    <select name="modeId" defaultValue={defaultMode} required
+                        onChange={() => setCopyStatus('Changing the mode keeps your draft locations. Review them or copy the last layout.')}>
                         {winners ? winners.map(option => <option key={option.modeId} value={option.modeId}>{option.label}</option>)
                             : catalog.sections.map(section => <optgroup key={section.name} label={section.name}>
                                 {section.modes.map(mode => <option key={mode.id} value={mode.id}>{mode.name}</option>)}
                             </optgroup>)}
                     </select>
                 </label>
+                <button type="button" className="btn btn-outline-secondary" onClick={copySetup}>
+                    Use last layout for this mode
+                </button>
+                {copyStatus && <p role="status">{copyStatus}</p>}
                 <div className="field-rounds-fields">
                     <label>Start time · California<input name="startsAt" type="datetime-local" defaultValue={fieldTimeInput(now + 15 * 60000)} required /></label>
                     <label>Duration (minutes)<input name="durationMinutes" type="number" min={5} max={90} defaultValue={25} required /></label>
@@ -176,7 +215,7 @@ function RoundForm({ catalog, poll, now, disabled, onSave }) {
                 </div>
                 <SpawnInputs />
                 <details>
-                    <summary>Place map pins</summary>
+                    <summary><span>Place map pins</span> · Secondary respawns &amp; possible FOB sites</summary>
                     <FieldPinPicker pins={mapPins} onChange={setMapPins} />
                 </details>
                 <label>Briefing notes<textarea name="notes" rows={2} maxLength={300} placeholder="Objective details or gear reminders" /></label>
@@ -326,7 +365,9 @@ function EditRoundLocations({ round, disabled, onSave }) {
             action: 'updateSpawns', gameId: round.id, revision: round.revision,
             briefingLocation: formText(data, 'briefingLocation'),
             camoSpawn: formText(data, 'camoSpawn'), solidSpawn: formText(data, 'solidSpawn'),
-            ...(edited && { mapPins: pins }),
+            ...(edited && { mapPins: readMapPins(pins) }),
+            ...(edited && Object.keys(round.mapPins || {}).some(key => !['briefing', 'solid', 'camo'].includes(key))
+                && { extendedPins: true }),
         });
     }
 
@@ -338,7 +379,7 @@ function EditRoundLocations({ round, disabled, onSave }) {
                     <label>Briefing location<input name="briefingLocation" defaultValue={round.briefingLocation} maxLength={80} /></label>
                     <SpawnInputs round={round} />
                     <details>
-                        <summary>Place map pins</summary>
+                        <summary><span>Place map pins</span> · Secondary respawns &amp; possible FOB sites</summary>
                         <FieldPinPicker pins={pins} onChange={next => { setPins(next); setEdited(true); }} />
                     </details>
                     <button className="btn btn-outline-secondary" type="submit">Save round locations</button>
@@ -493,6 +534,7 @@ export default function AdminFieldRounds({ request }) {
                         <div className="field-rounds-actions">
                             <a className="btn btn-outline-primary" href="https://app.usairsoftfield.com/#staff/tool/hivefall" target="_blank" rel="noreferrer">Hivefall sectors &amp; winner controls</a>
                             <a className="btn btn-outline-secondary" href={fieldStaffPaths.tv} target="_blank" rel="noreferrer">Open Barracks TV</a>
+                            <a className="btn btn-outline-secondary" href={fieldStaffPaths.tv + "?preview=effects"} target="_blank" rel="noopener noreferrer">Preview TV effects</a>
                         </div>
                     </div>
                     {(rounds.active.length > 0 || rounds.upcoming.length > 0) &&
@@ -505,7 +547,7 @@ export default function AdminFieldRounds({ request }) {
                 {canPublish && <section className="field-rounds-panel" aria-labelledby="field-rounds-publish">
                     <h2 id="field-rounds-publish" tabIndex={-1}>Publish the vote winner</h2>
                     {poll.winnerModeIds.length > 1 && <p>The vote is tied. Choose one of the winning modes.</p>}
-                    <RoundForm key={poll.id} poll={poll} now={now} disabled={disabled} onSave={save} />
+                    <RoundForm request={request} key={poll.id} poll={poll} now={now} disabled={disabled} onSave={save} />
                 </section>}
                 {catalogError && <div className="field-rounds-error" role="alert">
                     <p>{catalogError}</p>
@@ -514,7 +556,7 @@ export default function AdminFieldRounds({ request }) {
                 <div className="field-rounds-workbench">
                     <section className="field-rounds-panel" aria-labelledby="field-rounds-schedule">
                         <h2 id="field-rounds-schedule" tabIndex={-1}>Schedule a round</h2>
-                        {catalog ? <RoundForm catalog={catalog} now={now} disabled={disabled} onSave={save} /> :
+                        {catalog ? <RoundForm request={request} catalog={catalog} now={now} disabled={disabled} onSave={save} /> :
                             !catalogError && <p role="status">Loading game modes…</p>}
                     </section>
                     <section className="field-rounds-panel" aria-labelledby="field-rounds-vote">

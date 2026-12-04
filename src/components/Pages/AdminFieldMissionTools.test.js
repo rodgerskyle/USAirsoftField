@@ -50,6 +50,8 @@ test('loads an existing round and keeps unconfirmed briefing rules visible in th
   const request = jest.fn(async (_path, options) => options.body ? { brief: {
     title: 'Countdown', objective: 'Contest the field clock.', modeNote: 'Confirm the clock at briefing.', location: 'The Hive',
     briefingLocation: 'Barracks', camoSpawn: 'North', solidSpawn: 'South', respawns: 'Confirm at briefing',
+    optionalLocations: [{ name: 'Camo secondary respawn', description: 'Bravo' },
+      { name: 'Possible FOB 1 (flag required)', description: 'Bridge' }],
     winCondition: 'First timer at zero', notes: '<img src=x>', missing: ['Hit / revive / respawn rules'],
   } } : library);
   const print = jest.spyOn(window, 'print').mockImplementation(() => {});
@@ -60,7 +62,9 @@ test('loads an existing round and keeps unconfirmed briefing rules visible in th
   fireEvent.change(briefing.getByLabelText('Winning condition'), { target: { value: 'First timer at zero' } });
   fireEvent.click(briefing.getByRole('button', { name: 'Build briefing' }));
   await briefing.findByText('Confirm before play · Hit / revive / respawn rules');
-  expect(request).toHaveBeenLastCalledWith(endpoint, expect.objectContaining({ body: expect.objectContaining({ action: 'brief', camoSpawn: 'North', winCondition: 'First timer at zero' }) }));
+  expect(request).toHaveBeenLastCalledWith(endpoint, expect.objectContaining({ body: expect.objectContaining({ action: 'brief', round: 'published-round', camoSpawn: 'North', winCondition: 'First timer at zero' }) }));
+  expect(briefing.getByText('Bravo')).toBeInTheDocument();
+  expect(briefing.getByText('Possible FOB 1 (flag required)')).toBeInTheDocument();
   expect(briefing.getByText('<img src=x>')).toBeInTheDocument();
   fireEvent.click(briefing.getByRole('button', { name: 'Print briefing' }));
   expect(print).toHaveBeenCalledTimes(1);

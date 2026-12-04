@@ -1,33 +1,45 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { LIVE_ROUNDS_PATH } from './FieldRoundsShared';
 
-const displayMs = 6000;
+import { createBarracksEvents } from './barracks-events';
+import BarracksVictory from './BarracksVictory';
+
 const pollMs = 3000;
 
-export default function BarracksPatchCelebrations({ initialCursor, request }) {
-    const baseline = useRef(initialCursor);
+export default function BarracksPatchCelebrations({ board, now, timers, quiet, covered, offline, sound, request }) {
+    const events = useRef(null);
     const [award, setAward] = useState(null);
+    const baseline = useRef(null);
+    const cursorReady = Number.isSafeInteger(board?.celebrationCursor) && board.celebrationCursor >= 0;
+    if (cursorReady && baseline.current == null) baseline.current = board.celebrationCursor;
 
     useEffect(() => {
+        const player = createBarracksEvents({ show: setAward, cue: name => sound.current?.cue(name) });
+        events.current = player;
+        return () => player.destroy();
+    }, [sound]);
+
+    useEffect(() => {
+        const update = () => events.current.update(board, now, { timers, quiet, covered, offline, hidden: document.hidden });
+        update();
+        document.addEventListener('visibilitychange', update);
+        return () => document.removeEventListener('visibilitychange', update);
+    }, [board, now, timers, quiet, covered, offline]);
+
+    useEffect(() => {
+        if (!cursorReady) return;
         let cursor = baseline.current;
         let stopped = false;
-        let playing = false;
         let controller;
         let nextRead;
-        let nextAward;
-        const queue = [];
-
-        function playNext() {
-            if (document.hidden || stopped) return;
-            const next = queue.shift();
-            playing = Boolean(next);
-            setAward(next ?? null);
-            if (playing) nextAward = window.setTimeout(playNext, displayMs);
-        }
 
         async function readPage() {
             if (document.hidden || stopped || controller) return;
             window.clearTimeout(nextRead);
+            if (events.current.awardCount() >= 30) {
+                nextRead = window.setTimeout(readPage, pollMs);
+                return;
+            }
             controller = new AbortController();
             const signal = controller.signal;
             const timeout = window.setTimeout(() => controller?.abort(), 8000);
@@ -36,15 +48,17 @@ export default function BarracksPatchCelebrations({ initialCursor, request }) {
                 const data = await request(LIVE_ROUNDS_PATH + '?celebrationsAfter=' + cursor, { signal });
                 if (stopped || signal.aborted || !Array.isArray(data?.events) || !Number.isSafeInteger(data.cursor) || data.cursor < cursor) return;
                 const previous = cursor;
-                for (const event of data.events) {
+                const batch = [];
+                for (const event of data.events.slice().sort((a, b) => a?.sequence - b?.sequence)) {
                     if (!Number.isSafeInteger(event?.sequence) || event.sequence <= cursor || event.sequence > data.cursor) continue;
                     if (!['battle', 'virtual'].includes(event.kind) || typeof event.playerName !== 'string' ||
                         typeof event.patchName !== 'string' || !event.playerName.trim() || !event.patchName.trim()) continue;
-                    queue.push(event);
+                    batch.push(event);
                     cursor = event.sequence;
                 }
                 cursor = data.cursor;
-                if (!playing && queue.length) playNext();
+                baseline.current = cursor;
+                events.current.awards(batch);
                 if (cursor > previous && (data.events.length || data.hasMore)) followUp = 0;
             } catch {
                 // A later poll resumes at the same sequence after an interruption.
@@ -57,10 +71,7 @@ export default function BarracksPatchCelebrations({ initialCursor, request }) {
 
         function visibilityChanged() {
             window.clearTimeout(nextRead);
-            window.clearTimeout(nextAward);
             if (document.hidden) return;
-            if (playing) nextAward = window.setTimeout(playNext, displayMs);
-            else if (queue.length) playNext();
             void readPage();
         }
         void readPage();
@@ -68,13 +79,17 @@ export default function BarracksPatchCelebrations({ initialCursor, request }) {
         return () => {
             stopped = true;
             window.clearTimeout(nextRead);
-            window.clearTimeout(nextAward);
             controller?.abort();
             document.removeEventListener('visibilitychange', visibilityChanged);
         };
-    }, [request]);
+    }, [request, cursorReady]);
 
-    if (!award) return null;
+    if (!award || quiet || covered) return null;
+    if (award.kind === 'victory') return <BarracksVictory key={award.id} team={award.team} />;
+    return <PatchCard award={award} />;
+}
+
+export function PatchCard({ award }) {
     return (
         <section key={award.sequence} className="field-barracks-award" data-kind={award.kind}
             aria-label="Patch celebration" role="status" aria-live="polite" aria-atomic="true">
