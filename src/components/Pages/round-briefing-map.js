@@ -1,7 +1,8 @@
+import { pinKinds } from './field-pin-kinds.js';
+
 // Coordinates and camera centers are fractions of the entire official field map.
 const WIDTH = 1600, HEIGHT = 900, MAX_MARKS = 80;
 const colors = { yellow: '#ffdf50', red: '#ff6469', blue: '#6dcfff', white: '#ffffff' };
-const pinStyles = { briefing: ['B', '#ffc675'], camo: ['C', '#b9df82'], solid: ['S', '#a8ceff'] };
 const drawingTools = ['mark', 'circle', 'x', 'arrow'];
 const CIRCLE_RADIUS = 36, X_HALF_SIZE = 18;
 const clamp = (n, low, high) => Math.min(high, Math.max(low, n));
@@ -48,6 +49,7 @@ const button = (action, label, glyph, visible = true) => '<button type="button" 
 const CSS = `
 .rbm{width:100%;min-width:0;box-sizing:border-box;font:inherit}
 .rbm *{box-sizing:border-box}
+.rbm-legend:not([hidden]){display:flex;justify-content:center;gap:.35rem 1.35rem;flex-wrap:wrap;flex:none;padding:.35rem;background:#132537;font:700 clamp(.875rem,2.45vh,3rem)/1.35 system-ui,sans-serif}
 .rbm-tools{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .75rem;padding:.55rem;background:#132537;color:#f5f8fb;border-radius:.7rem .7rem 0 0}
 .rbm-group{display:flex;align-items:center;flex-wrap:wrap;gap:.2rem}
 .rbm-tools button{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:.32rem;margin:0;padding:.4rem .55rem;min-width:2.75rem;min-height:2.75rem;border:1px solid #536678;border-radius:.4rem;background:#223649;color:#f5f8fb;font:600 .9rem/1.2 system-ui,sans-serif;cursor:pointer}
@@ -118,16 +120,35 @@ function drawSymbol(layer, mark, zoom) {
   }
 }
 
-function drawPins(layer, pins, zoom) {
-  for (const [key, [label, fill]] of Object.entries(pinStyles)) {
+function drawPins(layer, pins, zoom, legend) {
+  legend.replaceChildren();
+  const groups = new Map();
+  for (const {key, letter, label, color: fill, location} of pinKinds) {
     const p = pins?.[key];
     if (!validPoint(p)) continue;
     const g = svg('g', { transform: `translate(${p.x * WIDTH} ${p.y * HEIGHT}) scale(${1/zoom})` });
-    g.append(svg('circle', { r: 17, fill, stroke: '#152331', 'stroke-width': 4 }));
+    const fob = key.startsWith('fob');
+    const border = { fill, stroke: '#152331', 'stroke-width': 4 };
+    g.append(fob ? svg('rect', { x:-22, y:-20, width:44, height:40, rx:7, ...border }) :
+      svg('circle', { r: location ? 17 : 23, ...border }));
+    const title = svg('title', {});
+    title.textContent = label + (p.label ? ' · ' + p.label : '');
+    g.append(title);
+    if (!location) {
+      if (fob) groups.set('F = possible FOB site · flag required', fill);
+      else groups.set(letter + ' = ' + label, fill);
+    }
     const text = svg('text', { y: 7, fill: '#152331', 'text-anchor': 'middle', 'font-size': 21, 'font-weight': 800 });
-    text.textContent = label;
+    text.textContent = letter;
     g.append(text); layer.append(g);
   }
+  legend.hidden = !groups.size;
+  groups.forEach((color, caption) => {
+    const item = document.createElement('span');
+    item.style.color = color;
+    item.textContent = caption;
+    legend.append(item);
+  });
 }
 
 const hints = {
@@ -151,6 +172,11 @@ export function mountBriefingMap(container, { imageUrl, map, pins, editable = fa
     (editable ? '<p class="rbm-hint" role="status"></p>' : '');
   container.append(outer);
   const stage = outer.querySelector('.rbm-stage'), image = stage.querySelector('image');
+  const legend = document.createElement('div');
+  legend.className = 'rbm-legend';
+  // Reserve space above the TV's 16:9 frame without covering the map.
+  if (container.classList.contains('round-brief-tv-map')) container.before(legend);
+  else stage.before(legend);
   const pinLayer = stage.querySelector('[data-layer="pins"]'), ink = stage.querySelector('[data-layer="drawings"]');
   const gestureLayer = stage.querySelector('[data-layer="gesture"]'), hint = outer.querySelector('.rbm-hint');
   image.setAttribute('href', imageUrl);
@@ -180,7 +206,7 @@ export function mountBriefingMap(container, { imageUrl, map, pins, editable = fa
     stage.setAttribute('viewBox', [view.x * WIDTH - vw / 2, view.y * HEIGHT - vh / 2, vw, vh].join(' '));
     if (pins !== drawnPins || view.zoom !== drawnZoom) {
       pinLayer.replaceChildren();
-      drawPins(pinLayer, pins, view.zoom);
+      drawPins(pinLayer, pins, view.zoom, legend);
     }
     // A pan moves the SVG viewBox; the line geometry itself stays in place.
     if (state.marks !== drawnMarks || view.zoom !== drawnZoom) {
@@ -370,6 +396,6 @@ export function mountBriefingMap(container, { imageUrl, map, pins, editable = fa
       }
       paint();
     },
-    destroy() { pointers.clear(); gesture = null; outer.remove(); },
+    destroy() { pointers.clear(); gesture = null; legend.remove(); outer.remove(); },
   };
 }

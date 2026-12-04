@@ -11,6 +11,7 @@ import {
 } from './FieldRoundsShared';
 import { RoundMapViewer, roundPinLocation } from './FieldRoundMap';
 import { RoundBriefingDisplay } from './RoundBriefing';
+import BarracksEffectsPreview from './BarracksEffectsPreview';
 import BarracksPatchCelebrations from './BarracksPatchCelebrations';
 import { fitBarracksScreen } from './barracks-tv-frame';
 import { mountBarracksAudio } from './barracks-audio';
@@ -46,7 +47,14 @@ function VotingDisplay({ poll, now }) {
     );
 }
 
-export default function BarracksTV({ request = requestPublicFieldTool }) {
+export default function BarracksTV(props) {
+    if (new URLSearchParams(window.location.search).get('preview') === 'effects') {
+        return <BarracksEffectsPreview />;
+    }
+    return <LiveBarracksTV {...props} />;
+}
+
+function LiveBarracksTV({ request = requestPublicFieldTool }) {
     const logo = useAppearance()?.theme === 'dark' ? shield : wordmark;
     const { board, error, now, refresh } = useLiveFieldBoard(request);
     const display = useRef(null);
@@ -223,9 +231,15 @@ export default function BarracksTV({ request = requestPublicFieldTool }) {
             </div>}
             {board && <p className="field-barracks-update">Last field update · {formatFieldTime(board.serverNow)} Pacific</p>}
             </div>
-            {Number.isSafeInteger(board?.celebrationCursor) && board.celebrationCursor >= 0 &&
-                <BarracksPatchCelebrations initialCursor={board.celebrationCursor} request={request} />}
             </div>
+            <BarracksPatchCelebrations board={board} now={now} request={request} sound={sound}
+                offline={Boolean(error)} quiet={soundScene(layers.current) === 'briefing'} covered={hivefallActive}
+                timers={[
+                    showClock && clock.endsAt,
+                    showTimer && (current ? round.endsAt : round.startsAt),
+                    next?.startsAt,
+                    isOpenVote(poll, now) && poll.closesAt,
+                ].filter(Boolean)} />
         </main>
     );
 }

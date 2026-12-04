@@ -113,3 +113,51 @@ test('local sound checks alternate teams, and a briefing silences previews and c
   expect(sources).toHaveLength(3);
   expect(host.textContent).toContain('Paused for briefing');
 });
+
+test('timer and animation cues share the same mixer; the horn takes priority without cutting off a victory', async () => {
+  host.querySelector('button').click();
+  await flush();
+  const music = sources[0];
+  const bus = music.output.output;
+  const downloads = window.fetch.mock.calls.length;
+  await mixer.cue('patch');
+  expect(sources[1].buffer.name).toBe('patch');
+  await mixer.cue('round-solid');
+  const victory = sources[2];
+  expect(victory.buffer.name).toBe('round-solid');
+  await mixer.cue('airhorn');
+  const horn = sources[3];
+  expect(horn.buffer.name).toBe('airhorn');
+  expect(horn.output.gain.value).toBeGreaterThan(victory.output.gain.value);
+  expect(victory.stop).not.toHaveBeenCalled();
+  horn.onended();
+  expect(victory.output.gain.value).toBeGreaterThan(.7);
+  expect(bus.gain.value).toBeLessThan(1);
+  victory.onended();
+  expect(bus.gain.value).toBe(1);
+  await mixer.cue('round-camo');
+  expect(sources[4].buffer.name).toBe('round-camo');
+  expect(window.fetch).toHaveBeenCalledTimes(downloads);
+  expect(music.stop).not.toHaveBeenCalled();
+  expect(nativePlay).not.toHaveBeenCalled();
+});
+
+test('briefing cancels the horn and pending alerts; neither unmuting nor returning replays them', async () => {
+  const button = host.querySelector('button');
+  button.click();
+  await flush();
+  await mixer.cue('airhorn');
+  const pending = mixer.cue('patch');
+  mixer.setScene('briefing');
+  await pending;
+  expect(sources[1].stop).toHaveBeenCalled();
+  await mixer.cue('round-solid');
+  expect(sources).toHaveLength(2);
+  button.click();
+  mixer.setScene('lobby');
+  await mixer.cue('patch');
+  button.click();
+  await flush();
+  expect(sources).toHaveLength(3);
+  expect(sources[2].loop).toBe(true);
+});

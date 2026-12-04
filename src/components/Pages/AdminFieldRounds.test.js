@@ -814,3 +814,51 @@ test('scores both legs of a live side-switch game separately and reopens the fir
         { action: 'lineupResult', gameId: game.id, revision: 7, winner: 'solid', roundNumber: 2 },
     ]);
 });
+
+test('copies locations for a mode on request and edits separate secondary and FOB pins before publishing', async () => {
+    const layout = { ...scheduled, mapPins: { solidSecondary: { label: 'Charlie' }, camo: { x: .8, y: .1 } } };
+    const request = mockStaffRequest({ current: () => [], onWrite: body =>
+        body.action === 'lastFieldSetup' ? { setup: layout } : { ok: true } });
+    render(<AdminFieldRounds request={request} />);
+    const schedule = within(await screen.findByRole('region', { name: 'Schedule a round' }));
+    fireEvent.change(await schedule.findByLabelText('Game mode'), { target: { value: 'three-flag' } });
+    fireEvent.change(schedule.getByLabelText('Duration (minutes)'), { target: { value: '18' } });
+    fireEvent.click(schedule.getByRole('button', { name: 'Use last layout for this mode' }));
+    await schedule.findByText(/Layout copied/);
+    expect(request).toHaveBeenCalledWith(LIVE_ROUNDS_PATH, expect.objectContaining({
+        method: 'POST', body: { action: 'lastFieldSetup', modeId: 'three-flag' },
+    }));
+    expect(schedule.getByLabelText('Camo respawn', { selector: 'input' })).toHaveValue('Alpha HQ');
+    fireEvent.click(schedule.getByRole('button', { name: 'Camo secondary respawn' }));
+    fireEvent.change(schedule.getByLabelText('Camo secondary respawn name (optional)'), { target: { value: 'Bravo' } });
+    fireEvent.keyDown(schedule.getByRole('button', { name: /Place Camo secondary/ }), { key: 'ArrowRight' });
+    fireEvent.click(schedule.getByRole('button', { name: 'Possible FOB 4' }));
+    fireEvent.keyDown(schedule.getByRole('button', { name: /Place Possible FOB 4/ }), { key: 'ArrowLeft' });
+    fireEvent.change(schedule.getByLabelText('Possible FOB 4 name (optional)'), { target: { value: 'Bridge' } });
+    fireEvent.click(schedule.getByRole('button', { name: 'Add to field schedule' }));
+    await screen.findByText('Round added to the field schedule.');
+    expect(request).toHaveBeenCalledWith(LIVE_ROUNDS_PATH, expect.objectContaining({
+        body: expect.objectContaining({ action: 'createGame', durationMinutes: 18, mapPins: {
+            ...layout.mapPins, camoSecondary: { label: 'Bravo', x: .51, y: .5 }, fob4: { label: 'Bridge', x: .49, y: .5 },
+        } }),
+    }));
+});
+
+test('clearing a candidate pin keeps its name until explicitly removed and preserves unrelated locations', async () => {
+    const pins = { camoSecondary: { x: .2, y: .5 }, fob1: { label: 'Bridge', x: .25, y: .55 } };
+    const request = mockStaffRequest({ current: () => [{ ...playing, mapPins: pins }], onWrite: () => ({ ok: true }) });
+    render(<AdminFieldRounds request={request} />);
+    const card = within(await screen.findByRole('article'));
+    fireEvent.click(card.getByText('Edit round locations'));
+    fireEvent.click(card.getByText('Place map pins'));
+    fireEvent.click(card.getByRole('button', { name: 'Possible FOB 1' }));
+    fireEvent.click(card.getByRole('button', { name: 'Clear Possible FOB 1 pin' }));
+    const name = card.getByLabelText('Possible FOB 1 name (optional)');
+    expect(name).toHaveValue('Bridge');
+    fireEvent.change(name, { target: { value: '' } });
+    fireEvent.click(card.getByRole('button', { name: 'Save round locations' }));
+    await screen.findByText('Round locations updated.');
+    expect(request).toHaveBeenCalledWith(LIVE_ROUNDS_PATH, expect.objectContaining({
+        body: expect.objectContaining({ action: 'updateSpawns', extendedPins: true, mapPins: { camoSecondary: pins.camoSecondary } }),
+    }));
+});
