@@ -1,6 +1,6 @@
 import {
   faBoxOpen, faCalendar, faCalendarDays, faClipboardList, faComments, faGift, faIdCard,
-  faPeopleGroup, faQrcode, faSearch, faStopwatch, faTrophy, faTv, faUserCheck,
+  faMapMarkedAlt, faPeopleGroup, faQrcode, faSearch, faStopwatch, faTrophy, faTv, faUserCheck,
   faUserGear, faUserPen, faUserPlus,
 } from '@fortawesome/free-solid-svg-icons';
 import { fieldStaffPaths } from './fieldStaffApi';
@@ -44,6 +44,7 @@ export const adminToolGroups = [
     actions: [
       { title: 'Field Game Days', path: '/schedule', icon: faCalendarDays },
       { title: 'Rotation & Briefings', path: fieldStaffPaths.missionTools, icon: faClipboardList },
+      { title: 'Live Field Monitor', path: fieldStaffPaths.liveMap, icon: faMapMarkedAlt },
       { title: 'Barracks Game Day TV', path: fieldStaffPaths.tv, icon: faTv },
       { title: 'Team Reports', path: fieldStaffPaths.reports, icon: faComments },
       { title: 'Player Feedback', path: fieldStaffPaths.feedback, icon: faComments },

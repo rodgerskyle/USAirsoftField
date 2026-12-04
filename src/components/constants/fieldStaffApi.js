@@ -10,6 +10,7 @@ export const fieldStaffPaths = Object.freeze({
   membership: '/admin/field/membership',
   reports: '/admin/field/reports',
   feedback: '/admin/field/feedback',
+  liveMap: '/admin/field/live-map',
   tv: '/barracks-tv',
 });
 
