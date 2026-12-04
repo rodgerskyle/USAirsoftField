@@ -234,3 +234,26 @@ test('sends the active session cookie with website membership verification', asy
     expect.objectContaining({ method: 'POST', credentials: 'include' }),
   ));
 });
+
+test('keeps direct monitor access behind the administrator guard', () => {
+  openCheckIn({ uid: 'member', roles: {} }, { path: '/admin/field/live-map' });
+  expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: /Open private monitor/ })).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test('only offers the independent private monitor after staff unlock', async () => {
+  fetch.mockResolvedValueOnce(reply({ available: true, accountStatus: 'staff', isStaff: false }))
+    .mockResolvedValueOnce(reply({ isStaff: true, expiresAt: expiry() }));
+  openCheckIn({ ...admin, email: 'field@example.com' }, { path: '/admin/field/live-map' });
+  const unlock = await screen.findByRole('button', { name: 'Use my admin account' });
+  expect(screen.queryByRole('link', { name: /Open private monitor/ })).toBeNull();
+  fireEvent.click(unlock);
+  const monitor = await screen.findByRole('link', { name: /Open private monitor/ });
+  expect(monitor).toHaveAttribute('href', 'https://app.usairsoftfield.com/#staff/live-map');
+  expect(monitor).toHaveAttribute('target', '_blank');
+  expect(monitor).toHaveAttribute('rel', 'noopener noreferrer');
+  expect(screen.getByRole('link', { name: /simulated players/ }))
+    .toHaveAttribute('href', 'https://app.usairsoftfield.com/#live-map-demo');
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([sessionEndpoint, sessionEndpoint]);
+});

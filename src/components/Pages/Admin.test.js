@@ -66,6 +66,7 @@ test('links each native field tool once and keeps website scoring, scheduling, w
     ['Round Controls', '/admin/field/rounds'],
     ['Verify Membership', '/admin/field/membership'],
     ['Team Reports', '/admin/field/reports'],
+    ['Live Field Monitor', '/admin/field/live-map'],
     ['Barracks Game Day TV', '/barracks-tv'],
   ];
   for (const [name, path] of fieldTools) {

@@ -33,10 +33,31 @@ function TeamRoundResults({ request }) {
   return <div className="field-rounds field-rounds--staff" ref={root} />;
 }
 
+function LiveFieldMonitor() {
+  return (
+    <section className="field-tool__panel" aria-labelledby="staff-live-monitor">
+      <h2 id="staff-live-monitor">Private staff display</h2>
+      <p>See members who share their location this round. The roster sets their colors.
+        Solid is blue and Camo is yellow.</p>
+      <a className="btn btn-primary" href="https://app.usairsoftfield.com/#staff/live-map"
+        target="_blank" rel="noopener noreferrer">Open private monitor in new tab</a>
+      <p className="mt-3">Unlock staff tools in Field Companion if prompted. On first use,
+        calibrate the map at the field. Then choose <strong>Start monitor here</strong>.</p>
+      <p>Move the tab to a staff-only screen and select <strong>Full screen</strong>.
+        Keep it open while using Round Controls here. Close the monitor tab when you finish.
+        Player locations stay off Barracks TV.</p>
+      <a href="https://app.usairsoftfield.com/#live-map-demo" target="_blank" rel="noopener noreferrer">
+        Preview with simulated players in a new tab
+      </a>
+    </section>
+  );
+}
+
 const fieldTools = [
   { id: 'check-in', title: 'Player Check-In', path: fieldStaffPaths.checkIn, Panel: AdminFieldCheckIn },
   { id: 'groups', title: 'Manage Groups', path: fieldStaffPaths.groups, Panel: AdminFieldGroups },
   { id: 'rounds', title: 'Round Controls', path: fieldStaffPaths.rounds, Panel: AdminFieldRounds },
+  { id: 'live-map', title: 'Live Field Monitor', path: fieldStaffPaths.liveMap, Panel: LiveFieldMonitor },
   { id: 'team-results', title: 'Team round results', path: fieldStaffPaths.teamResults, Panel: TeamRoundResults },
   { id: 'mission-tools', title: 'Rotation & Briefings', path: fieldStaffPaths.missionTools, Panel: AdminFieldMissionTools },
   { id: 'membership', title: 'Verify Membership', path: fieldStaffPaths.membership, Panel: AdminFieldMembership },
