@@ -1,3 +1,4 @@
+import { isCardCleanupStarted } from './rentalHold';
 import { runTransaction } from 'firebase/database';
 import { appendRentalRow, matchesRental, rentalIdentity } from './openRental';
 
@@ -5,7 +6,7 @@ import { appendRentalRow, matchesRental, rentalIdentity } from './openRental';
 // rental key can be reused after a form closes while the waiver is being signed.
 export function selectWaiverRental(forms, key) {
     const form = key == null ? null : forms?.[key];
-    if (!form?.name || form.returned) return null;
+    if (!form?.name || form.returned || isCardCleanupStarted(form)) return null;
     return { key, identity: rentalIdentity(form), transaction: form.transaction || null };
 }
 
@@ -15,7 +16,7 @@ export async function appendWaiverParticipant(firebase, selection, participant) 
     const result = await runTransaction(firebase.rentalGroup(selection.key), form => {
         reviewed = Boolean(form);
         if (!form) return null; // A cold local cache may precede the server copy.
-        if (!matchesRental(form, selection.identity) ||
+        if (isCardCleanupStarted(form) || !matchesRental(form, selection.identity) ||
             (!selection.identity.requestId && (form.transaction || null) !== selection.transaction)) {
             throw new Error('That rental group has changed. Select it again.');
         }

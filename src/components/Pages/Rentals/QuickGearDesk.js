@@ -5,6 +5,7 @@ import { StaffCardScanner } from '../StaffCardScanner';
 import { changeEquipment, gearRows, tag, validGearTag } from './utils/rentalGear';
 import { confirmInventoryChange } from './utils/confirmInventoryChange';
 import { rentalIdentity } from './utils/openRental';
+import { usesHostedCard } from './utils/rentalHold';
 import './quick-gear.css';
 import './rental-service.css';
 
@@ -30,7 +31,11 @@ function RentalGearReview({ form, firebase, initialTag = '', personKey }) {
     const [filter, setFilter] = useState(initialTag);
     const [review, select] = useState(null);
     const [replacement, setReplacement] = useState('');
-    const [repair, setRepair] = useState(true);
+    const hosted = usesHostedCard(form);
+    const [inspect, setInspect] = useState(true);
+    const [condition, setCondition] = useState('');
+    const repair = hosted ? condition === 'damaged' : review?.action === 'swap' && inspect;
+    const missing = hosted && condition === 'missing';
     const [reason, setReason] = useState('');
     const [message, setMessage] = useState('');
     const [error, setError] = useState('');
@@ -38,7 +43,8 @@ function RentalGearReview({ form, firebase, initialTag = '', personKey }) {
     const inFlight = useRef(false);
     const rows = gearRows(form).filter(row => personKey == null || row.personKey === String(personKey));
     const outstanding = rows.filter(row => row.physicallyIssued && !row.checked);
-    const returned = rows.filter(row => row.checked).length;
+    const lost = rows.filter(row => row.lostAt).length;
+    const returned = rows.filter(row => row.checked && !row.lostAt).length;
     const search = filter.trim().toLowerCase();
     const exactTag = search && rows.some(row => row.number.toLowerCase() === search ||
         row.previousNumbers?.some(item => item.number.toLowerCase() === search));
@@ -58,18 +64,19 @@ function RentalGearReview({ form, firebase, initialTag = '', personKey }) {
     function playerBatch(row) {
         const items = byPlayer.get(row.personKey);
         return personKey == null && items?.length > 1 && items[0] === row &&
-            (search || byPlayer.size > 1) && items.every(canService) ? items : null;
+            (search || byPlayer.size > 1) && items.every(item => !item.missing && canService(item)) ? items : null;
     }
 
     function choose(action, items) {
-        setMessage(''); setError(''); setReplacement(''); setRepair(true); setReason(''); select({ action, items, operationId: uuid() });
+        setMessage(''); setError(''); setReplacement(''); setInspect(true); setReason(''); setCondition(''); select({ action, items, operationId: uuid() });
     }
+    const incomplete = (hosted && !condition) || ((repair || missing) && !reason.trim()) ||
+        (review?.action === 'swap' && !validGearTag(replacement));
     async function save(event) {
         event.preventDefault();
-        if (!review || inFlight.current) return;
+        if (!review || incomplete || inFlight.current) return;
         if (review.action === 'swap') {
             const item = review.items[0];
-            if (!validGearTag(replacement) || (repair && !reason.trim())) return;
             if (!confirmInventoryChange('Confirm equipment swap for ' + item.name + '?', [
                 labelOf(item) + ' → #' + tag(replacement),
                 repair ? 'Hold #' + item.number + ' for inspection. One additional unit is unavailable for rental.'
@@ -79,12 +86,12 @@ function RentalGearReview({ form, firebase, initialTag = '', personKey }) {
         }
         inFlight.current = true; setBusy(true); setError('');
         try {
-            await changeEquipment(firebase, form, review.items, review.action, replacement, review.action === 'swap' && repair,
-                { reason: repair && review.action === 'swap' ? reason.trim() : '', operationId: review.operationId });
+            await changeEquipment(firebase, form, review.items, missing ? 'missing' : review.action, replacement, repair,
+                { reason: repair || missing ? reason.trim() : '', operationId: review.operationId, ...(hosted && {condition}) });
             const item = review.items[0];
-            setMessage(review.action === 'swap'
+            setMessage(missing ? labelOf(item) + ' reported missing. It remains checked out.' : review.action === 'swap'
                 ? labelOf(item) + ' swapped for #' + tag(replacement) + (repair ? '. Original item held for inspection.' : '.')
-                : review.items.length + (review.items.length === 1 ? ' item returned.' : ' items returned.'));
+                : repair ? labelOf(item) + ' returned with damage.' : review.items.length + (review.items.length === 1 ? ' item returned.' : ' items returned.'));
             select(null); setFilter('');
         } catch (failure) {
             setError(failure.message || 'Could not save. Review the current gear before retrying.');
@@ -95,22 +102,37 @@ function RentalGearReview({ form, firebase, initialTag = '', personKey }) {
 
     return <section className="gear-desk" aria-label="Quick rental swaps and returns">
         <h3>{personKey == null ? 'Equipment on this rental' : 'Player equipment'}</h3>
-        <p aria-live="polite">{outstanding.length} picked up · {rows.length - outstanding.length - returned} awaiting pickup · {returned} returned</p>
+        <p aria-live="polite">{outstanding.length} picked up · {rows.length - outstanding.length - returned - lost} awaiting pickup · {returned} returned{lost > 0 && ' · ' + lost + ' written off'}</p>
         {message && <p role="status">{message}</p>}
         {review ? <form className="gear-review" onSubmit={save}>
-            <h4>{review.action === 'swap' ? 'Swap equipment' : 'Confirm returned equipment'}</h4>
+            <h4>{review.action === 'swap' ? 'Swap equipment' : missing ? 'Report missing equipment' : 'Confirm returned equipment'}</h4>
             <ul>{review.items.map(item => <li key={keyOf(item)}>{item.name} · {labelOf(item)}</li>)}</ul>
-            {review.action === 'return' && <p>Record {review.items.length === 1 ? 'this item' : 'these ' + review.items.length + ' items'} as returned only if you have them in hand. The rental stays open.</p>}
+            {review.action === 'return' && !hosted && <p>Record {review.items.length === 1 ? 'this item' : 'these ' + review.items.length + ' items'} as returned only if you have them in hand. The rental stays open.</p>}
             {review.action === 'swap' && <>
                 <label>Replacement equipment number<input className="form-control" required maxLength={80} autoFocus
                     autoComplete="off" value={replacement} onChange={event => setReplacement(event.target.value)} /></label>
                 <GearScan onScan={setReplacement} disabled={busy} />
-                <label className="gear-inspection-toggle"><input type="checkbox" checked={repair} onChange={event => setRepair(event.target.checked)} /> Hold the old item for inspection</label>
-                {repair && <label>What is wrong with {labelOf(review.items[0])}?<input className="form-control"
-                    value={reason} required maxLength={200} onChange={event => setReason(event.target.value)} /></label>}
+                {!hosted && <label className="gear-inspection-toggle"><input type="checkbox" checked={repair} onChange={event => setInspect(event.target.checked)} /> Hold the old item for inspection</label>}
             </>}
+            {hosted && <fieldset disabled={busy} className="gear-condition">
+                <legend>{review.action === 'swap' ? 'Check the original item' : 'Check the equipment'}</legend>
+                <label><input type="radio" name="gear-condition" checked={condition === 'clean'}
+                    onChange={() => setCondition('clean')} />{review.items.length === 1
+                    ? 'In hand, no damage' : 'All listed items in hand, no damage'}</label>
+                {review.items.length === 1 ? <>
+                    <label><input type="radio" name="gear-condition" checked={repair}
+                        onChange={() => setCondition('damaged')} />In hand, damaged</label>
+                    {review.action === 'return' && !review.items[0].missing && <label><input type="radio" name="gear-condition" checked={missing}
+                        onChange={() => setCondition('missing')} />Missing · keep checked out</label>}
+                </> : <p>Missing or damaged item? Cancel and report it individually first.</p>}
+                {(repair || missing) && <p>{repair && 'The original item will be held for inspection. '}Opens a review. No charge is made. Do not enter payment details in the note.</p>}
+                {review.action === 'return' && condition === 'clean' && <p>After the last return, Square automatically disables the rental card if no review is open.</p>}
+            </fieldset>}
+            {(repair || missing) && <label>{missing ? 'Missing item note' : 'What is wrong with ' + labelOf(review.items[0]) + '?'}
+                <input className="form-control" value={reason} required maxLength={200} disabled={busy}
+                    onChange={event => setReason(event.target.value)} /></label>}
             {error && <p role="alert">{error}</p>}
-            <div className="gear-actions"><button type="submit" className="btn btn-primary" disabled={busy || (review.action === 'swap' && (!validGearTag(replacement) || (repair && !reason.trim())))}>{review.action === 'swap' ? 'Save swap' : 'Confirm return'}</button>
+            <div className="gear-actions"><button type="submit" className="btn btn-primary" disabled={busy || incomplete}>{review.action === 'swap' ? 'Save swap' : missing ? 'Report missing' : repair ? 'Return with damage' : 'Confirm return'}</button>
                 <button type="button" className="btn btn-outline-secondary" disabled={busy} onClick={() => select(null)}>Cancel</button></div>
         </form> : <>
             {rows.length > 0 && <>
@@ -124,7 +146,7 @@ function RentalGearReview({ form, firebase, initialTag = '', personKey }) {
                             Return {playerBatch(row).length} items for {row.name}
                         </button>
                     </div>}
-                    <div><span><strong>{row.name}</strong> · {labelOf(row)} <small className="gear-status">{row.checked ? 'Returned' : row.physicallyIssued ? 'Picked up' : 'Awaiting pickup'}</small></span>
+                    <div><span><strong>{row.name}</strong> · {labelOf(row)} <small className="gear-status">{row.lostAt ? 'Written off' : row.missing ? 'Reported missing' : row.checked ? 'Returned' : row.physicallyIssued ? 'Picked up' : 'Awaiting pickup'}</small></span>
                         {personKey != null || search
                             ? <GearMovementTimes row={row} search={search} />
                             : (row.physicallyIssued || row.checked || row.pickedUpAt) && <details className="gear-times">
@@ -132,10 +154,10 @@ function RentalGearReview({ form, firebase, initialTag = '', personKey }) {
                                 <GearMovementTimes row={row} />
                             </details>}
                     </div>
-                    {canService(row) && <div className="gear-actions"><button type="button" className="btn btn-outline-primary" onClick={() => choose('swap', [row])}>Swap</button>
-                        <button type="button" className="btn btn-primary" onClick={() => choose('return', [row])}>Return</button></div>}
+                    {canService(row) && <div className="gear-actions">{!row.missing && <button type="button" className="btn btn-outline-primary" onClick={() => choose('swap', [row])}>Swap</button>}
+                        <button type="button" className="btn btn-primary" onClick={() => choose('return', [row])}>{row.missing ? 'Return found item' : hosted ? 'Return or report' : 'Return'}</button></div>}
                 </li>)}</ul> : <p>No equipment matches that search.</p>}
-                {outstanding.length > 1 && !filter && <button type="button" className="btn btn-outline-primary"
+                {outstanding.length > 1 && !filter && !outstanding.some(row => row.missing) && <button type="button" className="btn btn-outline-primary"
                     onClick={() => choose('return', outstanding)}>Return all {outstanding.length} outstanding items</button>}
             </>}
             {!rows.length && <p>No equipment has been assigned to a renter.</p>}
@@ -147,7 +169,7 @@ function RentalGearReview({ form, firebase, initialTag = '', personKey }) {
 
 export function EquipmentHistory({ entries }) {
     const history = Object.entries(entries || {}).filter(([, entry]) => entry).sort(([, a], [, b]) => b.at - a.at);
-    const actions = { swap: 'Swap', return: 'Return', issue: 'Picked up', assign: 'Number assigned' };
+    const actions = { loss:'Written off', missing:'Reported missing', swap: 'Swap', return: 'Return', issue: 'Picked up', assign: 'Number assigned' };
     return history.length > 0 && <details className="gear-history"><summary>Equipment history</summary><ul>
         {history.map(([id, entry]) => <li key={id}><GearTime value={entry.at} /> · {actions[entry.action] || 'Equipment updated'}
             {entry.needsRepair && ' · sent for inspection'}{entry.reason && ' · ' + entry.reason}

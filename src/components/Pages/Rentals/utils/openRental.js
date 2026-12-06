@@ -1,3 +1,4 @@
+import { isCardCleanupStarted } from './rentalHold';
 import { v4 as uuid } from 'uuid';
 import { verifyBirthdayGroup } from './birthdayGroupVerification';
 import { applyBirthdayRentalChange } from './birthdayHolds';
@@ -27,7 +28,7 @@ export function matchesRental(current, expected) {
 
 export async function changeOpenRental(ref, transform, expected) {
     const result = await runTransaction(ref, current => {
-        if (!matchesRental(current, expected)) return undefined;
+        if (isCardCleanupStarted(current) || !matchesRental(current, expected)) return undefined;
         return transform(current);
     }, { applyLocally: false });
     if (!result.committed) throw new Error('The rental form changed or was returned. Reopen it and try again.');
@@ -106,7 +107,7 @@ export async function importRentalParticipants(rentalsRef, key, group, entries, 
         desk = verifyBirthdayGroup(desk, source, groupProof);
         const forms = desk.group || {};
         const current = forms[key];
-        if (!matchesRental(current, expected)) return undefined;
+        if (isCardCleanupStarted(current) || !matchesRental(current, expected)) return undefined;
         if (current.checkInGroup && current.checkInGroup.id !== source.id) {
             throw new Error('This rental form is linked to another group.');
         }

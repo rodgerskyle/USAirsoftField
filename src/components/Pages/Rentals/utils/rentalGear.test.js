@@ -1,7 +1,7 @@
 import { runTransaction, serverTimestamp } from 'firebase/database';
 import * as birthdayVerification from './birthdayGroupVerification';
 import { archiveClosedGear } from './closedGearReceipt';
-import { allocateRequestedGear, armoryPeople, changeEquipment, clearRepair, gearRows, heldCount, isArmoryReady, issueRentalGear } from './rentalGear';
+import { allHostedGearReturned, allocateRequestedGear, armoryPeople, changeEquipment, clearRepair, gearRows, heldCount, isArmoryReady, issueRentalGear } from './rentalGear';
 
 jest.mock('firebase/database', () => ({ runTransaction: jest.fn(), serverTimestamp: jest.fn() }));
 const firebase = { rentals: () => 'rentals' };
@@ -422,4 +422,115 @@ test('a changed receipt blocks an open pickup and item number assignment without
     await expect(issueRentalGear(firebase,selected,'alpha',numbers,'hold-changed',visit)).rejects.toThrow(/deposit hold/);
     await expect(changeEquipment(firebase,selected,[gearRows(selected)[0]],'assign','M-012')).rejects.toThrow(/deposit hold/);
     expect(db).toBe(before);
+});
+
+test('pickup and item numbering recheck the live booking proof even if a hold exists', async () => {
+    seed();
+    db.group[0] = {...db.group[0],hostedCardVersion:1,verifiedCard:{provider:'square',consentVersion:'rental-v1',confirmedBy:'staff',
+        confirmedAt:1234,reference:'T-24',live:true,brand:'VISA',last4:'0136',
+        createRequestId:db.group[0].createRequestId,proofId:'A'.repeat(43)}};
+    const selected = form();
+    expect(isArmoryReady(selected,'alpha')).toBe(true);
+    delete db.group[0].verifiedCard;
+    expect(isArmoryReady(form(),'alpha')).toBe(false);
+    const before = db;
+    await expect(issueRentalGear(firebase,selected,'alpha',numbers,'card-changed',visit)).rejects.toThrow(/card setup/);
+    await expect(changeEquipment(firebase,selected,[gearRows(selected)[0]],'assign','M-012')).rejects.toThrow(/card setup/);
+    expect(db).toBe(before);
+});
+
+test('final physical return requests cleanup in the stock transaction, even before the timestamp resolves', async () => {
+    seed();
+    db.group[0] = {...db.group[0],size:1,hostedCardVersion:1,verifiedCard:{provider:'square',consentVersion:'rental-v1',
+        confirmedBy:'staff',confirmedAt:1234,reference:'T-24',live:true,brand:'VISA',last4:'0136',
+        createRequestId:db.group[0].createRequestId,proofId:'A'.repeat(43)}};
+    const selected = form();
+    await issueRentalGear(firebase,selected,'alpha',numbers,'hosted-pickup',visit);
+    const [mask,vest] = gearRows(form());
+    await changeEquipment(firebase,form(),[mask],'return','',false,{condition:'clean'});
+    expect(form()).not.toHaveProperty('cardCleanupRequested');
+    serverTimestamp.mockReturnValueOnce({'.sv':'timestamp'});
+    await changeEquipment(firebase,form(),[vest],'return','',false,{condition:'clean'});
+    expect(db.options.v.stock).toBe(0);
+    expect(form()).toMatchObject({complete:true,cardCleanupRequested:true,verifiedCard:selected.verifiedCard});
+    expect(form()).not.toHaveProperty('cardCleanupStatus');
+    expect(isArmoryReady(form(),'alpha')).toBe(false);
+    await expect(issueRentalGear(firebase,selected,'alpha',numbers,'late-pickup',visit)).rejects.toThrow(/returned/);
+    await expect(changeEquipment(firebase,selected,[mask],'assign','M-09')).rejects.toThrow(/returned/);
+});
+
+test('waiting renters, unissued units, spare reservations and missing return evidence retain the card', () => {
+    const unit = {checked:true,stockReleased:true,issuedAt:100,returnedAt:200,number:'123'};
+    const done = {armoryIssuedAt:100,rentals:[null,unit]};
+    const group = {hostedCardVersion:1,size:2,complete:true,participants:[null,done,done]};
+    expect(allHostedGearReturned(group)).toBe(true);
+    for (const change of [{size:3}, {complete:false}, {available:[{quantity:1}]}, {hostedCardVersion:null},
+        {participants:[done, {name:'Waiting'}]}, {participants:[done, {armoryIssuedAt:100,rentals:[]}]}]) {
+        expect(allHostedGearReturned({...group,...change})).toBe(false);
+    }
+    for (const change of [{checked:false}, {stockReleased:false}, {issuedAt:0}, {returnedAt:undefined}, {number:''}]) {
+        expect(allHostedGearReturned({...group,participants:[done,{...done,rentals:[unit,{...unit,...change}]}]})).toBe(false);
+    }
+});
+
+async function issueForReview() {
+    seed();
+    db.group[0] = {...db.group[0],size:1,hostedCardVersion:1,verifiedCard:{provider:'square',consentVersion:'rental-v1',
+        confirmedBy:'staff',confirmedAt:1234,reference:'T-24',live:true,brand:'VISA',last4:'0136',
+        createRequestId:db.group[0].createRequestId,proofId:'A'.repeat(43)}};
+    await issueRentalGear(firebase,form(),'alpha',numbers,'review-pickup',visit);
+    return gearRows(form());
+}
+test('a missing report keeps equipment reserved and the card active even if later found', async () => {
+    const [mask] = await issueForReview();
+    const incident = {condition:'missing',operationId:'first',reason:'Missing after check-in'};
+    await expect(changeEquipment(firebase,form(),[mask],'return')).rejects.toThrow(/condition/);
+    await changeEquipment(firebase,form(),[mask],'missing','',false,incident);
+    await changeEquipment(firebase,form(),[mask],'missing','',false,incident);
+    expect(form().rentalIssue).toMatchObject({operationId:'first',kind:'missing',status:'open',reason:incident.reason});
+    expect(gearRows(form())[0]).toMatchObject({operation:'first',missing:true,physicallyIssued:true,checked:false});
+    expect(db.options.m.stock).toBe(1);
+    expect(heldCount(db.group,db.options.m)).toBe(1);
+    await expect(changeEquipment(firebase,form(),[gearRows(form())[0]],'swap','M-03',false,{condition:'clean'})).rejects.toThrow(/missing/);
+    await changeEquipment(firebase,form(),gearRows(form()),'return','',false,{condition:'clean'});
+    expect(db.options.m.stock).toBe(0);
+    expect(gearRows(form())[0].missing).toBe(false);
+    expect(form().cardCleanupRequested).toBeUndefined();
+    expect(form().rentalIssue.operationId).toBe('first');
+});
+
+test('damaged swaps and returns share an open review and keep each damaged unit in inspection', async () => {
+    const [mask,vest] = await issueForReview();
+    const damaged = {condition:'damaged',reason:'Broken strap'};
+    await expect(changeEquipment(firebase,form(),[mask,vest],'return','',true,damaged)).rejects.toThrow(/one at a time/);
+    await changeEquipment(firebase,form(),[mask],'swap','M-02',true,{...damaged,operationId:'swap1'});
+    expect(form().rentalIssue).toMatchObject({kind:'damage',operationId:'swap1'});
+    expect(db.options.m.stock).toBe(2);
+    await changeEquipment(firebase,form(),[gearRows(form())[0]],'return','',false,{condition:'clean'});
+    await changeEquipment(firebase,form(),[vest],'return','',true,{...damaged,operationId:'return1'});
+    expect(form().rentalIssue).toMatchObject({kind:'damage',operationId:'return1'});
+    expect(db.options.m.stock).toBe(1);
+    expect(db.options.v.stock).toBe(1);
+    expect(db.options.v.repairHolds.return1.number).toBe(vest.number);
+    expect(form().gearHistory.swap1.condition).toBe('damaged');
+    expect(form().gearHistory.return1.needsRepair).toBe(true);
+    expect(form().cardCleanupRequested).toBeUndefined();
+});
+
+test('manager write-offs count toward closure without recording a physical return', async () => {
+    const [mask,vest] = await issueForReview();
+    await changeEquipment(firebase,form(),[mask],'missing','',false,{condition:'missing',reason:'Unaccounted for',operationId:'loss1'});
+    // Simulate the manager-only server resolution.
+    const current=db.group[0];
+    delete current.rentalIssue;
+    Object.assign(current.participants.alpha.rentals.m,{lostAt:Date.now(),lossResolutionId:'loss1',checked:true,stockReleased:true});
+    current.issueResolutions = {loss1:{decision:'waived',at:Date.now(),manager:'manager-id'}};
+    db.options.m.max--;
+    db.options.m.stock--;
+    await changeEquipment(firebase,form(),[vest],'return','',false,{condition:'clean'});
+    expect(form().cardCleanupRequested).toBe(true);
+    const receipt = archiveClosedGear(db,form(),'0','fallback',Date.now()).closedGear['party-1'];
+    expect(receipt.participants.alpha.rentals.m).toMatchObject({lostAt:expect.any(Number),lossResolutionId:'loss1'});
+    expect(gearRows(receipt)[0].returnedAt).toBeNull();
+    expect(receipt.issueResolutions.loss1.manager).toBe('manager-id');
 });

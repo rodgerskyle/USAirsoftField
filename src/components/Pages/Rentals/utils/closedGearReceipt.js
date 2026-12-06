@@ -1,4 +1,5 @@
 import { gearRows, reservationQuantity, tag } from './rentalGear';
+import { usesHostedCard } from './rentalHold';
 import { rentalRows } from './openRental';
 
 const fieldDate = new Intl.DateTimeFormat('en-CA', {
@@ -13,6 +14,7 @@ export function reservedGearReview(form, catalog) {
     const options = new Map(rentalRows(catalog).map(option => [option.value, option]));
     const labels = new Map();
     const returned = [];
+    const lost = [];
     const returnRows = [];
     const reservations = [];
     function include(label, quantity) {
@@ -28,8 +30,8 @@ export function reservedGearReview(form, catalog) {
     for (const row of gearRows(form)) {
         if (row.checked) {
             const unit = form.participants[row.personKey].rentals[row.unitKey];
-            returnRows.push([row.personKey, row.unitKey, row.id, row.value, row.number, !!unit.stockReleased]);
-            returned.push([row.name, row.label || 'Equipment', row.number && '#' + row.number].filter(Boolean).join(' · '));
+            returnRows.push([row.personKey, row.unitKey, row.id, row.value, row.number, !!unit.stockReleased, ...(row.lostAt ? [row.lostAt, unit.lossResolutionId] : [])]);
+            (row.lostAt ? lost : returned).push([row.name, row.label || 'Equipment', row.number && '#' + row.number].filter(Boolean).join(' · '));
         } else if (!row.physicallyIssued) {
             include([row.label || 'Equipment', row.number && '#' + row.number, row.name].filter(Boolean).join(' · '), 1);
             reservations.push(['assigned', row.owner, row.personKey, row.unitKey, row.id, row.value, row.number]);
@@ -38,14 +40,20 @@ export function reservedGearReview(form, catalog) {
     return {
         signature: reservations.map(item => JSON.stringify(item)).sort().join('\n'),
         labels: [...labels].map(([label, quantity]) => quantity + ' × ' + label),
-        returned,
+        returned, lost,
         returnedSignature: returnRows.map(item => JSON.stringify(item)).sort().join('\n'),
     };
 }
 
 // The return receipt survives removal of the active form. Only the fields
-// needed for equipment history and pickup reconciliation leave that form.
-export function archiveClosedGear(desk, form, key, fallbackId, closedAt) {
+// needed for equipment, issue resolution and card cleanup leave that form.
+export function archiveClosedGear(desk, form, key, fallbackId, closedAt, discard = false) {
+    const hosted = usesHostedCard(form);
+    const proofId = form.verifiedCard?.proofId || form.cardCleanupProofId;
+    if (hosted && (!safeKey(form.createRequestId) ||
+        ((proofId != null || form.verifiedCard) && (typeof proofId !== 'string' || !/^[a-zA-Z0-9_-]{43}$/.test(proofId))))) {
+        throw new Error('Ask a manager to verify the rental and card record before closing.');
+    }
     const id = safeKey(form.createRequestId) ? form.createRequestId : fallbackId;
     if (desk.closedGear?.[id]) throw new Error('This rental receipt already exists. Refresh the rental desk.');
     const dates = new Set();
@@ -56,11 +64,19 @@ export function archiveClosedGear(desk, form, key, fallbackId, closedAt) {
     const receipt = {
         ...fields(form, ['name','createRequestId','returnListId','armoryVersion','complete','birthdayHoldId','birthdayHoldInstance']),
         formKey: String(key), receiptId: id, closedAt,
+        ...(hosted && proofId && {cardCleanupProofId:proofId}),
+        ...(hosted && (discard || !form.complete) && {wasDiscarded:true}),
         gearHistory: mapRows(form.gearHistory, entry => ({
-            ...fields(entry, ['action','at','reason','needsRepair']),
+            ...fields(entry, ['action','at','reason','needsRepair','condition']),
             items: rentalRows(entry.items).map(item => fields(item,['personKey','unitKey','id','name','value','label','from','to'])),
         })),
     };
+    if (form.issueResolutions) {
+        receipt.issueResolutions = mapRows(form.issueResolutions, row => ({
+            ...fields(row, ['decision','manager','at','digest','incidentIds','amountCents']),
+            ...(row.losses && {losses:rentalRows(row.losses).map(loss => fields(loss, ['personKey','unitKey','operationId','number','value']))}),
+        }));
+    }
     if (form.birthdayHoldId) receipt.birthdayClaims = rentalRows(form.birthdayClaims).map(item => fields(item, ['value','quantity']));
     for (const link of ['checkInGroup', 'walkOnCheckIn', 'playerCheckIn']) {
         if (!form[link]) continue;
@@ -76,13 +92,14 @@ export function archiveClosedGear(desk, form, key, fallbackId, closedAt) {
         row.rentals = mapRows(person.rentals, (unit, unitKey) => {
             const movement = movements.get(JSON.stringify([personKey, unitKey]));
             noteMovement(unit.issuedAt);
+            noteMovement(unit.lostAt);
             noteMovement(movement.pickedUpAt);
             noteMovement(movement.returnedAt);
             for (const previous of movement.previousNumbers) {
                 noteMovement(previous.pickedUpAt);
                 noteMovement(previous.returnedAt);
             }
-            return { ...fields(unit, ['id','value','label','number','checked','issuedAt','stockReleased','gearOperation']),
+            return { ...fields(unit, ['id','value','label','number','checked','issuedAt','stockReleased','gearOperation','lostAt','lossResolutionId']),
                 ...(unit.gearOperation && { movementOperation: unit.gearOperation }),
                 ...(movement.pickedUpAt && { pickedUpAt: movement.pickedUpAt }),
                 ...(movement.returnedAt && { returnedAt: movement.returnedAt }),

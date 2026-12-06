@@ -1,0 +1,8 @@
+{
+  "functions": [{
+    "source": "functions",
+    "codebase": "rental-card",
+    "runtime": "nodejs22",
+    "ignore": ["node_modules", ".git", "test", "*.log", ".secret.local", ".env*"]
+  }]
+}

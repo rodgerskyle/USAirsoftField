@@ -1,0 +1,27 @@
+.admin-rentals-page .rental-card-entry {
+    display: grid; gap: .75rem; width: 100%; max-width: 36rem; min-width: 0;
+    margin: .75rem 0; padding: clamp(.75rem, 2vw, 1.25rem); border-radius: .9rem;
+    border: 1px solid var(--admin-border-strong); background: var(--admin-surface);
+    text-align: left;
+}
+.rental-card-entry h3, .rental-card-entry p { margin: 0; }
+.rental-card-entry label { display: block; width: 100%; }
+.rental-card-entry .form-control, .rental-card-entry button { min-height: 46px; font-size: 1rem; }
+.rental-card-entry__host { min-width: 0; }
+.admin-rentals-page .rental-card-entry .rental-card-entry__consent {
+    display: flex; align-items: start; gap: .7rem; min-height: 44px; cursor: pointer;
+}
+.rental-card-entry__consent input { flex: none; width: 1.25rem; height: 1.25rem; margin-top: .2rem; }
+.rental-card-entry [role=alert] { color: var(--admin-danger); }
+.admin-rentals-page .ra-card-payment { margin: 0 0 .9rem; max-width: none; }
+.admin-rentals-page .ra-card-payment .rental-card-entry {
+    max-width: none; border: 0; padding: 0; background: transparent;
+}
+.rental-card-layout {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 1.4rem;
+}
+.rental-card-image { margin-inline: auto; max-width: 100%; container-type: inline-size; width: 290px; }
+.rental-card-fields { display: grid; gap: .55rem; flex: 1 1 21rem; min-width: 0; }
+.rental-card-fields .form-control { margin-top: .35rem; }
+@container (max-width: 289px) { .rental-card-image .rccs { zoom: .75; } }
+@media (max-width: 550px) { .rental-card-image .rccs { zoom: .72; } }

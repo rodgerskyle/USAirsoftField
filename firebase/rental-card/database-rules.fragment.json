@@ -1,0 +1,98 @@
+{
+  "rules": {
+    "_rentalCardAttempts": {
+      ".read": false,
+      ".write": false
+    },
+    "_rentalCardCleanup": {
+      ".read": false,
+      ".write": false
+    },
+    "rentals": {
+      "group": {
+        "$key": {
+          ".validate": "(data.exists() || (newData.child('hostedCardVersion').val() === 1 && !root.child('rentals/closedGear').child(newData.child('createRequestId').val()).exists())) && (!data.child('hostedCardVersion').exists() || (newData.child('hostedCardVersion').val() === 1 && newData.child('createRequestId').val() === data.child('createRequestId').val())) && (!newData.child('hostedCardVersion').exists() || (newData.child('hostedCardVersion').val() === 1 && newData.child('createRequestId').isString() && newData.child('createRequestId').val().matches(/^[A-Za-z0-9_-]{1,128}$/) && !newData.child('cc').exists() && newData.child('complete').isBoolean() && (newData.child('complete').val() === false || newData.child('verifiedCard/live').val() === true || (data.child('complete').val() === true && (data.child('cardCleanupStatus').val() === 'pending' || data.child('cardCleanupStatus').val() === 'removed'))))) && (data.child('verifiedCard').exists() === newData.child('verifiedCard').exists()) && (data.child('cardCleanupStatus').val() === newData.child('cardCleanupStatus').val()) && (data.child('cardCleanupProofId').val() === newData.child('cardCleanupProofId').val()) && (!data.child('cardCleanupRequested').exists() || newData.child('cardCleanupRequested').val() === true) && (!(data.child('verifiedCard').exists() || data.child('cardCleanupRequested').exists() || data.child('cardCleanupStatus').exists() || data.child('cardCleanupProofId').exists()) || (newData.child('transaction').val() === data.child('transaction').val() && newData.child('createRequestId').val() === data.child('createRequestId').val() && newData.child('hostedCardVersion').val() === 1)) && (!data.child('rentalIssue').exists() || (newData.child('rentalIssue/status').val() === 'open' && newData.child('gearHistory').child(data.child('rentalIssue/operationId').val()).exists())) && (!newData.child('rentalIssue').exists() || (newData.child('hostedCardVersion').val() === 1 && newData.child('verifiedCard/live').val() === true && newData.child('complete').val() === true && (!newData.child('returned').exists() || newData.child('returned').val() === false) && !newData.child('cardCleanupRequested').exists() && !newData.child('cardCleanupStatus').exists() && newData.child('gearHistory').child(newData.child('rentalIssue/operationId').val()).child('at').val() === newData.child('rentalIssue/at').val() && newData.child('gearHistory').child(newData.child('rentalIssue/operationId').val()).child('reason').val() === newData.child('rentalIssue/reason').val() && newData.child('gearHistory').child(newData.child('rentalIssue/operationId').val()).child('items').hasChildren() && ((newData.child('rentalIssue/kind').val() === 'damage' && newData.child('gearHistory').child(newData.child('rentalIssue/operationId').val()).child('condition').val() === 'damaged') || (newData.child('rentalIssue/kind').val() === 'missing' && newData.child('gearHistory').child(newData.child('rentalIssue/operationId').val()).child('condition').val() === 'missing')))) && (newData.child('issueResolutions').exists() === data.child('issueResolutions').exists())",
+          "verifiedCard": {
+            ".validate": "data.exists() && newData.hasChildren(['provider','proofId','brand','last4','reference','createRequestId','confirmedAt','confirmedBy','live','consentVersion']) && newData.child('provider').val() === 'square' && newData.child('live').val() === true && newData.child('consentVersion').val() === 'rental-v1' && newData.child('reference').val() === newData.parent().child('transaction').val() && newData.child('createRequestId').val() === newData.parent().child('createRequestId').val()",
+            "$field": {
+              ".validate": "data.exists() && newData.val() === data.val()"
+            }
+          },
+          "cardCleanupRequested": {
+            ".validate": "newData.val() === true && (data.val() === true || (data.parent().child('verifiedCard/live').val() === true && data.parent().child('complete').val() === true && newData.parent().child('complete').val() === true && newData.parent().child('participants').hasChildren() && !newData.parent().child('available').exists()))"
+          },
+          "cardCleanupStatus": {
+            ".validate": "data.val() === newData.val() && (newData.val() === 'pending' || newData.val() === 'removed')"
+          },
+          "cardCleanupProofId": {
+            ".validate": "data.val() === newData.val() && newData.isString()"
+          },
+          "cc": {
+            ".validate": "data.exists() && newData.hasChildren()",
+            "$field": {
+              ".validate": "data.exists() && newData.val() === data.val()"
+            }
+          },
+          "rentalIssue": {
+            ".validate": "newData.hasChildren(['operationId','kind','reason','at','status']) && newData.child('status').val() === 'open' && newData.child('operationId').isString() && newData.child('operationId').val().matches(/^[A-Za-z0-9_-]{1,128}$/) && newData.child('reason').isString() && newData.child('reason').val().length <= 200 && newData.child('reason').val().matches(/.*[^ ].*/) && ((newData.child('operationId').val() === data.child('operationId').val() && newData.child('kind').val() === data.child('kind').val() && newData.child('at').val() === data.child('at').val() && newData.child('reason').val() === data.child('reason').val()) || (newData.child('at').val() === now && !data.parent().child('gearHistory').child(newData.child('operationId').val()).exists() && !data.parent().child('issueResolutions').child(newData.child('operationId').val()).exists()))"
+          },
+          "gearHistory": {
+            "$operation": {
+              ".validate": "data.parent().parent().child('hostedCardVersion').val() !== 1 || (data.exists() && data.child('at').val() === newData.child('at').val() && data.child('action').val() === newData.child('action').val() && data.child('condition').val() === newData.child('condition').val() && data.child('reason').val() === newData.child('reason').val() && data.child('needsRepair').val() === newData.child('needsRepair').val() && data.child('signature').val() === newData.child('signature').val()) || (!data.exists() && ((newData.child('condition').val() !== 'missing' && newData.child('condition').val() !== 'damaged') || newData.parent().parent().child('rentalIssue/operationId').val() === $operation))"
+            }
+          },
+          "issueResolutions": {
+            "$id": {
+              ".validate": "data.exists() && newData.hasChildren(['at','manager','decision','digest','incidentIds']) && newData.child('losses').exists() === data.child('losses').exists() && data.child('amountCents').val() === newData.child('amountCents').val() && data.child('approvalReference').val() === newData.child('approvalReference').val() && data.child('settlementReference').val() === newData.child('settlementReference').val()",
+              "$field": {
+                ".validate": "data.exists() && newData.val() === data.val()"
+              },
+              "incidentIds": {
+                ".validate": "data.exists() && newData.hasChildren()",
+                "$index": {
+                  ".validate": "data.exists() && newData.val() === data.val()"
+                }
+              },
+              "losses": {
+                ".validate": "data.exists() && newData.hasChildren()",
+                "$index": {
+                  ".validate": "data.exists() && newData.hasChildren(['personKey','unitKey','operationId','number','value'])",
+                  "$field": {
+                    ".validate": "data.exists() && newData.val() === data.val()"
+                  }
+                }
+              }
+            }
+          },
+          "participants": {
+            "$person": {
+              "rentals": {
+                "$unit": {
+                  ".validate": "data.child('lostAt').val() === newData.child('lostAt').val() && data.child('lossResolutionId').val() === newData.child('lossResolutionId').val()"
+                }
+              }
+            }
+          }
+        }
+      },
+      "closedGear": {
+        "$receipt": {
+          ".validate": "(data.exists() && data.child('cardCleanupProofId').val() === newData.child('cardCleanupProofId').val() && (!data.child('cardCleanupProofId').exists() || (data.child('formKey').val() === newData.child('formKey').val() && data.child('createRequestId').val() === newData.child('createRequestId').val() && data.child('receiptId').val() === newData.child('receiptId').val() && data.child('closedAt').val() === newData.child('closedAt').val() && data.child('wasDiscarded').val() === newData.child('wasDiscarded').val() && data.child('complete').val() === newData.child('complete').val()))) || (!data.exists() && newData.child('formKey').isString() && newData.child('formKey').val().matches(/^[A-Za-z0-9_-]{1,128}$/) && newData.child('receiptId').val() === $receipt && newData.child('closedAt').isNumber() && !newData.child('verifiedCard').exists() && !newData.child('cc').exists() && !newData.child('rentalIssue').exists() && root.child('rentals/group').child(newData.child('formKey').val()).exists() && !root.child('rentals/group').child(newData.child('formKey').val()).child('rentalIssue').exists() && !newData.parent().parent().child('group').child(newData.child('formKey').val()).exists() && ((root.child('rentals/group').child(newData.child('formKey').val()).child('hostedCardVersion').val() !== 1 && !newData.child('cardCleanupProofId').exists()) || (root.child('rentals/group').child(newData.child('formKey').val()).child('hostedCardVersion').val() === 1 && root.child('rentals/group').child(newData.child('formKey').val()).child('createRequestId').val() === $receipt && newData.child('createRequestId').val() === $receipt && newData.child('complete').val() === root.child('rentals/group').child(newData.child('formKey').val()).child('complete').val() && ((root.child('rentals/group').child(newData.child('formKey').val()).child('verifiedCard').exists() && root.child('rentals/group').child(newData.child('formKey').val()).child('verifiedCard/proofId').val() === newData.child('cardCleanupProofId').val()) || (!root.child('rentals/group').child(newData.child('formKey').val()).child('verifiedCard').exists() && root.child('rentals/group').child(newData.child('formKey').val()).child('cardCleanupProofId').val() === newData.child('cardCleanupProofId').val())))))",
+          "cc": {
+            ".validate": "data.exists() && newData.hasChildren()",
+            "$field": {
+              ".validate": "data.exists() && newData.val() === data.val()"
+            }
+          },
+          "verifiedCard": {
+            ".validate": false
+          }
+        }
+      }
+    },
+    "_rentalIssueReviews": {
+      ".read": false,
+      ".write": false
+    }
+  }
+}

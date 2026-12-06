@@ -1,3 +1,4 @@
+import { isCardCleanupStarted } from './rentalHold';
 import { readBirthdayGroupProof, verifyBirthdayGroup } from './birthdayGroupVerification';
 import { runTransaction } from 'firebase/database';
 import { v4 as uuid } from 'uuid';
@@ -44,7 +45,7 @@ export async function editRentalInventory(rentalsRef, review, quantities, verifi
         // before deciding that an open form is missing.
         if (desk === null) return null;
         const form = desk.group?.[review.key];
-        if (!matchesRental(form, review.identity) || inventorySignature(form.available) !== signature) return undefined;
+        if (isCardCleanupStarted(form) || !matchesRental(form, review.identity) || inventorySignature(form.available) !== signature) return undefined;
         const available = rentalRows(form.available);
         const options = copyCollection(desk.options);
         const byType = new Map(rentalRows(options).map(option => [String(option.value),option]));

@@ -24,7 +24,7 @@ export default function RentalFinder({ forms, query, setQuery, onSelect, returni
     }
     // Put rentals with equipment still out first. Keep the existing order within each group.
     if (returning) found.sort((a, b) => Number(b.out > 0) - Number(a.out > 0));
-    const outOnly = found.filter(record => record.out > 0);
+    const outOnly = found.filter(record => record.out > 0 || record.form.rentalIssue != null);
     const separateWaiting = returning && !term && outOnly.length > 0 && outOnly.length < found.length;
     const visible = separateWaiting && !showAll ? outOnly : found;
     return <section className="rental-finder">
@@ -49,6 +49,7 @@ export default function RentalFinder({ forms, query, setQuery, onSelect, returni
                         {names.length > 0 && <span>{names.join(', ')}</span>}
                         <span>{damaged ? 'Incomplete rental' : out ? out + (out === 1 ? ' item out' : ' items out') :
                             returning ? 'No gear out' : !form.complete ? 'Needs review' : 'Open'}
+                            {form.rentalIssue != null && ' · Missing or damaged gear review'}
                             {form.playDate && ' · ' + form.playDate}
                         </span>
                     </div>

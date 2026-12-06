@@ -4,6 +4,7 @@ import { runTransaction } from 'firebase/database';
 import { verifyRentalWaivers } from './utils/rentalWaiverProof';
 import RentalIntakeEditor from './RentalIntakeEditor';
 
+jest.mock('./RentalCardEntry',()=>({form})=><button>Verify card for {form.transaction}</button>);
 jest.mock('firebase/database',()=>({runTransaction:jest.fn()}));
 jest.mock('./utils/rentalWaiverProof',()=>({verifyRentalWaivers:jest.fn(),searchRentalWaivers:jest.fn()}));
 jest.mock('../StaffWaiverPicker',()=>({onChoose})=><div>
@@ -85,7 +86,7 @@ function setupHoldEditor(fields={}) {
     const {rerender} = render(editor());
     return {db,refresh:()=>rerender(editor()),
         receipt:screen.getByLabelText('Receipt / transaction number'),
-        check:screen.getByLabelText('I verified the deposit hold on the payment terminal.'),
+        check:screen.queryByLabelText('I verified the deposit hold on the payment terminal.'),
         save:screen.getByRole('button',{name:'Save rental details'})};
 }
 
@@ -140,4 +141,68 @@ test('a malformed hold on an open loan can be reviewed without changing any issu
     await waitFor(()=>expect(save).toBeEnabled());
     expect(db.form).toMatchObject({complete:true,transaction:'T2',depositHold:{confirmedBy:'staff',reference:'T2'}});
     expect(db.form.participants).toEqual(participants);
+});
+
+test('hosted card entry appears only for the saved receipt, never for a draft or as a terminal hold',async()=>{
+    const {db,refresh,receipt,check,save}=setupHoldEditor({hostedCardVersion:1});
+    expect(check).toBeNull();
+    fireEvent.change(receipt,{target:{value:' T1 '}});
+    expect(screen.queryByText(/Verify card for/)).toBeNull();
+    fireEvent.click(save);
+    await waitFor(()=>expect(save).toBeEnabled());
+    expect(db.form).toMatchObject({transaction:'T1',hostedCardVersion:1,complete:false});
+    expect(db.form).not.toHaveProperty('verifiedCard');
+    expect(db.form).not.toHaveProperty('depositHoldVersion');
+    expect(db.form).not.toHaveProperty('depositHold');
+    refresh();
+    expect(screen.getByText('Verify card for T1')).toBeVisible();
+    fireEvent.change(receipt,{target:{value:'T2'}});
+    expect(screen.queryByText(/Verify card for/)).toBeNull();
+    fireEvent.click(save);
+    await waitFor(()=>expect(save).toBeEnabled());
+    expect(screen.queryByText(/Verify card for/)).toBeNull();
+    refresh();
+    expect(screen.getByText('Verify card for T2')).toBeVisible();
+});
+
+const verifiedCard={provider:'square',proofId:'a'.repeat(43),consentVersion:'rental-v1',createRequestId:'party',reference:'T1',
+    live:true,confirmedBy:'staff',confirmedAt:1000,brand:'VISA',last4:'0101'};
+
+test('a verified card arriving during a receipt edit locks the original receipt and only shows the card label',async()=>{
+    const {db,refresh,receipt,save}=setupHoldEditor({hostedCardVersion:1,transaction:'T1'});
+    fireEvent.change(receipt,{target:{value:'T2'}});
+    db.form={...db.form,verifiedCard};
+    fireEvent.click(save);
+    expect(await screen.findByRole('status')).toHaveTextContent('Reopen it and try again.');
+    expect(db.form).toMatchObject({transaction:'T1',verifiedCard});
+    refresh();
+    expect(screen.queryByLabelText('Receipt / transaction number')).toBeNull();
+    expect(screen.queryByText(/Verify card for/)).toBeNull();
+    expect(screen.getByText(/Square card saved/)).toHaveTextContent('VISA ending in 0101 · Receipt T1');
+    expect(screen.queryByText(/a{43}/)).toBeNull();
+});
+
+test('a stale provider record cannot be revived by editing the receipt or by an existing hold',async()=>{
+    const {db,receipt,check,save}=setupHoldEditor({hostedCardVersion:1,transaction:'T2',verifiedCard,
+        depositHold:{reference:'T2',confirmedAt:1000,confirmedBy:'other'}});
+    expect(check).toBeNull();
+    expect(screen.getByText('Verify card for T2')).toBeVisible();
+    fireEvent.change(receipt,{target:{value:'T1'}});
+    fireEvent.click(save);
+    expect(await screen.findByRole('status')).toHaveTextContent('Keep its original receipt');
+    expect(db.form).toMatchObject({transaction:'T2',complete:false});
+    expect(runTransaction).not.toHaveBeenCalled();
+});
+
+test('card cleanup at the last return replaces verification and card entry with status only',()=>{
+    const {db,refresh}=setupHoldEditor({hostedCardVersion:1,transaction:'T1'});
+    for (const update of [{verifiedCard,cardCleanupRequested:true},
+        {cardCleanupStatus:'pending'}, {verifiedCard:null,cardCleanupStatus:'removed'}]) {
+        db.form={...db.form,...update};
+        refresh();
+        expect(screen.getByRole('status')).toHaveTextContent(update.cardCleanupStatus === 'removed'
+            ? /disabled in Square.*Masked details cleared/ : /pending/);
+        expect(screen.queryByText(/Verify card for|0101/)).toBeNull();
+        expect(screen.queryByRole('button',{name:'Save rental details'})).toBeNull();
+    }
 });

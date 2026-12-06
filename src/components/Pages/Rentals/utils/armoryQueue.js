@@ -76,7 +76,7 @@ export function armoryQueue(forms, desk, closed = []) {
             const pending = requests.find(row => admission && visitKey(row) === visitKey(admission));
             const prior = receipts.find(row => admission && visitKey(row) === visitKey(admission));
             const handedHere = prior && receiptMatches(form, prior);
-            const returnedToday = archived ? person.rows.filter(row => row.physicallyIssued && row.checked && row.returnedAt && armoryFieldDay(row.returnedAt) === (desk?.date || armoryFieldDay())) : [];
+            const returnedToday = archived ? person.rows.filter(row => row.physicallyIssued && row.checked && (row.returnedAt || row.lostAt) && armoryFieldDay(row.returnedAt || row.lostAt) === (desk?.date || armoryFieldDay())) : [];
             const needsArchiveSync = archived && pending && person.issuedAt && storedVisit && form.createRequestId;
             if (archived && !returnedToday.length && !needsArchiveSync) continue;
             // An existing receipt for a different form already completed this physical visit.
@@ -99,7 +99,7 @@ export function armoryQueue(forms, desk, closed = []) {
             // Open forms can span several days. A completed renter belongs on
             // the board for their return day, even if the whole party is still open.
             if (!archived && stage === 'returned' && !syncRequired && !conflict && !pending && desk?.date &&
-                person.rows.every(row => row.returnedAt && armoryFieldDay(row.returnedAt) !== desk.date)) continue;
+                person.rows.every(row => (row.returnedAt || row.lostAt) && armoryFieldDay(row.returnedAt || row.lostAt) !== desk.date)) continue;
             cards.push({key, form, person: archived && returnedToday.length ? {...person,rows:returnedToday} : person,
                 admission, pending, archived, checkInRequired, pickedUp, fieldDate, stage,
                 syncRequired, conflict,

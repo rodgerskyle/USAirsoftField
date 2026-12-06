@@ -146,3 +146,20 @@ it('limits a pickup handoff to its original rental and blocks issue until setup 
     expect(showAll).toHaveBeenCalledTimes(1);
     expect(issueRentalGear).not.toHaveBeenCalled();
 });
+
+it('shows only masked card details when handing over gear', async()=>{
+    fieldDesk();
+    const first={...form,walkOnCheckIn:undefined,hostedCardVersion:1,transaction:'TX9',verifiedCard:{
+        provider:'square',consentVersion:'rental-v1',live:true,confirmedBy:'staff',confirmedAt:1234,reference:'TX9',
+        createRequestId:form.createRequestId,proofId:'A'.repeat(43),brand:'VISA',last4:'0136',
+    }};
+    const second={...form,key:'43',walkOnCheckIn:undefined,createRequestId:'test-request-43',participants:[{...person,name:'Alex'}]};
+    render(queue([first,second]));
+    const player=await screen.findByRole('article',{name:'Rental for Riley Bell'});
+    expect(screen.queryByText(/0136/)).toBeNull();
+    fireEvent.click(within(player).getByRole('button',{name:'Hand out gear'}));
+    expect(within(player).getByText('VISA •••• 0136')).toBeVisible();
+    expect(screen.queryByText(/A{43}/)).toBeNull();
+    fireEvent.click(within(player).getByRole('button',{name:'Hide numbers'}));
+    expect(screen.queryByText(/0136/)).toBeNull();
+});
