@@ -86,3 +86,54 @@ test('one player can return their set without returning anyone else’s gear', (
     expect(screen.queryByText(/Lee/)).toBeNull();
     expect(screen.getByRole('button', {name:'Confirm return'})).toBeVisible();
 });
+
+function hostedDesk() {
+    let desk = {group:{0:{name:'Party',createRequestId:'demo',size:1,complete:true,hostedCardVersion:1,
+        participants:[{name:'Lee',ref:'lee',armoryIssuedAt:1000,rentals:[
+            {value:'mask',id:'mask1',label:'Mask',number:'14',issuedAt:1000}
+        ]}]}},options:[{value:'mask',stock:1,max:4}]};
+    function Fixture() {
+        const [form, setForm] = useState(desk.group[0]);
+        runTransaction.mockImplementation(async (_, apply) => {
+            desk = apply(desk);
+            setForm(desk.group[0]);
+            return {committed:true};
+        });
+        return <QuickGearDesk form={{ ...form, key:'0' }} firebase={{rentals:()=> 'rentals'}} />;
+    }
+    render(<Fixture/>);
+    return () => desk;
+}
+
+test('staff can report a missing item, then return it if found without ending the review', async () => {
+    const desk = hostedDesk();
+    fireEvent.click(screen.getByText('Return or report'));
+    expect(screen.getByText('Confirm return')).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(/Missing · keep checked out/));
+    expect(screen.getByText('Report missing')).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Missing item note'),{target:{value:'Not found at dropoff'}});
+    fireEvent.click(screen.getByText('Report missing'));
+    fireEvent.click(await screen.findByText('Return found item'));
+    expect(desk().group[0].rentalIssue.kind).toBe('missing');
+    expect(desk().options[0].stock).toBe(1);
+    expect(screen.queryByLabelText(/Missing · keep checked out/)).toBeNull();
+    fireEvent.click(screen.getByLabelText('In hand, no damage'));
+    fireEvent.click(screen.getByText('Confirm return'));
+    expect(await screen.findByText('1 item returned.')).toBeVisible();
+    expect(desk().group[0].rentalIssue.kind).toBe('missing');
+    expect(desk().group[0].cardCleanupRequested).toBeUndefined();
+});
+
+test.each(['Swap','Return or report'])('%s opens damage review and keeps the unit held for inspection',async (action)=>{
+    const desk = hostedDesk();
+    jest.spyOn(window,'confirm').mockReturnValue(true);
+    fireEvent.click(screen.getByText(action));
+    if (action==='Swap') fireEvent.click(screen.getByText('Fixture camera'));
+    fireEvent.click(screen.getByLabelText('In hand, damaged'));
+    fireEvent.change(screen.getByLabelText('What is wrong with Mask #14?'),{target:{value:'Cracked lens'}});
+    fireEvent.click(screen.getByText(action==='Swap'?'Save swap':'Return with damage'));
+    expect(await screen.findByText(/Original item held for inspection|returned with damage/)).toBeVisible();
+    expect(desk().group[0].rentalIssue.kind).toBe('damage');
+    expect(desk().group[0].cardCleanupRequested).toBeUndefined();
+    expect(Object.values(desk().options[0].repairHolds)[0].number).toBe('14');
+});

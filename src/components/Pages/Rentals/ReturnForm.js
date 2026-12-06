@@ -7,11 +7,13 @@ import MuiAlert from '@mui/lab/Alert';
 import { v4 as uuid } from 'uuid';
 import { runTransaction } from 'firebase/database';
 import RentalFinder, { matchesGear } from './RentalFinder';
+import RentalIssueReview from './RentalIssueReview';
 import { QuickGearDesk } from './QuickGearDesk';
 import { releaseUnissuedBirthdayClaim } from './utils/birthdayHolds';
 import { gearRows, reservationCounts } from './utils/rentalGear';
 import { archiveClosedGear, reservedGearReview } from './utils/closedGearReceipt';
 import { confirmInventoryChange } from './utils/confirmInventoryChange';
+import { cardCleanupMessage, usesHostedCard } from './utils/rentalHold';
 import { matchesRental, rentalIdentity, rentalRows } from './utils/openRental';
 
 const Alert = React.forwardRef((props, ref) => (
@@ -24,10 +26,16 @@ const hasPickupHistory = (form, rows = gearRows(form)) => rows.some(row => row.p
     rentalRows(form.gearHistory).some(entry => ['issue', 'swap', 'return'].includes(entry.action));
 const owesGear = rows => rows.some(row => row.physicallyIssued && !row.checked);
 
+// Binding the review to the current proof prevents closing a card added at another desk.
+const conditionKey = form => usesHostedCard(form) && !cardCleanupMessage(form)
+    ? JSON.stringify([form.createRequestId, form.transaction, form.verifiedCard?.proofId]) : null;
+const openReviewMessage = 'Resolve the missing or damaged equipment review before closing this rental.';
+
 async function closeRental(firebase, key, expected, discard, review) {
     const fallbackId = uuid();
     const closedAt = new Date().toISOString();
     let receipt;
+    let cleanup;
     let reason;
     const result = await runTransaction(firebase.rentals(), rentals => {
         receipt = null;
@@ -37,6 +45,15 @@ async function closeRental(firebase, key, expected, discard, review) {
         const form = rentals.group?.[key];
         if (!isSelected(form, expected)) {
             reason = 'This rental form changed or was already closed. Reopen the rental desk.';
+            return undefined;
+        }
+        if (form.rentalIssue != null) {
+            reason = openReviewMessage;
+            return undefined;
+        }
+        const required = conditionKey(form);
+        if (required && required !== review.condition) {
+            reason = 'Review the condition of the equipment and current rental card before closing.';
             return undefined;
         }
         const assigned = gearRows(form);
@@ -58,7 +75,8 @@ async function closeRental(firebase, key, expected, discard, review) {
             reason = 'The returned equipment changed. Review the rental before closing it.';
             return undefined;
         }
-        const archive = discard ? {} : archiveClosedGear(rentals, form, key, fallbackId, closedAt);
+        const archive = discard && !usesHostedCard(form) ? {} :
+            archiveClosedGear(rentals, form, key, fallbackId, closedAt, discard);
         const groups = { ...rentals.group };
         delete groups[key];
         const options = { ...rentals.options };
@@ -90,13 +108,18 @@ async function closeRental(firebase, key, expected, discard, review) {
                 if (released) options[index] = { ...option, stock: stock - released };
             }
         }
+        // Removing the server proof requests cleanup. Only the server can confirm completion.
+        cleanup = cardCleanupMessage({
+            cardCleanupStatus: form.cardCleanupStatus,
+            cardCleanupRequested: form.cardCleanupRequested || form.verifiedCard?.provider === 'square',
+        });
         receipt = { name: form.name || '', receipt: form.transaction || '',
-            last4: String(form.cc?.last4 || form.cc?.number || '').replace(/\D/g, '').slice(-4) || null };
+            last4: usesHostedCard(form) ? null : String(form.cc?.last4 || form.cc?.number || '').replace(/\D/g, '').slice(-4) || null };
         const next = { ...rentals, ...archive, group: groups, ...(release.size && { options }) };
         return discard ? releaseUnissuedBirthdayClaim(rentals, next, key) : next;
     }, { applyLocally: false });
     if (!result.committed || !receipt) throw new Error(reason || 'The rental form could not be closed. Refresh the rental desk.');
-    return receipt;
+    return { receipt, cleanup };
 }
 
 const ReturnForm = (props) => {
@@ -113,6 +136,10 @@ const ReturnForm = (props) => {
     const [complete, setComplete] = useState(false);
     const [reviewedRelease, setReviewedRelease] = useState(null);
     const unissued = index >= 0 ? reservedGearReview(rentalForms[index], props.rentalOptions) : null;
+    const cardStatus = index >= 0 ? cardCleanupMessage(rentalForms[index]) : null;
+    const needsReview = index >= 0 && rentalForms[index].rentalIssue != null;
+    const requiredCondition = index >= 0 ? conditionKey(rentalForms[index]) : null;
+    const [reviewedCondition, setReviewedCondition] = useState(null);
     const [email, setEmail] = useState('');
     const [success, setSuccess] = useState(false);
     const [successMessage, setSuccessMessage] = useState('');
@@ -129,9 +156,12 @@ const ReturnForm = (props) => {
 
     const finish = async (form, discard) => {
         if (!form || submitting.current) return;
+        if (form.rentalIssue != null) { setError(openReviewMessage); return; }
         const reservations = reservedGearReview(form, props.rentalOptions);
         if (discard && !confirmInventoryChange('Discard ' + (form.name || 'this damaged rental form') + '?', [
             reservations.labels.length ? 'Remove this rental and release its unissued reservations.' : 'Remove this rental form.',
+            ...(conditionKey(form) ? ['Confirm no gear was handed out and there is no missing or damaged gear.',
+                'Any saved rental card will be disabled in Square.'] : []),
             ...reservations.labels,
         ])) return;
         submitting.current = true;
@@ -139,8 +169,9 @@ const ReturnForm = (props) => {
         setError(null);
         setSuccess(false);
         try {
-            const review = discard ? reservations : { ...complete, signature: reviewedRelease || '' };
-            const receipt = await closeRental(firebase, form.key, discard ? returnIdentity(form) : selection.identity, discard, review);
+            const review = discard ? {...reservations, condition:conditionKey(form)} :
+                { ...complete, signature: reviewedRelease || '', condition:reviewedCondition };
+            const {receipt, cleanup} = await closeRental(firebase, form.key, discard ? returnIdentity(form) : selection.identity, discard, review);
             setSelection(null);
             setQuery('');
             setComplete(false);
@@ -157,6 +188,7 @@ const ReturnForm = (props) => {
                     message = saved + ' Receipt delivery could not be confirmed.';
                 }
             }
+            if (cleanup) message += ' ' + cleanup;
             setSuccessMessage(form.depositHold ? message + ' Review and release the hold on the payment terminal. Reference: ' + receipt.receipt : message);
             setSuccess(true);
         } catch (failure) {
@@ -174,13 +206,14 @@ const ReturnForm = (props) => {
             return;
         }
 
+        setReviewedCondition(null);
         setReviewedRelease(null);
         setComplete(unissued);
     };
 
     const renderFormList = () => (
         <RentalFinder returning forms={rentalForms} query={query} setQuery={setQuery} busy={loading}
-            canDiscard={form => (form.size == null || !form.complete) && !hasPickupHistory(form)}
+            canDiscard={form => form.rentalIssue == null && (form.size == null || !form.complete) && !hasPickupHistory(form)}
             discard={form => finish(form, true)}
             onSelect={form => handleFormSelect(rentalForms.indexOf(form))} />
     );
@@ -192,16 +225,23 @@ const ReturnForm = (props) => {
                 Complete rental return
             </Typography>
             <Typography variant="body1">Close the rental for {rentalForms[index].name || 'this group'}.</Typography>
+            {cardStatus && <p role="status">{cardStatus}</p>}
             {complete.returned.length > 0 && <><p>Save these returns and release any remaining reservations.</p>
                 <ul>{complete.returned.map((line, i) => <li key={i}>{line}</li>)}</ul></>}
-            <Typography variant="body1" className="completion-text">
-                Email receipt (optional)
-            </Typography>
+            {complete.lost?.length > 0 && <><p>Written off as lost</p>
+                <ul>{complete.lost.map((line, i) => <li key={i}>{line}</li>)}</ul></>}
+            {needsReview && <p role="alert">{openReviewMessage} Select Cancel to review it.</p>}
+            {!needsReview && requiredCondition && <label className="rental-reserve-confirm"><input type="checkbox"
+                checked={reviewedCondition === requiredCondition}
+                onChange={event => setReviewedCondition(event.target.checked ? requiredCondition : null)} />
+                All gear is accounted for. No unresolved damage or loss. Disable any saved rental card in Square.
+            </label>}
             {complete.signature && <label className="rental-reserve-confirm"><input type="checkbox"
                 checked={reviewedRelease === complete.signature}
                 onChange={event => setReviewedRelease(event.target.checked ? complete.signature : null)} />
                 Release unissued reservations ({complete.labels.join(', ')}).
             </label>}
+            <Typography variant="body1" className="completion-text">Email receipt (optional)</Typography>
             <TextField
                 fullWidth
                 variant="outlined"
@@ -216,7 +256,7 @@ const ReturnForm = (props) => {
                 color="primary"
                 onClick={() => finish(rentalForms[index], false)}
                 className="complete-button"
-                disabled={loading || Boolean(complete.signature && reviewedRelease !== complete.signature)}
+                disabled={loading || needsReview || Boolean(requiredCondition && reviewedCondition !== requiredCondition) || Boolean(complete.signature && reviewedRelease !== complete.signature)}
             >
                 {loading ? <CircularProgress size={32} color="inherit" /> : 'Confirm rental close'}
             </Button>
@@ -243,12 +283,14 @@ const ReturnForm = (props) => {
                 <Typography variant="h6" className="group-name">
                     Group: {rentalForms[index]?.name}
                 </Typography>
-                <QuickGearDesk key={JSON.stringify(selection)} form={rentalForms[index]} firebase={firebase} initialTag={numberFilter} />
+                {cardStatus ? <p role="status">{cardStatus}</p> :
+                    <QuickGearDesk key={JSON.stringify(selection)} form={rentalForms[index]} firebase={firebase} initialTag={numberFilter} />}
+                {needsReview && <RentalIssueReview form={rentalForms[index]} rentalKey={rentalForms[index].key} firebase={firebase}/>}
                 <div className="rental-close-action">
-                    {owesGear(gearRows(rentalForms[index]))
+                    {needsReview ? <p>{openReviewMessage}</p> : owesGear(gearRows(rentalForms[index]))
                         ? <p>Return the equipment still with players before closing this form.</p>
                         : <p>Finished with this entire rental? Review and close it.</p>}
-                    <Button variant="outlined" disabled={owesGear(gearRows(rentalForms[index]))}
+                    <Button variant="outlined" disabled={needsReview || owesGear(gearRows(rentalForms[index]))}
                         onClick={handleValidateAndComplete}>Complete Form</Button>
                 </div>
             </Paper>

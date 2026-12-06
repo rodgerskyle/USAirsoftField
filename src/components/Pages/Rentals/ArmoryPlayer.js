@@ -1,4 +1,4 @@
-import { needsHoldReview, validReceiptReference } from './utils/rentalHold';
+import { cardCleanupMessage, hasVerifiedCard, usesHostedCard, needsHoldReview, validReceiptReference } from './utils/rentalHold';
 import React, { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Inventory2Outlined from '@mui/icons-material/Inventory2Outlined';
@@ -23,7 +23,18 @@ export function ArmoryPlayer({ card, onlyResult, formLink, formLabel, onIssue, o
     const lock = useRef(false);
     const numbers = Object.fromEntries(person.rows.map(row => [row.unitKey, edits[row.unitKey] ?? row.number ?? '']));
     const complete = person.rows.length > 0 && person.rows.every(row => validGearTag(String(numbers[row.unitKey])));
-    const stateLabel = {waiting:complete ? 'Ready to hand over' : 'Waiting', out:person.rows.some(row => row.checked) ? 'Partially returned' : 'Picked up', returned:archived ? 'Returned' : 'All gear returned', desk:needsHoldReview(form) ? 'Deposit hold needed' : 'Waiver needed',arrival:'Awaiting check-in',scheduled:'Other field day'}[stage];
+    const paymentNeeded = stage === 'desk' && needsHoldReview(form);
+    const cardSetup = paymentNeeded && usesHostedCard(form);
+    const loss = person.rows.some(row => row.lostAt);
+    const missing = person.rows.some(row => row.missing);
+    const stateLabel = {
+        waiting: complete ? 'Ready to hand over' : 'Waiting',
+        out: missing ? 'Item missing' : loss ? 'Loss recorded' : person.rows.some(row => row.checked) ? 'Partially returned' : 'Picked up',
+        returned: loss ? 'Loss recorded' : archived ? 'Returned' : 'All gear returned',
+        desk: cardSetup ? 'Card setup needed' : paymentNeeded ? 'Deposit hold needed' : 'Waiver needed',
+        arrival: 'Awaiting check-in', scheduled: 'Other field day',
+    }[stage];
+    const ready = !missing && (['returned','out'].includes(stage) || (complete && stage === 'waiting'));
     async function save(event) {
         event.preventDefault();
         if (lock.current) return;
@@ -65,19 +76,24 @@ export function ArmoryPlayer({ card, onlyResult, formLink, formLabel, onIssue, o
                 <h5>{name}</h5>
                 {context.length > 0 && <p className="rental-pickup__group">{context.join(' · ')}</p>}
             </div>
-            <span className="rental-pickup__state" data-tone={['returned','out'].includes(stage) || (complete && stage === 'waiting') ? 'ready' : 'pending'}>
-                {['desk','arrival','scheduled'].includes(stage) || (stage === 'waiting' && !complete) ? <AssignmentOutlined aria-hidden="true" /> : <CheckCircleOutline aria-hidden="true" />}{stateLabel}
+            <span className="rental-pickup__state" data-tone={ready ? 'ready' : 'pending'}>
+                {!ready ? <AssignmentOutlined aria-hidden="true" /> : <CheckCircleOutline aria-hidden="true" />}{stateLabel}
             </span>
             {stage === 'waiting' && (!onlyResult || !entering) && <button type="button" disabled={working} aria-expanded={Boolean(entering)}
                 className={entering ? 'btn btn-outline-primary' : 'btn btn-primary'}
                 onClick={() => setPickupOpen(!entering)}>{entering ? 'Hide numbers' : 'Hand out gear'}</button>}
-            {stage === 'desk' && formLink && <Link className="btn btn-primary" to={formLink}>{needsHoldReview(form) ? 'Confirm hold on rental form' : 'Verify waiver on rental form'}</Link>}
+            {stage === 'desk' && formLink && <Link className="btn btn-primary" to={formLink}>{cardSetup ? 'Finish card setup' : paymentNeeded ? 'Confirm hold on rental form' : 'Verify waiver on rental form'}</Link>}
             {canService && <button type="button" className={serviceOpen ? 'btn btn-outline-primary' : 'btn btn-primary'} aria-expanded={serviceOpen}
                 onClick={() => setServiceOpen(!serviceOpen)}>{serviceOpen ? 'Hide gear controls' : 'Swap or return gear'}</button>}
         </div>
+        {form.rentalIssue && <p className="rental-pickup__group">Manager review needed in Return or swap.</p>}
+        {stage === 'returned' && cardCleanupMessage(form) && <p role="status" className="rental-pickup__group">{cardCleanupMessage(form)}</p>}
         {['arrival','scheduled'].includes(stage) && <p className="rental-pickup__group">{stage === 'scheduled' && card.fieldDate ? 'Field day ' + card.fieldDate + '. ' : ''}Send this player to check-in. Pickup requires a signed waiver.</p>}
         {pending?.requestedGear && entering && <p className="rental-pickup__group">{pending.requestedGear}</p>}
         {entering && <form onSubmit={save}>
+            {hasVerifiedCard(form) && <p className="rental-pickup__group">
+                {form.verifiedCard.brand.replace(/_/g,' ') + ' •••• ' + form.verifiedCard.last4}
+            </p>}
             <fieldset className="armory-numbers" disabled={working}><legend>Enter the number on each item</legend>
                 {person.rows.map((row,index) => <label key={row.unitKey}>
                     <span>{row.label || row.value || 'Item'}{person.rows.filter(item => item.label === row.label).length > 1 ? ' · item ' + (index + 1) : ''}</span>
@@ -101,7 +117,7 @@ export function ArmoryPlayer({ card, onlyResult, formLink, formLabel, onIssue, o
         {!entering && !(serviceOpen && canService) && <>
             <ul className="armory-summary">{person.rows.map(row => <li key={row.unitKey}>
                 {row.label || row.value || 'Item'} {row.number && <strong>#{row.number}</strong>}
-                {row.checked && stage !== 'returned' && ' (returned)'}
+                {row.lostAt ? ' (written off)' : row.missing ? ' (missing)' : row.checked && stage !== 'returned' && ' (returned)'}
             </li>)}</ul>
             {['out', 'returned'].includes(stage) && <details className="armory-history">
                 <summary>Pickup and return times</summary>

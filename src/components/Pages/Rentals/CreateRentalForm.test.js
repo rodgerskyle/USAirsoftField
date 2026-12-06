@@ -1,7 +1,8 @@
 import React from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { runTransaction } from 'firebase/database';
-import CreateRentalForm from './CreateRentalForm';
+import CreateRentalForm, {nextHostedSlot} from './CreateRentalForm';
+import { hostedRentalsEnabled } from './RentalCardEntry';
 import { requestStaffFieldTool } from '../../constants/fieldStaffApi';
 import { partyBookingKey } from '../../constants/partyBookingKey';
 import { webcrypto } from 'crypto';
@@ -11,6 +12,11 @@ jest.mock('../../constants/fieldStaffApi', () => ({ ...jest.requireActual('../..
 
 jest.mock('../../Firebase', () => ({ withFirebase: Component => Component }));
 jest.mock('firebase/database', () => ({ runTransaction: jest.fn() }));
+jest.mock('./RentalCardEntry', () => ({
+    __esModule: true,
+    default: ({form}) => <p>Card entry for {form.transaction}</p>,
+    hostedRentalsEnabled: jest.fn(),
+}));
 jest.mock('./GroupRentalPicker', () => ({ onAdd }) => {
     const source = { id: 'group-21', name: 'Friday birthday', kind: 'party', date: '2026-11-20' };
     const rows = [
@@ -39,9 +45,12 @@ function fixture({ canImportGroup = true, groups = {}, loseFirstReceipt = false,
         return { committed: true, snapshot: snapshot() };
     });
     const open = jest.fn();
-    const openDesk = () => render(<CreateRentalForm checkedInPlayer={walkOn} verifyCheckedInPlayer={verifyWalkOn} firebase={{ rentals: () => 'rentals' }} canImportGroup={canImportGroup}
-        uid="staff" birthdayHolds={displayedHolds} onOpenExisting={open} rentalOptions={catalog || [equipment]} rentalForms={[]} />);
-    return { data: () => rentals, open, openDesk, desk: openDesk() };
+    const view = (rentalForms = [], onOpenPickup) => <CreateRentalForm onOpenPickup={onOpenPickup} checkedInPlayer={walkOn} verifyCheckedInPlayer={verifyWalkOn} firebase={{ rentals: () => 'rentals' }} canImportGroup={canImportGroup}
+        uid="staff" birthdayHolds={displayedHolds} onOpenExisting={open} rentalOptions={catalog || [equipment]} rentalForms={rentalForms} />;
+    const openDesk = () => render(view());
+    const desk = openDesk();
+    const refresh = (row, onOpenPickup) => desk.rerender(view([row], onOpenPickup));
+    return { data: () => rentals, open, openDesk, desk, refresh };
 }
 
 function pickParty() {
@@ -55,6 +64,7 @@ function reserve(scope = screen) {
     fireEvent.click(scope.getByRole('button', { name: /Create Rental \(/ }));
 }
 beforeEach(() => {
+    hostedRentalsEnabled.mockReturnValue(false);
     runTransaction.mockReset();
     jest.spyOn(window, 'confirm').mockReturnValue(true);
 });
@@ -390,4 +400,79 @@ test('the kiosk does not offer staff hold confirmation or card inputs', () => {
     expect(screen.queryByRole('checkbox',{name:/deposit hold/i})).toBeNull();
     expect(screen.queryByLabelText('Receipt / transaction number')).toBeNull();
     expect(screen.queryByLabelText(/Card Number|CVC/)).toBeNull();
+});
+
+test('hosted entry starts after saving and only for the exact live rental until activation', async () => {
+    hostedRentalsEnabled.mockReturnValue(true);
+    const { data, refresh } = fixture();
+    pickParty();
+    fireEvent.click(screen.getByRole('checkbox',{name:/Mask/}));
+    expect(screen.queryByRole('checkbox',{name:/deposit hold/i})).toBeNull();
+    fireEvent.change(screen.getByLabelText('Receipt / transaction number'), {target:{value:'R-42'}});
+    expect(screen.queryByText(/Card entry for/)).toBeNull();
+    reserve();
+    await screen.findByText('Saved · pickup pending');
+    const row = {...data().group[0], key:'0'};
+    expect(row).toMatchObject({hostedCardVersion:1, transaction:'R-42', complete:false});
+    expect(row).not.toHaveProperty('depositHoldVersion');
+    expect(row).not.toHaveProperty('depositHold');
+    expect(row).not.toHaveProperty('cc');
+    for (const changed of [{key:1}, {createRequestId:'reused'}, {returned:true}]) {
+        refresh({...row, ...changed});
+        expect(screen.queryByText(/Card entry for/)).toBeNull();
+        expect(screen.queryByRole('button',{name:/Open pickup|Finish rental/})).toBeNull();
+    }
+    refresh(row);
+    expect(screen.getByText('Card entry for R-42')).toBeVisible();
+    const verified = {...row, verifiedCard:{
+        provider:'square', consentVersion:'rental-v1', live:true, createRequestId:row.createRequestId, reference:row.transaction,
+        confirmedBy:'staff', confirmedAt:Date.now(), proofId:'a'.repeat(43), brand:'VISA', last4:'1234',
+    }};
+    refresh(verified);
+    expect(screen.queryByText(/Card entry for/)).toBeNull();
+    expect(screen.getByText('Saved · pickup pending')).toBeVisible();
+    const pickup = jest.fn();
+    refresh({...verified,complete:true}, pickup);
+    fireEvent.click(screen.getByRole('button',{name:'Open pickup'}));
+    expect(pickup).toHaveBeenCalledWith(0,row.createRequestId);
+    for (const closed of [{...verified,cardCleanupRequested:true}, {...row,cardCleanupStatus:'removed'}]) {
+        refresh({...closed,complete:true}, pickup);
+        expect(screen.getByText('Gear returned')).toBeVisible();
+        expect(screen.queryByText(/Card entry for/)).toBeNull();
+        expect(screen.queryByRole('button',{name:/Open pickup|Open rental|Finish rental/})).toBeNull();
+    }
+    expect(runTransaction).toHaveBeenCalledTimes(1);
+});
+
+test('hosted reservations without a receipt open the saved form instead of card entry', async () => {
+    hostedRentalsEnabled.mockReturnValue(true);
+    const { data, open, refresh } = fixture();
+    pickParty();
+    reserve();
+    await screen.findByText('Saved · pickup pending');
+    refresh({...data().group[0],key:'0'});
+    expect(screen.queryByText(/Card entry for/)).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:'Finish rental'}));
+    expect(open).toHaveBeenCalledWith(0, 'group-21');
+    expect(runTransaction).toHaveBeenCalledTimes(1);
+});
+
+test('a kiosk saves a hosted rental as pending and cannot access staff card entry', async () => {
+    hostedRentalsEnabled.mockReturnValue(true);
+    const { data, refresh } = fixture({canImportGroup:false});
+    fireEvent.change(screen.getByLabelText('Renter name'), {target:{value:'Sam'}});
+    fireEvent.click(screen.getByRole('button',{name:'Add renter'}));
+    reserve();
+    await screen.findByText('Saved · pickup pending');
+    expect(data().group[0]).toMatchObject({complete:false,hostedCardVersion:1});
+    refresh({...data().group[0], key:'0', transaction:'added-by-staff'});
+    expect(screen.queryByText(/Card entry for/)).toBeNull();
+    expect(screen.getByText('See a staff member to finish pickup.')).toBeVisible();
+});
+
+test('hosted assignments reuse empty protected slots without overwriting open bookings', () => {
+    const groups = Array.from({length:100},()=>({}));
+    expect(nextHostedSlot(groups)).toBeNull();
+    delete groups[37];
+    expect(nextHostedSlot(groups)).toBe(37);
 });

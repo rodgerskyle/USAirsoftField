@@ -45,6 +45,11 @@ async function returnForm(email) {
         expect(screen.getByRole('button', {name:'Confirm rental close'})).toBeDisabled();
         fireEvent.click(release);
     }
+    const condition = screen.queryByRole('checkbox', {name:/All gear is accounted for/});
+    if (condition) {
+        expect(screen.getByRole('button', {name:'Confirm rental close'})).toBeDisabled();
+        fireEvent.click(condition);
+    }
     fireEvent.click(screen.getByRole('button', {name:'Confirm rental close'}));
 }
 beforeEach(() => runTransaction.mockReset());
@@ -256,4 +261,70 @@ test('closing a terminal-backed rental reminds staff to release the hold separat
     setup({preview:saved});
     await returnForm();
     expect(await screen.findByText(/release the hold on the payment terminal.*RCPT-A/)).toBeVisible();
+});
+
+test('a rental closure does not email card data or claim to remove a Square card', async () => {
+    const saved = {...active, hostedCardVersion:1, verifiedCard:{provider:'square',proofId:'a'.repeat(43),last4:'1234'}};
+    delete saved.cc;
+    const {sendReceipt,data} = setup({preview:saved});
+    await returnForm('fixture@example.com');
+    expect(await screen.findByText(/Automatic rental card removal in Square is pending/)).toBeVisible();
+    expect(data().closedGear['attendance-a'].cardCleanupProofId).toBe('a'.repeat(43));
+    expect(JSON.stringify(data())).not.toContain('last4');
+    expect(sendReceipt).toHaveBeenCalledWith({name:active.name,receipt:'RCPT-A',email:'fixture@example.com',last4:null});
+});
+
+test('closing displays the actual server cleanup result when it changes during review', async () => {
+    const preview = {...active, hostedCardVersion:1, cardCleanupRequested:true};
+    const {data} = setup({preview,saved:{...preview,cardCleanupStatus:'removed'}});
+    await returnForm();
+    expect(await screen.findByText(/disabled in Square.*Masked details cleared/)).toBeVisible();
+    expect(data().group[0]).toBeUndefined();
+});
+
+test('an issue opened by another desk blocks closure and deletion of the card proof',async()=>{
+    const preview={...active,hostedCardVersion:1,verifiedCard:{provider:'square',proofId:'a'.repeat(43)}};
+    const {data}=setup({preview,saved:{...preview,rentalIssue:{status:'open',kind:'damage'}}});
+    await returnForm();
+    expect(await screen.findByText(/Resolve the missing or damaged/)).toBeVisible();
+    expect(data().group[0].verifiedCard).toEqual(preview.verifiedCard);
+    expect(data().closedGear).toBeUndefined();
+});
+
+test('discarding an unissued hosted booking requires explicit review and archives its cleanup proof',async()=>{
+    const preview={name:'Party',size:1,createRequestId:'pending',hostedCardVersion:1,complete:false,
+        verifiedCard:{provider:'square',proofId:'b'.repeat(43),last4:'1212'}};
+    const {data}=setup({preview});
+    const confirm=jest.spyOn(window,'confirm').mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button',{name:/Discard rental reservation/}));
+    expect(await screen.findByText(/Rental form discarded.*pending/)).toBeVisible();
+    expect(confirm.mock.calls[0][0]).toMatch(/no missing or damaged gear[\s\S]+disabled in Square/);
+    expect(data().closedGear.pending).toMatchObject({wasDiscarded:true,createRequestId:'pending',
+        receiptId:'pending',formKey:'0',cardCleanupProofId:'b'.repeat(43)});
+    expect(JSON.stringify(data())).not.toContain('last4');
+});
+
+test('an open review stays visible and blocks discard and closing even with no gear out', () => {
+    const preview={...active,hostedCardVersion:1,complete:false,rentalIssue:{status:'open',kind:'damage'}};
+    setup({preview});
+    expect(screen.getByText(/Missing or damaged gear review/)).toBeVisible();
+    expect(screen.queryByRole('button',{name:/Discard/})).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:/Return rental for/}));
+    expect(screen.getByRole('button',{name:'Complete Form'})).toBeDisabled();
+    expect(screen.getByText(/Ask a manager to review/)).toBeVisible();
+});
+
+test('closure after cleanup preserves incident IDs and proof, without payment references',async()=>{
+    const resolution={at:1000,manager:'staff',decision:'settled-externally',digest:'test',incidentIds:['a1'],amountCents:100,
+        approvalReference:'AUTH',settlementReference:'PAYMENT'};
+    const preview={...active,hostedCardVersion:1,cardCleanupStatus:'removed',cardCleanupProofId:'c'.repeat(43),
+        issueResolutions:{a1:resolution}};
+    const {data}=setup({preview});
+    await returnForm();
+    expect(await screen.findByText(/Rental return completed.*Masked details cleared/)).toBeVisible();
+    const archive=data().closedGear['attendance-a'];
+    expect(archive.cardCleanupProofId).toBe('c'.repeat(43));
+    expect(archive.issueResolutions.a1.incidentIds).toEqual(['a1']);
+    expect(archive.issueResolutions.a1.approvalReference).toBeUndefined();
+    expect(archive.issueResolutions.a1.settlementReference).toBeUndefined();
 });

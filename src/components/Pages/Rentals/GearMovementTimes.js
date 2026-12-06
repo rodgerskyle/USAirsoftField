@@ -13,10 +13,11 @@ export function GearTime({ value }) {
     return <time dateTime={date.toISOString()}>{fieldTime.format(date)}</time>;
 }
 
-function MovementDates({ pickedUpAt, returnedAt, returned }) {
+function MovementDates({ pickedUpAt, returnedAt, returned, lostAt }) {
     return <dl className="gear-movement-dates">
         <div><dt>Pickup time</dt><dd><GearTime value={pickedUpAt} /></dd></div>
-        {returned && <div><dt>Return time</dt><dd><GearTime value={returnedAt} /></dd></div>}
+        {lostAt && <div><dt>Written off</dt><dd><GearTime value={lostAt} /></dd></div>}
+        {returned && !lostAt && <div><dt>Return time</dt><dd><GearTime value={returnedAt} /></dd></div>}
     </dl>;
 }
 
@@ -25,7 +26,7 @@ export function GearMovementTimes({ row, search = '' }) {
     const previous = row.previousNumbers || [];
     const matchedPrevious = Boolean(search && previous.some(item => item.number.toLowerCase().includes(search)));
     return <div className="gear-movement">
-        <MovementDates pickedUpAt={row.pickedUpAt} returnedAt={row.returnedAt} returned={row.checked} />
+        <MovementDates pickedUpAt={row.pickedUpAt} returnedAt={row.returnedAt} returned={row.checked} lostAt={row.lostAt} />
         {previous.length > 0 && <details open={matchedPrevious || undefined}>
             <summary>Replaced gear ({previous.length})</summary>
             {previous.map((item, index) => <div className="gear-movement-previous" key={index}>

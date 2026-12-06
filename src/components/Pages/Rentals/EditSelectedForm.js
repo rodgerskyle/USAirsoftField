@@ -9,7 +9,8 @@ import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
 import { Add, CheckCircle, Delete, Edit, Close } from '@mui/icons-material';
 import React, { Component, useState } from 'react';
-import RentalIntakeEditor from './RentalIntakeEditor';
+import { cardCleanupMessage } from './utils/rentalHold';
+import RentalIntakeEditor, { RentalPaymentSummary } from './RentalIntakeEditor';
 import { needsRentalIntake, canUpgradeRental } from './utils/rentalActivation';
 import { Button, Spinner } from 'react-bootstrap/';
 import * as ROLES from '../../constants/roles';
@@ -1576,6 +1577,14 @@ class EditSelectedForm extends Component {
             return <div className="spinner-container"><Spinner animation="border" /></div>;
         }
 
+        const cleanup = cardCleanupMessage(this.props.form);
+        if (cleanup) return <section className="rental-management" aria-live="polite">
+            <h3>Gear returned</h3>
+            <p>{cleanup}</p>
+            {this.props.onOpenReturns && <MUIButton variant="contained"
+                onClick={() => this.props.onOpenReturns(this.props.form.key)}>Review and close rental</MUIButton>}
+        </section>;
+
         const filteredWaivers = this.getFilteredWaivers();
         const player = this.props.checkedInPlayer;
         const equipment = this.props.equipmentByParticipant || armoryPeople(this.props.form).map(person => person.rows);
@@ -1613,8 +1622,9 @@ class EditSelectedForm extends Component {
                     <strong>Still to assign</strong> · {availableSummary.map(item => item.label + ' × ' + item.count).join(' · ')}
                 </p>}
 
-                {this.props.canImportGroup && (needsRentalIntake(this.props.form) || canUpgradeRental(this.props.form)) &&
-                    <RentalIntakeEditor form={this.props.form} firebase={this.props.firebase} uid={this.props.uid}/>}
+                {this.props.canImportGroup && (needsRentalIntake(this.props.form) || canUpgradeRental(this.props.form)
+                    ? <RentalIntakeEditor form={this.props.form} firebase={this.props.firebase} uid={this.props.uid}/>
+                    : <RentalPaymentSummary form={this.props.form}/>)}
                 <div className="edit-form-actions">
                     <MUIButton variant="contained" color="primary" startIcon={<Add />} disabled={!this.props.canImportGroup}
                         onClick={() => this.setState({showAddParticipant:true})}>Add Participant</MUIButton>

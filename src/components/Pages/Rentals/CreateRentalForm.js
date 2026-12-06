@@ -2,6 +2,8 @@ import { confirmInventoryChange } from './utils/confirmInventoryChange';
 import React, { Component } from 'react';
 import { Form } from 'react-bootstrap/';
 import { TextField } from '@mui/material';
+import RentalCardEntry, { hostedRentalsEnabled } from './RentalCardEntry';
+import { hasVerifiedCard, cardCleanupMessage } from './utils/rentalHold';
 import { withFirebase } from '../../Firebase';
 import { runTransaction } from 'firebase/database';
 import GroupRentalPicker from './GroupRentalPicker';
@@ -34,6 +36,12 @@ function rentalPrice(option) {
     if (option.cost == null || String(option.cost).trim() === '') return null;
     const price = Number(option.cost);
     return Number.isFinite(price) && price >= 0 ? price : null;
+}
+
+export function nextHostedSlot(groups) {
+    // Match the guarded Firebase rules. Never reuse an occupied slot.
+    for (let key = 0; key < 100; key++) if (groups[key] == null) return key;
+    return null;
 }
 
 // Form keys are numeric on existing desks. Allocate a key and reserve the
@@ -94,7 +102,12 @@ async function saveRentalForm(firebase, form, reservations, player, proofReview,
             available.push(...itemIds.map(id => ({ ...unit, id, number:'', checked:false })));
         }
         const indexes = Object.keys(groups).filter(id => /^(0|[1-9]\d*)$/.test(id)).map(Number);
-        key = indexes.reduce((largest, value) => Math.max(largest, value), -1) + 1;
+        key = form.hostedCardVersion === 1 ? nextHostedSlot(groups) :
+            indexes.reduce((largest, value) => Math.max(largest, value), -1) + 1;
+        if (key === null) {
+            problem = 'All 100 rental forms are in use. Ask a manager to close a fully settled rental.';
+            return undefined;
+        }
         if (!Number.isSafeInteger(key)) {
             problem = 'Unable to allocate a rental form number.';
             return undefined;
@@ -284,11 +297,13 @@ class CreateRentalForm extends Component {
         const reservations = selected.map(([value, amount]) => ({
             value, itemIds: Array.from({ length: amount }, () => uuid()),
         }));
+        const hosted = hostedRentalsEnabled();
         const form = {
             name: rentalName.trim(), size,
-            complete:false, createRequestId:this.createRequestId, armoryVersion:1, depositHoldVersion:1, playDate:rentalFieldDay(),
+            complete:false, createRequestId:this.createRequestId, armoryVersion:1, playDate:rentalFieldDay(),
+            ...(hosted ? { hostedCardVersion: 1 } : { depositHoldVersion: 1 }),
             ...(transaction && { transaction }),
-            ...(transaction && this.state.holdConfirmed && {
+            ...(!hosted && transaction && this.state.holdConfirmed && {
                 depositHold: { reference: transaction, confirmedBy: staffUid, confirmedAt: Date.now() },
             }),
             ...(participants.length && {participants}),
@@ -346,6 +361,7 @@ class CreateRentalForm extends Component {
             this.setState({
                 ...INITIAL_STATE, ready: result.active, savedName: rentalName.trim(),
                 success: true, createdIndex: result.key, checkInGroup,
+                savedGear: selected.map(([value, amount]) => amount + ' × ' + (labels.get(String(value)) || value)).join(' · '),
                 successMessage: result.active ? 'Ready for pickup. Enter the gear numbers when you hand it out.' :  (result.pendingMessage || 'Open the form to finish verification for armory pickup.'),
             });
         } catch (error) {
@@ -532,30 +548,59 @@ class CreateRentalForm extends Component {
     }
 
     render() {
-        const { submitting, success, successMessage, ready, createdIndex, savedName, existingRental, rentalName, numParticipants, rentalsError } = this.state;
+        const { submitting, success, createdIndex, savedName, existingRental, rentalName, numParticipants, rentalsError } = this.state;
         const { canImportGroup, checkedInPlayer, onOpenExisting, onOpenPickup } = this.props;
         const selected = this.requestOptions(), count = this.renters().length;
         const total = selected.reduce((sum, o) => sum + (rentalPrice(o) ?? 0) * o.quantity, 0);
+        const hosted = hostedRentalsEnabled();
+        const staff = Boolean(canImportGroup && this.props.uid);
         if (success) {
+            // A numeric key can be reused after a return. Never attach a provider
+            // session to a row until both the live key and reservation ID match.
+            const live = hosted && staff && this.props.rentalForms?.find(row =>
+                row && !row.returned && row.hostedCardVersion === 1 &&
+                String(row.key) === String(createdIndex) && row.createRequestId === this.createRequestId);
+            const cleanup = live && cardCleanupMessage(live);
+            const verified = Boolean(live && !cleanup && hasVerifiedCard(live));
+            const ready = hosted ? verified && live.complete === true : this.state.ready;
+            const enterCard = live && !cleanup && validReceiptReference(live.transaction) && !verified;
+            let message = this.state.successMessage;
+            if (hosted && staff) {
+                if (!live) message = 'Checking the saved rental. If it does not appear, find it in Rentals before continuing.';
+                else if (cleanup) message = cleanup;
+                else if (ready) message = 'Enter the gear numbers when you hand it out.';
+                else if (verified) message = rentalDraftProblem(live) || 'Card verified. Check renter waivers if pickup stays pending.';
+                else if (enterCard) message = 'Gear reserved. Verify the card to continue.';
+                else message = 'Open the saved rental to enter a receipt and add a card.';
+            }
             const sourceId = this.state.checkInGroup?.id || checkedInPlayer?.playerId;
             const pickup = ready && onOpenPickup;
-            return <section className="ra-card ra-success" aria-live="polite">
-                <h2>{ready ? 'Ready for pickup' : 'Saved · pickup pending'}</h2>
-                <strong>{savedName}</strong>
-                <p>{canImportGroup ? successMessage : 'See a staff member to finish pickup.'}</p>
-                {canImportGroup && (pickup || onOpenExisting) && <button type="button" className="btn btn-primary" onClick={() => {
+            return <div className="ra-shell">
+                {enterCard && <div className="ra-grid">
+                    <section className="ra-card"><h2><span>1</span> Who’s renting?</h2><strong>{savedName}</strong></section>
+                    <section className="ra-card"><h2><span>2</span> Choose gear</h2>{this.state.savedGear}</section>
+                </div>}
+                <section className={'ra-card ra-success' + (enterCard ? ' ra-card-payment' : '')} aria-live="polite">
+                {enterCard && <h2><span>3</span> Confirm rental</h2>}
+                {!enterCard && <h2>{cleanup ? 'Gear returned' : ready ? 'Ready for pickup' : 'Saved · pickup pending'}</h2>}
+                {!enterCard && <strong>{savedName}</strong>}
+                <p>{canImportGroup ? message : 'See a staff member to finish pickup.'}</p>
+                {enterCard && <RentalCardEntry firebase={this.props.firebase} form={live} />}
+                {canImportGroup && !cleanup && (!hosted || live) && (pickup || onOpenExisting) &&
+                    <button type="button" className={enterCard ? 'btn btn-outline-secondary' : 'btn btn-primary'} onClick={() => {
                     if (pickup) onOpenPickup(createdIndex, this.createRequestId);
                     else if (sourceId) onOpenExisting(createdIndex, sourceId);
                     else onOpenExisting(createdIndex, undefined, this.createRequestId);
-                }}>{pickup ? 'Open pickup' : ready ? 'Open rental' : 'Finish rental'}</button>}
+                }}>{pickup ? 'Open pickup' : ready || enterCard ? 'Open rental' : 'Finish rental'}</button>}
                 {!checkedInPlayer && <button type="button" className="btn btn-outline-secondary" onClick={() => {
                     this.createRequestId = null;
                     this.setState({ ...INITIAL_STATE, clearedInitialGroup: true, success: false });
                 }}>Start another rental</button>}
-            </section>;
+            </section></div>;
         }
+        const duplicate = staff && existingRental && this.props.rentalForms?.find(row => String(row?.key) === String(existingRental.key));
+        const duplicateCleanup = duplicate && cardCleanupMessage(duplicate);
         const problem = this.assignmentProblem();
-        const staff = Boolean(canImportGroup && this.props.uid);
         const reference = this.state.receipt.trim();
         const validReceipt = Boolean(reference && validReceiptReference(reference));
         return <div className="ra-shell">
@@ -563,7 +608,8 @@ class CreateRentalForm extends Component {
                 <fieldset className="ra-card" disabled={submitting}>
                     <h2><span>1</span> Who’s renting? {count > 0 && <small>{count} selected</small>}</h2>
                     {this.renderPlayers()}
-                    {canImportGroup && onOpenExisting && existingRental && <button type="button" className="btn btn-primary"
+                    {duplicateCleanup && <p>{duplicateCleanup} Close this rental in Returns.</p>}
+                    {canImportGroup && !duplicateCleanup && onOpenExisting && existingRental && <button type="button" className="btn btn-primary"
                         onClick={() => onOpenExisting(existingRental.key, existingRental.groupId)}>Open existing rental form</button>}
                     <details className="ra-extra">
                         <summary>{count ? 'Edit rental name or group size' : 'Reserve before adding names'}</summary>
@@ -586,19 +632,20 @@ class CreateRentalForm extends Component {
                 <h2><span>3</span> Confirm rental</h2>
                 {staff && selected.length > 0 && <fieldset disabled={submitting} className="ra-payment">
                     <TextField label="Receipt / transaction number" value={this.state.receipt} autoComplete="off"
-                        error={Boolean(reference && !validReceipt)} helperText="Use the terminal reference only. Never enter card details."
+                        error={Boolean(reference && !validReceipt)} helperText={hosted ? "Enter a receipt to add a card after saving." : "Use the terminal reference only. Never enter card details."}
                         onChange={e => this.setState({ receipt:e.target.value, holdConfirmed:false })} inputProps={{maxLength:120}} />
-                    <label className="ra-hold">
+                    {!hosted && <label className="ra-hold">
                         <input type="checkbox" disabled={!validReceipt} checked={this.state.holdConfirmed}
                             onChange={e => this.setState({holdConfirmed:e.target.checked})}/>
                         I verified the deposit hold on the payment terminal.
-                    </label>
+                    </label>}
                 </fieldset>}
                 <div className="ra-save">
                     <div>
                         <strong>{rentalName ? rentalName + ' · ' : ''}{count} {count === 1 ? 'renter' : 'renters'}</strong>
                         <p aria-live="polite">{!selected.length ? 'Choose gear above to continue.' : problem ||
                             (!staff ? 'See staff after saving to finish pickup.' :
+                              hosted ? 'Save now. A receipt and verified card are required before pickup.' :
                               !this.state.holdConfirmed ? 'You can save now. Confirm the deposit hold before pickup.' :
                               count !== Number(numParticipants) || this.includedRenters().some(person => !person.requestedItems.length)
                               ? 'Pickup stays pending until each renter has gear and a verified waiver.'
