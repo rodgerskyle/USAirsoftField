@@ -1,3 +1,5 @@
+import { changeOpenRental } from './openRental';
+import { cardCleanupMessage, hasVerifiedCard, needsHoldReview } from './rentalHold';
 import { runTransaction } from 'firebase/database';
 import { verifyRentalWaivers } from './rentalWaiverProof';
 import { needsRentalIntake, activateReadyRental, activateVerifiedRental, approveGearRequest, hasConfirmedHold, validReceiptReference, previouslyVerifiedRental, readRentalProofs, rentalDraftProblem, rentalFieldDay, canUpgradeRental } from './rentalActivation';
@@ -113,4 +115,45 @@ test('old card fields never release a pending rental; only verified legacy renta
     expect(needsRentalIntake({...active,armoryVersion:undefined})).toBe(true);
     expect(previouslyVerifiedRental({...active,depositHold:{}})).toBe(false);
     expect(previouslyVerifiedRental({...active,depositHoldVersion:1})).toBe(false);
+});
+
+test('a new rental requires live Square verification tied to its booking and receipt', async () => {
+    const form = {...base(),hostedCardVersion:1,createRequestId:'booking-1'};
+    const card = {provider:'square',consentVersion:'rental-v1',live:true,proofId:'A'.repeat(43),reference:form.transaction,
+        confirmedAt:now-9000,confirmedBy:'staff',brand:'VISA',last4:'0136',createRequestId:form.createRequestId};
+    const ready = {...form,verifiedCard:card};
+    expect(hasVerifiedCard(ready)).toBe(true);
+    expect(needsHoldReview(form)).toBe(true); // Existing hold cannot bypass setup.
+    expect(needsHoldReview({...ready,hostedCardVersion:null})).toBe(true);
+    expect(previouslyVerifiedRental({...form,depositHold:null,complete:true,activatedAt:now})).toBe(false);
+    for (const bad of [{provider:'other'}, {live:false}, {live:'true'}, {proofId:'A'.repeat(42)}, {proofId:':'.repeat(43)},
+        {consentVersion:undefined}, {reference:'Old'}, {createRequestId:'booking-2'}, {confirmedBy:''},
+        {confirmedAt:0}, {brand:'123'}, {last4:'00000'}, {last4:4567}]) {
+        const changed = {...form,verifiedCard:{...card,...bad}};
+        expect(hasVerifiedCard(changed)).toBe(false);
+        expect(rentalDraftProblem(changed)).toMatch(/card setup/);
+    }
+    verifyRentalWaivers.mockResolvedValue([proof('one'),proof('two')]);
+    const review = await readRentalProofs({},'staff',ready);
+    const active = activateVerifiedRental(ready,review,now);
+    expect(active).toMatchObject({complete:true,hostedCardVersion:1,verifiedCard:card});
+    expect(active).not.toHaveProperty('depositHoldVersion');
+    const changed = {...ready,transaction:'NEW'};
+    expect(activateVerifiedRental(changed,review,now)).toBe(changed);
+});
+
+test('cleanup freezes intake and changes without losing completion or requesting another card', async () => {
+    const form = {...base(),hostedCardVersion:1,complete:true,cardCleanupRequested:true};
+    expect(cardCleanupMessage(form)).toMatch(/pending/);
+    const removed = {...form,cardCleanupStatus:'removed'};
+    expect(cardCleanupMessage(removed)).toMatch(/disabled/);
+    for (const current of [form,removed,{...removed,cardCleanupRequested:null}]) {
+        expect(needsRentalIntake(current)).toBe(false);
+        expect(needsHoldReview(current)).toBe(false);
+        expect(activateVerifiedRental(current,{})).toBe(current);
+        runTransaction.mockImplementationOnce(async (_,apply)=>({committed:apply(current)!==undefined}));
+        const staleEdit = jest.fn();
+        await expect(changeOpenRental({},staleEdit)).rejects.toThrow(/returned/);
+        expect(staleEdit).not.toHaveBeenCalled();
+    }
 });

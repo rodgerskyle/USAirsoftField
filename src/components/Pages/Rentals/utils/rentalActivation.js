@@ -1,4 +1,4 @@
-import { needsHoldReview, hasConfirmedHold, previouslyVerifiedRental, validReceiptReference } from './rentalHold';
+import { isCardCleanupStarted, needsHoldReview, paymentReviewMessage, usesHostedCard, hasConfirmedHold, previouslyVerifiedRental, validReceiptReference } from './rentalHold';
 import { allocateRequestedGear } from './rentalGear';
 import { changeOpenRental, rentalIdentity, rentalRows } from './openRental';
 import { verifyRentalWaivers } from './rentalWaiverProof';
@@ -31,7 +31,7 @@ export function intakeEntries(form) {
 }
 
 export function needsRentalIntake(form) {
-    return Boolean(form && !form.returned && (!form.complete || needsHoldReview(form) || intakeEntries(form).length));
+    return Boolean(form && !form.returned && !isCardCleanupStarted(form) && (!form.complete || needsHoldReview(form) || intakeEntries(form).length));
 }
 
 function forAllocation(form) {
@@ -68,7 +68,7 @@ export function needsGearApproval(person) {
 }
 
 export function rentalDraftProblem(form) {
-    if (!form || form.returned) return 'This rental is closed.';
+    if (!form || form.returned || isCardCleanupStarted(form)) return 'This rental is closed.';
     if (!form.name?.trim()) return 'Enter a rental name.';
     const people = rentalRows(form.participants);
     const size = Number(form.size);
@@ -78,7 +78,7 @@ export function rentalDraftProblem(form) {
     if (!String(form.transaction || '').trim()) return 'Enter the payment receipt or transaction number.';
     if (!previouslyVerifiedRental(form)) {
         if (!validReceiptReference(form.transaction)) return 'Use a short receipt reference. Never enter card details.';
-        if (!hasConfirmedHold(form)) return 'Confirm the deposit hold at the desk before pickup.';
+        if (needsHoldReview(form)) return paymentReviewMessage(form);
     }
     try { allocateRequestedGear(forAllocation(form)); }
     catch (failure) { return failure.message || 'Review each renter’s equipment choices.'; }
@@ -137,7 +137,7 @@ export function activateVerifiedRental(form, review, now = Date.now()) {
         const {ref,signedAt,expiresAt}=review.proofs[index];
         participants[key]={...allocated.participants[index],waiverProof:{status:'signed',ref,signedAt,expiresAt,verifiedAt:now}};
     });
-    return {...form,...(hasConfirmedHold(form) && {depositHoldVersion:1}),available:allocated.available,participants,complete:true,armoryVersion:1,activatedAt:form.activatedAt || now};
+    return {...form,...(!usesHostedCard(form) && hasConfirmedHold(form) && {depositHoldVersion:1}),available:allocated.available,participants,complete:true,armoryVersion:1,activatedAt:form.activatedAt || now};
 }
 
 export async function activateReadyRental(firebase, uid, source, {upgrade=false}={}) {
@@ -161,7 +161,7 @@ export async function activateReadyRental(firebase, uid, source, {upgrade=false}
 }
 
 export function canUpgradeRental(form) {
-    return Boolean(form?.complete && !form.returned && form.armoryVersion!==1 &&
+    return Boolean(form?.complete && !form.returned && !isCardCleanupStarted(form) && form.armoryVersion!==1 &&
         !rentalRows(form.participants).some(p=>p.armoryIssuedAt || rentalRows(p.rentals).some(item=>item.issuedAt || item.number || item.checked)));
 }
 

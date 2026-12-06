@@ -9,18 +9,18 @@ const returnListId = form => form.createRequestId || form.returnListId || form.r
 // Bound to the exact observed returns, so late returns are still visible even
 // if the first desk's clear reaches Firebase after another desk checked them in.
 export function returnMarkers(card, day, identity = returnListId(card.form)) {
-    if (card.stage !== 'returned' || card.syncRequired || card.conflict || card.pending) return [];
+    if (card.form?.rentalIssue || card.stage !== 'returned' || card.syncRequired || card.conflict || card.pending) return [];
     const {form, person} = card;
     const slot = String(form.key ?? '');
     if (!slot || !person.rows.length || !person.rows.every(row => row.checked)) return [];
     return person.rows.flatMap(row => {
-        const bucket = row.returnedAt ? armoryFieldDay(row.returnedAt) : 'undated';
+        const bucket = (row.returnedAt || row.lostAt) ? armoryFieldDay(row.returnedAt || row.lostAt) : 'undated';
         if ((bucket !== day && bucket !== 'undated') || row.unitKey == null || person.personKey == null) return [];
         // A receptionist can remove an unissued guest earlier in a roster.
         // Modern numbered units keep their reservation ID and return operation through that reorder.
         const unit = row.id && row.operation ? ['movement', row.id] : ['position', person.personKey, row.unitKey, row.id];
         const version = [slot, identity || null, unit, row.value, row.number,
-            row.operation || '', row.returnedAt || null];
+            row.operation || '', row.returnedAt || row.lostAt || null];
         return [bucket + '/' + digest(JSON.stringify(version), digest.URL)];
     }).sort();
 }

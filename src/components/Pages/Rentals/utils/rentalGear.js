@@ -1,4 +1,4 @@
-import { needsHoldReview } from './rentalHold';
+import { isCardCleanupStarted, needsHoldReview, paymentReviewMessage, usesHostedCard } from './rentalHold';
 import { readBirthdayGroupProof, verifyBirthdayGroup } from './birthdayGroupVerification';
 import { assertBirthdayCapacity, assertBirthdayHandoff } from './birthdayHolds';
 import { runTransaction, serverTimestamp } from 'firebase/database';
@@ -110,15 +110,34 @@ export function gearRows(form) {
             personKey, unitKey, owner: owner(person), name: person.name || 'Unnamed participant',
             id: unit.id || '', value: unit.value || '', label: unit.label || unit.value || 'Equipment', number: tag(unit.number),
             checked: unit.checked === true || unit.stockReleased === true || knownTime(unit.returnedAt) !== null,
+            lostAt: knownTime(unit.lostAt),
+            missing: !unit.checked && form.gearHistory?.[unit.gearOperation]?.action === 'missing',
             operation: unit.gearOperation || '', issuedAt: knownTime(unit.issuedAt), ...movements,
             physicallyIssued: Boolean(tag(unit.number)) && (movements.pickedUpAt !== null || form.armoryVersion !== 1),
         };
     });
 }
 
+// The cleanup worker rechecks these conditions after Firebase resolves the
+// final serverTimestamp. Include empty renter slots and unassigned bookings
+// when deciding if a shared group card is still needed.
+export function allHostedGearReturned(form) {
+    if (form?.hostedCardVersion !== 1 || form.complete !== true || form.rentalIssue != null ||
+        (form.available != null && (typeof form.available !== 'object' || Object.values(form.available).some(row => row != null)))) return false;
+    const people = Object.values(form.participants || {}).filter(person => person != null);
+    if (!people.length || people.length !== Number(form.size)) return false;
+    return people.every(person => {
+        const units = Object.values(person.rentals || {}).filter(unit => unit != null);
+        return timestamp(person.armoryIssuedAt) && units.length > 0 && units.every(unit =>
+            unit.checked === true && unit.stockReleased === true && typeof unit.number === 'string' && unit.number.trim() &&
+            timestamp(unit.issuedAt) && (timestamp(unit.returnedAt) || unit.returnedAt?.['.sv'] === 'timestamp' ||
+                (timestamp(unit.lostAt) && typeof unit.lossResolutionId === 'string' && unit.lossResolutionId.trim())));
+    });
+}
+
 export function isArmoryReady(form, personKey, now = Date.now()) {
     const proof = form?.participants?.[personKey]?.waiverProof;
-    return Boolean(form?.complete && !form.returned && !needsHoldReview(form) && proof?.status === 'signed' &&
+    return Boolean(form?.complete && !form.returned && !isCardCleanupStarted(form) && !needsHoldReview(form) && proof?.status === 'signed' &&
         typeof proof.ref === 'string' && proof.ref.trim() && timestamp(proof.signedAt) && proof.signedAt <= now &&
         timestamp(proof.expiresAt) && proof.expiresAt > now);
 }
@@ -333,6 +352,7 @@ export async function issueRentalGear(firebase, form, personKey, numbers, operat
         let current = desk.group?.[form.key];
         confirmIdentity(current, form);
         if (isReplay(current, operation, signature)) return desk;
+        if (isCardCleanupStarted(current)) throw new Error('This rental has been returned. Start a new rental for pickup.');
         desk = verifyBirthdayGroup(desk, current.checkInGroup, groupProof, current.birthdayHoldId, current.birthdayHoldInstance);
         current = desk.group[form.key];
         const currentRows = gearRows(current);
@@ -347,7 +367,7 @@ export async function issueRentalGear(firebase, form, personKey, numbers, operat
         if (!admission && current.armoryVersion !== 1 && rows.every(row => row.physicallyIssued)) {
             throw new Error('This older rental already has issued numbers. Use swaps or returns for its gear.');
         }
-        if (needsHoldReview(current)) throw new Error('Confirm the deposit hold on the rental before pickup.');
+        if (needsHoldReview(current)) throw new Error(paymentReviewMessage(current));
 
         if (!isArmoryReady(current, targetKey)) throw new Error('Activate the form and verify this renter’s current signed waiver before handout.');
         const visit = visitInfo(current, person, admission);
@@ -392,10 +412,13 @@ export async function issueRentalGear(firebase, form, personKey, numbers, operat
 }
 
 export async function changeEquipment(firebase, form, rows, action, replacement = '', needsRepair = false, details) {
-    if (!rows.length || !['assign', 'swap', 'return'].includes(action) ||
-        (action !== 'return' && (rows.length !== 1 || !validGearTag(replacement)))) throw new Error('Choose the equipment and enter a valid number.');
+    const missing = action === 'missing';
+    const numbered = action === 'assign' || action === 'swap';
+    if (!rows.length || !['assign', 'swap', 'return', 'missing'].includes(action) ||
+        (action !== 'return' && rows.length !== 1) || (numbered && !validGearTag(replacement))) throw new Error('Choose the equipment and enter a valid number.');
     const reason = String(details?.reason ?? (needsRepair && !details ? 'Reported malfunction' : '')).trim();
     if ((needsRepair && !reason) || reason.length > 200) throw new Error('Enter a malfunction reason of up to 200 characters.');
+    if (missing && !reason) throw new Error('Explain which item is missing before saving.');
     const legacyAssignment = action === 'assign' && form.armoryVersion !== 1;
     const groupProof = legacyAssignment ? await readBirthdayGroupProof(firebase, form.checkInGroup, details?.birthdayHolds) : null;
     const operation = operationKey(details?.operationId);
@@ -411,7 +434,17 @@ export async function changeEquipment(firebase, form, rows, action, replacement 
         confirmIdentity(current, form);
         if (action === 'assign' && !current.complete) throw new Error('Activate the rental form before issuing equipment.');
         if (isReplay(current, operation, signature)) { saved = true; return desk; }
-        if (action === 'assign' && needsHoldReview(current)) throw new Error('Confirm the deposit hold on the rental before assigning item numbers.');
+        if (isCardCleanupStarted(current)) throw new Error('All gear was returned. Close this rental before starting a new one.');
+        const hosted = usesHostedCard(current);
+        const condition = hosted && action !== 'assign' ? (missing ? 'missing' : needsRepair ? 'damaged' : 'clean') : null;
+        if (hosted && /\d{12,}/.test(reason.normalize('NFKC').replace(/[^a-z0-9]/gi,''))) {
+            throw new Error('Describe the equipment issue only. Remove long numbers or card details.');
+        }
+        if ((missing && (!hosted || needsRepair)) ||
+            (condition && (condition !== details?.condition || (needsRepair && rows.length !== 1)))) {
+            throw new Error('Review the item condition. Report damaged or missing items one at a time.');
+        }
+        if (action === 'assign' && needsHoldReview(current)) throw new Error(paymentReviewMessage(current));
         if (action === 'assign' && current.armoryVersion !== 1) {
             desk = verifyBirthdayGroup(desk, current.checkInGroup, groupProof, current.birthdayHoldId, current.birthdayHoldInstance);
             current = desk.group[form.key];
@@ -429,7 +462,9 @@ export async function changeEquipment(firebase, form, rows, action, replacement 
                 touched.has(JSON.stringify([row.personKey, row.unitKey]))) throw new Error('The selected equipment was returned or changed. Refresh the outstanding list.');
             touched.add(JSON.stringify([row.personKey, row.unitKey]));
             const [catalogKey, option] = catalogOption(options, row.value);
-            if (action !== 'return') {
+            if (row.missing && action !== 'return') throw new Error('This item is already missing. Record its return if found.');
+            if (condition === 'damaged' && !option) throw new Error('Restore this equipment type in inventory before recording damage.');
+            if (numbered) {
                 if (!option) throw new Error('Restore this equipment type in inventory before assigning a number.');
                 if (row.number && folded(row.number) === folded(newNumber)) throw new Error('Enter a different replacement number.');
                 checkNumber(desk, form.key, row, newNumber, option);
@@ -443,6 +478,11 @@ export async function changeEquipment(firebase, form, rows, action, replacement 
             if (action === 'return') {
                 rentals[row.unitKey] = { ...original, checked: true, stockReleased: true, returnedAt:at,
                     pickedUpAt: row.pickedUpAt, previousNumbers: row.previousNumbers, movementOperation: operation, gearOperation: operation };
+            } else if (missing) {
+                // Keep the physical handoff, reservation and serial claim until
+                // the item is found or a manager records a permanent write-off.
+                rentals[row.unitKey] = { ...original, gearOperation: operation, movementOperation: operation,
+                    pickedUpAt: row.pickedUpAt, previousNumbers: row.previousNumbers };
             } else if (action === 'swap') {
                 const previousNumbers = [...row.previousNumbers, { number: row.number, pickedUpAt: row.pickedUpAt, returnedAt: at }];
                 rentals[row.unitKey] = { ...original, number: newNumber, pickedUpAt: at, previousNumbers, movementOperation: operation, checked: false, gearOperation: operation };
@@ -453,10 +493,18 @@ export async function changeEquipment(firebase, form, rows, action, replacement 
             }
             participants[row.personKey] = { ...person, rentals };
             group[form.key] = { ...current, participants };
-            if (option && action === 'return') {
+            if (option && action === 'return' && condition !== 'damaged') {
                 const stock = Number(option.stock) || 0;
                 const release = Math.min(1, Math.max(0, stock - heldCount(group, option)));
                 if (release) options[catalogKey] = { ...option, stock: stock - release };
+            }
+            if (condition === 'damaged' && action === 'return') {
+                // Move the reservation into inspection without releasing a unit.
+                if (option.repairHolds?.[operation]) throw new Error('This inspection hold already exists.');
+                const stock = rentalInventoryCount(option.stock);
+                if (stock === null || stock < heldCount(group, option) + 1) throw new Error('Review the inventory count before recording damage.');
+                options[catalogKey] = {...option, repairHolds:{...option.repairHolds,
+                    [operation]: {number:row.number, at, reason}}};
             }
             if (action === 'swap' && needsRepair) {
                 if (option.repairHolds?.[operation]) throw new Error('This service hold was already used. Reopen the swap.');
@@ -465,10 +513,17 @@ export async function changeEquipment(firebase, form, rows, action, replacement 
                 options[catalogKey] = { ...option, stock: stock + 1, repairHolds: { ...option.repairHolds,
                     [operation]: { number: row.number, at, reason } } };
             }
-            changes.push(logItem(row, action !== 'return' ? {to:newNumber} : {}));
+            changes.push(logItem(row, numbered ? {to:newNumber} : {}));
         }
         group[form.key] = { ...current, participants, gearHistory: { ...current.gearHistory,
-            [operation]: { action, at, signature, ...(reason && {reason}), needsRepair: action === 'swap' && needsRepair, items: changes } } };
+            [operation]: { action, at, signature, ...(reason && {reason}), ...(condition && {condition}),
+                needsRepair: condition === 'damaged' || (action === 'swap' && needsRepair), items: changes } } };
+        if (condition === 'damaged' || missing) {
+            group[form.key].rentalIssue = {operationId:operation, kind:missing ? 'missing' : 'damage', reason, at, status:'open'};
+        }
+        if (action === 'return' && allHostedGearReturned(group[form.key])) {
+            group[form.key].cardCleanupRequested = true;
+        }
         const next = { ...desk, group, options };
         if (action === 'assign' && current.armoryVersion !== 1) assertBirthdayHandoff(next, form.key, rows);
         if ((action === 'swap' && needsRepair) || (action === 'assign' && current.armoryVersion !== 1)) assertBirthdayCapacity(desk, next);
