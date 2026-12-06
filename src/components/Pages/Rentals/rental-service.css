@@ -1,0 +1,30 @@
+.rental-finder, .rental-close-review, .rental-editor-toolbar, .rental-close-action {
+  margin: auto; padding: 1rem; text-align: left; color: var(--admin-text, inherit);
+}
+.rental-finder { max-width: 58rem; }
+.rental-finder h2 { font-size: 1.35rem; font-weight: 700; }
+.rental-finder-list { list-style: none; margin: 1rem 0; padding: 0; }
+.rental-finder-list > li, .rental-editor-actions, .rental-finder .rental-form-search {
+  display: flex; align-items: center; flex-wrap: wrap; gap: .65rem;
+}
+.rental-finder .rental-form-search { align-items: flex-end; }
+.rental-finder .rental-form-search label { flex: 1 1 16rem; margin: 0; }
+.rental-finder input.form-control { min-height: 44px; max-width: none; margin-top: .35rem; }
+.rental-finder-list > li {
+  border: 1px solid var(--admin-border, #8795a5); background: var(--admin-surface, transparent);
+  margin-bottom: .5rem; border-radius: .6rem; padding: .8rem;
+}
+.rental-finder-list > li > div { flex: 1 1 15rem; overflow-wrap: anywhere; }
+.rental-finder-list span { display: block; color: var(--admin-subtext, inherit); }
+.rental-close-review { max-width: 46rem; }
+.rental-close-review .email-input { margin: 1rem 0; }
+.rental-close-review ul { max-height: 36vh; overflow-y: auto; }
+.rental-finder button, .rental-editor-actions button, .rental-close-review button, .rental-close-action button { min-height: 44px; }
+.rental-close-action { border-top: 1px solid var(--admin-border, #8795a5); }
+.rental-editor-toolbar summary, .gear-times summary {
+  min-height: 44px; padding: .65rem 0; font-size: 1rem; cursor: pointer;
+}
+.rental-editor-unassigned { padding: 0 1rem; }
+.gear-player-return { flex: 1 0 100%; }
+.gear-desk .gear-times { margin: 0; }
+.gear-desk .gear-lines > li > div, .rental-close-review { min-width: 0; overflow-wrap: anywhere; }

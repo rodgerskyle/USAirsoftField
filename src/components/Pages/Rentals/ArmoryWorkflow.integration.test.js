@@ -39,12 +39,8 @@ function rentalDesk() {
     return {firebase, read:() => data, form:() => ({...data.group[0],key:'0'})};
 }
 
-function collectDeposit() {
-    const expiry = '11' + String(new Date().getFullYear()+2).slice(-2);
-    const values = {'Name On Card':'Fixture renter','Card Number':'4242424242424242','Valid Thru':expiry,'CVC':'123','Billing Zipcode':'96007'};
-    for (const [label,value] of Object.entries(values)) {
-        fireEvent.change(screen.getByLabelText(label,{exact:false}),{target:{value}});
-    }
+function confirmHold() {
+    fireEvent.click(screen.getByRole('checkbox',{name:/verified the deposit hold/}));
 }
 
 async function createFromCheckIn(desk, waiver) {
@@ -56,7 +52,7 @@ async function createFromCheckIn(desk, waiver) {
         checkedInPlayer={member} verifyCheckedInPlayer={async () => member} rentalOptions={[catalog]} rentalForms={[]} />);
     fireEvent.click(screen.getByRole('checkbox',{name:/Mask/}));
     fireEvent.change(screen.getByLabelText('Receipt / transaction number'),{target:{value:'T-135'}});
-    collectDeposit();
+    confirmHold();
     fireEvent.click(screen.getByRole('button',{name:/Create Rental \(/i}));
     await waitFor(() => expect(desk.read().group[0]).toBeDefined());
     view.unmount();
@@ -78,6 +74,8 @@ test('a check-in rental becomes active before pickup, and two refs issue, swap a
     const form = await createFromCheckIn(desk, confirmedWaiver());
     expect(form.complete).toBe(true);
     expect(form.transaction).toBe('T-135');
+    expect(form.depositHold).toEqual({reference:'T-135',confirmedBy:'staff-identifier',confirmedAt:expect.any(Number)});
+    expect(form).not.toHaveProperty('cc');
     expect(desk.read().options[0].stock).toBe(1);
     const reserved = gearRows(form);
     expect(reserved).toHaveLength(1);
@@ -230,25 +228,23 @@ test('two renters selected from existing waivers keep their own planned equipmen
         expect(body.renters).toEqual(renters.map(({ref}) => ({kind:'waiver',ref})));
         return {proofs:renters.map(({ref}) => ({...confirmedWaiver(),ref}))};
     });
-    render(<CreateRentalForm firebase={desk.firebase} uid="staff-identifier" canImportGroup rentalOptions={[catalog]} rentalForms={[]} />);
-    fireEvent.click(screen.getByText('Add a renter from a signed waiver'));
+    const openPickup = jest.fn();
+    render(<CreateRentalForm firebase={desk.firebase} uid="staff-identifier" canImportGroup onOpenPickup={openPickup} rentalOptions={[catalog]} rentalForms={[]} />);
     for (const {name} of renters) {
         fireEvent.change(screen.getByLabelText('Participant name or waiver reference'),{target:{value:name}});
         fireEvent.click(screen.getByRole('button',{name:'Find a signed waiver'}));
         fireEvent.click(await screen.findByRole('button',{name:new RegExp(name)}));
     }
-    fireEvent.change(screen.getByLabelText('Rental Name',{exact:false}),{target:{value:'Birthday party fixture'}});
-    const mask = screen.getByRole('checkbox',{name:/Mask/});
-    fireEvent.click(mask);
-    fireEvent.click(mask);
-    for (const {name} of renters) {
-        fireEvent.change(screen.getByLabelText('Quantity of Mask for ' + name),{target:{value:'1'}});
-    }
+    expect(screen.getByLabelText('Rental Name')).toHaveValue(renters[0].name);
+    fireEvent.click(screen.getByRole('checkbox',{name:/Mask/}));
+    expect(screen.getByText('1 each · 2 renters')).toBeVisible();
     fireEvent.change(screen.getByLabelText('Receipt / transaction number'),{target:{value:'GROUP-12'}});
-    collectDeposit();
+    confirmHold();
     fireEvent.click(screen.getByRole('button',{name:/Create Rental \(/i}));
     await waitFor(() => expect(desk.form().complete).toBe(true));
     const form = desk.form(), rows = gearRows(form);
+    fireEvent.click(await screen.findByRole('button',{name:'Open pickup'}));
+    expect(openPickup).toHaveBeenCalledWith(Number(form.key),form.createRequestId);
     expect(rows.map(row => row.name)).toEqual(renters.map(person => person.name));
     expect(new Set(rows.map(row => row.id)).size).toBe(2);
     await Promise.all(rows.map((row,index) => issueRentalGear(desk.firebase,form,row.personKey,{[row.unitKey]:renters[index].number})));

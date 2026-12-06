@@ -235,3 +235,25 @@ test('a returned serial that changed after review must be reviewed again before 
     expect(data().group[0]).toEqual(saved);
     expect(sendReceipt).not.toHaveBeenCalled();
 });
+
+test('searching a player opens that player’s gear within a party and keeps the party open', () => {
+    const form = {...active, participants: [
+        {name:'Sam', rentals:[{...held(1), number:'11'}]},
+        {name:'Tony', rentals:[{...held(2), number:'21'}]},
+    ]};
+    setup({preview:form});
+    fireEvent.change(screen.getByLabelText('Find group, renter, or equipment number'), {target:{value:'Tony'}});
+    fireEvent.click(screen.getByRole('button',{name:/Return rental for/}));
+    expect(screen.getByText(/Mask #21/)).toBeVisible();
+    expect(screen.queryByText(/Mask #11/)).toBeNull();
+    expect(screen.getByRole('button', {name:'Complete Form'})).toBeDisabled();
+    expect(runTransaction).not.toHaveBeenCalled();
+});
+
+test('closing a terminal-backed rental reminds staff to release the hold separately', async () => {
+    const saved = {...active, depositHoldVersion:1, depositHold:{reference: 'RCPT-A', confirmedAt: Date.now(), confirmedBy:'desk'}};
+    delete saved.cc;
+    setup({preview:saved});
+    await returnForm();
+    expect(await screen.findByText(/release the hold on the payment terminal.*RCPT-A/)).toBeVisible();
+});

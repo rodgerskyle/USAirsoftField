@@ -125,3 +125,13 @@ it('uses party rental requests to select renters while keeping other guests avai
     fireEvent.click(screen.getByRole('button', { name: 'Add selected players (1)' }));
     await waitFor(() => expect(add).toHaveBeenCalledWith(group, [group.entries[0]]));
 });
+
+it('lets staff choose a party once and review its players in the rental draft', async () => {
+    const prefill = jest.fn(), add = jest.fn();
+    requestStaffFieldTool.mockResolvedValueOnce({groups:[party], page:1, totalPages:1}).mockResolvedValueOnce({group:party});
+    render(<GroupRentalPicker {...props} pickGroupDirectly onPrefill={prefill} onAdd={add} />);
+    fireEvent.keyDown(screen.getByLabelText('Group name or invite code'), {key:'Enter'});
+    fireEvent.click(await screen.findByRole('button',{name:/Rebels Birthday/}));
+    await waitFor(() => expect(prefill).toHaveBeenCalledWith(party, party.entries));
+    expect(add).not.toHaveBeenCalled();
+});

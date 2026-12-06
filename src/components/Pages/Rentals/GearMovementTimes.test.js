@@ -17,7 +17,8 @@ test('a closed player card displays each actual serial’s issue and return in f
     render(<MemoryRouter><ArmoryPlayer card={{ form: {}, person: {rows: [row]}, archived: true,
         name: 'Renter', group: 'Birthday', stage: 'returned' }} /></MemoryRouter>);
     const card = within(screen.getByRole('article', {name:'Rental for Renter'}));
-    const line = card.getByText('#M22').closest('li');
+    fireEvent.click(card.getByText('Pickup and return times'));
+    const line = card.getByText('Mask #M22').closest('li');
     const current = line.querySelector('.gear-movement-dates');
     expect(within(current).getByText(/Nov 1, 2026.*1:15 AM PST/)).toHaveAttribute('datetime', new Date(swap).toISOString());
     expect(within(current).getByText(/Nov 1, 2026.*11:55 PM PST/)).toHaveAttribute('datetime', new Date(last).toISOString());

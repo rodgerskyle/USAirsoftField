@@ -1,10 +1,8 @@
-import { Card, CardContent, CardActions, Chip } from '@mui/material';
+import RentalFinder from './RentalFinder';
 import MUIButton from '@mui/material/Button';
-import Paper from '@mui/material/Paper';
-import { ArrowBackIos, Edit } from '@mui/icons-material';
+import { ArrowBackIos } from '@mui/icons-material';
 import React, { Component } from 'react';
 
-import Typography from '@mui/material/Typography';
 import Snackbar from '@mui/material/Snackbar';
 import Alert from '@mui/lab/Alert';
 
@@ -18,7 +16,6 @@ import { matchesRental, rentalIdentity, rentalParticipants, rentalRows } from '.
 
 import '../../../App.css';
 import { Container } from 'react-bootstrap';
-import EmptyState from './components/EmptyState';
 
 function selectedRental(props, key, linkedGroupId) {
     const form = props.rentalForms?.find(row => String(row.key) === String(key));
@@ -56,50 +53,9 @@ class EditForm extends Component {
         return (
             <Container>
                 {selectedKey == null ? (
-                    <div className="rental-forms-list">
-                        <h2 className="section-header">Edit Rental Forms</h2>
-                        {rentalForms && rentalForms.length > 0 && (
-                            <Paper elevation={3} className="forms-container">
-                                {rentalForms.map((form) => (
-                                    <Card key={form.key} className="rental-form-card">
-                                        <CardContent>
-                                            <Typography variant="h6" className="form-name">
-                                                {form.name}
-                                            </Typography>
-                                            <Typography component="div" color="textSecondary" className="form-details">
-                                                {form.size} Participants
-                                                {form.complete ?
-                                                    <Chip
-                                                        label="Active"
-                                                        color="success"
-                                                        size="small"
-                                                        className="status-chip"
-                                                    /> :
-                                                    <Chip
-                                                        label="Not Ready"
-                                                        color="warning"
-                                                        size="small"
-                                                        className="status-chip"
-                                                    />
-                                                }
-                                            </Typography>
-                                        </CardContent>
-                                        <CardActions>
-                                            <MUIButton
-                                                size="small"
-                                                color="primary"
-                                                onClick={() => this.setState({ ...selectedRental(this.props, form.key), manualSelection: true })}
-                                                startIcon={<Edit />}
-                                            >
-                                                Edit Form
-                                            </MUIButton>
-                                        </CardActions>
-                                    </Card>
-                                ))}
-                            </Paper>
-                        )}
-                        {(!rentalForms || rentalForms.length === 0) && <EmptyState />}
-                    </div>
+                    <RentalFinder forms={rentalForms} query={this.state.query || ''}
+                        setQuery={query => this.setState({ query })}
+                        onSelect={row => this.setState({ ...selectedRental(this.props, row.key), manualSelection: true })} />
                 ) : (
                     <div>
                         <div className="edit-form-header">
@@ -119,7 +75,7 @@ class EditForm extends Component {
                             rentalForms={this.props.rentalForms} birthdayHolds={this.props.birthdayHolds} availabilityTime={this.props.availabilityTime}
                             equipmentByParticipant={armoryPeople(form).map(person => person.rows)}
                             firebase={firebase} uid={uid} canImportGroup={canImportGroup} initialGroupId={initialGroupId}
-                            returnToCheckIn={this.props.returnToCheckIn}
+                            onOpenPickup={this.props.onOpenPickup} returnToCheckIn={this.props.returnToCheckIn}
                             checkedInPlayer={this.props.checkedInPlayer} verifyCheckedInPlayer={this.props.verifyCheckedInPlayer} onOpenReturns={this.props.onOpenReturns}
                             showAP={this.props.showAP} /> : <p role="status">This rental form is no longer open.</p>}
                     </div>
