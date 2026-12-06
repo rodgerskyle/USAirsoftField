@@ -1,14 +1,14 @@
 import { initializeApp } from 'firebase/app';
 import {
-    getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword,
+    connectAuthEmulator, getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword,
     signOut, sendPasswordResetEmail, updatePassword, updateEmail,
     reauthenticateWithCredential, EmailAuthProvider
 } from 'firebase/auth';
 import { ref as db_ref } from 'firebase/database';
-import { getDatabase, onValue } from 'firebase/database';
+import { connectDatabaseEmulator, getDatabase, onValue } from 'firebase/database';
 import { ref as st_ref } from 'firebase/storage';
 import { getStorage } from 'firebase/storage';
-import { getFunctions, httpsCallable } from 'firebase/functions';
+import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
 import { officialAccountRoles } from '../constants/roles';
 
 // import 'firebase/compat/auth';
@@ -30,7 +30,16 @@ const config = {
 
 class Firebase {
     constructor() {
-        const app = initializeApp(config)
+        const rentalSandbox = process.env.REACT_APP_USAW_RENTAL_CARDS === 'sandbox';
+        if (rentalSandbox && (!config.projectId?.startsWith('demo-') ||
+            !['localhost','127.0.0.1'].includes(window.location.hostname))) {
+            throw new Error('Rental sandbox requires a local demo project.');
+        }
+        const app = initializeApp(rentalSandbox ? {
+            projectId:config.projectId, apiKey:'demo-key', authDomain:'localhost',
+            databaseURL:'https://' + config.projectId + '-default-rtdb.firebaseio.com',
+            storageBucket:config.projectId + '.appspot.com',
+        } : config)
         // app.analytics()
 
         this.auth = getAuth(app);
@@ -38,6 +47,11 @@ class Firebase {
         this.st = getStorage(app);
         this.func = getFunctions(app);
         this.ns_auth = getAuth(app);
+        if (rentalSandbox) {
+            connectAuthEmulator(this.auth, 'http://127.0.0.1:9099');
+            connectDatabaseEmulator(this.db, '127.0.0.1', 9000);
+            connectFunctionsEmulator(this.func, '127.0.0.1', 5001);
+        }
     }
     // *** Auth API ***
     doCreateUserWithEmailAndPassword = (email, password) =>
