@@ -18,13 +18,17 @@ jest.mock('../constants/pincode', () => () => null);
 jest.mock('./Rentals/RentalOptions', () => ({ rentalOptions }) => <section aria-label="Inventory list">
     {Object.values(rentalOptions).map(option => <p key={option.value}>{option.label}</p>)}
 </section>);
+jest.mock('./Rentals/RentalPickupQueue', () => ({ initialFormKey, initialInstance, onClearFocus }) => (
+    <button onClick={onClearFocus}>{initialFormKey == null ? 'All pickups' : 'Pickup '+initialFormKey+' '+initialInstance}</button>
+));
 jest.mock('./Rentals/ReturnForm', () => () => null);
-jest.mock('./Rentals/CreateRentalForm', () => ({ initialGroupId, canImportGroup, onOpenExisting, checkedInPlayer: walkOn }) => (
+jest.mock('./Rentals/CreateRentalForm', () => ({ initialGroupId, canImportGroup, onOpenExisting, onOpenPickup, checkedInPlayer: walkOn }) => (
     <section aria-label="New rental">
         <p>Group {initialGroupId}</p>
         {walkOn && <p>Renter {walkOn.displayName}</p>}
         <input aria-label="Draft name" defaultValue={walkOn?.displayName} />
         {canImportGroup && <button>Find check-in group</button>}
+        {onOpenPickup && <button onClick={() => onOpenPickup(0, 'saved-instance')}>Go to pickup</button>}
         <button onClick={() => onOpenExisting(0, initialGroupId)}>Open saved rental</button>
     </section>
 ));
@@ -287,4 +291,21 @@ test('staff can retry a failed reservation read without losing a rental draft', 
     await waitFor(() => expect(screen.queryByText('Couldn’t load birthday rental reservations.')).toBeNull());
     expect(name).toHaveValue('Jamie');
     expect(attempts).toBe(2);
+});
+
+test('one staff shortcut starts on pickup and returns to the exact assigned rental', async () => {
+    open('');
+    expect(await screen.findByText('All pickups')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Assign gear' }));
+    fireEvent.click(await screen.findByText('Go to pickup'));
+    fireEvent.click(await screen.findByText('Pickup 0 saved-instance'));
+    expect(await screen.findByText('All pickups')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Pickup' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('a kiosk still opens intake without staff controls', async () => {
+    open('', [], { ...staff, roles: { WAIVER: true, STATIC: true } });
+    expect(await screen.findByLabelText('Draft name')).toBeVisible();
+    expect(screen.queryByRole('navigation', { name: 'Rental desk' })).toBeNull();
+    expect(screen.queryByText('Go to pickup')).toBeNull();
 });

@@ -1,14 +1,14 @@
 import React, { useCallback, useRef, useState } from 'react';
 import StaffWaiverPicker from '../StaffWaiverPicker';
 import { searchRentalWaivers } from './utils/rentalWaiverProof';
-import PaymentForm from './components/creditcard';
-import { formatExpirationDate, formatCreditCardNumber, formatCVC } from '../../constants/formatcard';
 import RenterGearChoices, { selectedGear } from './RenterGearChoices';
 import { confirmInventoryChange } from './utils/confirmInventoryChange';
 import { changeOpenRental, rentalIdentity, rentalRows } from './utils/openRental';
-import { activateReadyRental, approveGearRequest, canUpgradeRental, currentRentalProof, depositErrors, gearOptions, intakeEntries, needsGearApproval, participantKey, rentalDraftProblem } from './utils/rentalActivation';
+import { activateReadyRental, approveGearRequest, canUpgradeRental, currentRentalProof, hasConfirmedHold, previouslyVerifiedRental, validReceiptReference, gearOptions, intakeEntries, needsGearApproval, participantKey, rentalDraftProblem } from './utils/rentalActivation';
 
-const blankCard={name:'',number:'',expiry:'',cvc:'',zipcode:''};
+const holdState = form => [rentalIdentity(form), form.transaction, form.depositHold, form.depositHoldVersion,
+    form.complete, form.activatedAt, form.armoryVersion];
+const holdRecorded = form => hasConfirmedHold(form) || (previouslyVerifiedRental(form) && Boolean(String(form.transaction || '').trim()));
 const same=(a,b)=>JSON.stringify(a ?? null)===JSON.stringify(b ?? null);
 const normalizedName = name => String(name || '').normalize('NFKC').trim().toLocaleLowerCase().replace(/\s+/g,' ');
 
@@ -38,8 +38,7 @@ function reviewRequests(changes, entries, options) {
 
 export default function RentalIntakeEditor({form, firebase, uid}) {
     const [changes,setChanges]=useState({});
-    const [receipt,setReceipt]=useState(null);
-    const [card,setCard]=useState(null);
+    const [payment,setPayment]=useState(null);
     const [notice,setNotice]=useState('');
     const [saving,setSaving]=useState(false);
     const busy=useRef(false);
@@ -48,7 +47,13 @@ export default function RentalIntakeEditor({form, firebase, uid}) {
     const entries=intakeEntries(draft);
     const people=entries.map(([,person])=>({...person,...changes[participantKey(person)]?.fields}));
     const options=gearOptions(draft);
-    const paymentMissing=(!form.complete || !form.activatedAt) && Object.keys(depositErrors(form.cc)).length>0;
+    const reference = payment?.reference ?? (validReceiptReference(form.transaction) ? form.transaction : '');
+    const paid = holdRecorded(form);
+    const snapshot = [uid, form.key, holdState(form)];
+    if (payment && !same(payment.snapshot, snapshot)) {
+        setPayment(null);
+        if (!saving) setNotice('Payment details changed. Review the latest receipt before saving.');
+    }
 
     function changePerson(index,fields) {
         const person=entries[index][1], key=participantKey(person);
@@ -63,12 +68,22 @@ export default function RentalIntakeEditor({form, firebase, uid}) {
         if (busy.current) return;
         busy.current=true; setSaving(true); setNotice('');
         try {
-            const changedReceipt=receipt!==null && receipt.trim()!==String(form.transaction || '');
-            if (card && Object.keys(depositErrors(card)).length) throw new Error('Complete the deposit details before saving.');
+            const receipt = reference.trim();
+            if (payment && receipt && !validReceiptReference(receipt)) {
+                throw new Error('Use a short receipt reference. Never enter card details.');
+            }
+            if (payment?.confirmed && (!uid || !validReceiptReference(receipt))) {
+                throw new Error('Sign in and enter the terminal receipt before confirming the hold.');
+            }
+            const hold = payment?.confirmed && { confirmedBy:uid, confirmedAt:Date.now(), reference:receipt };
+            const changedReceipt = payment && receipt !== String(form.transaction || '');
+            if (changedReceipt && form.depositHold && !hold) {
+                throw new Error('Verify the deposit hold on the terminal before replacing the receipt.');
+            }
             const { updates: changed, lines } = reviewRequests(changes, entries, options);
             if (lines.length && !confirmInventoryChange('Confirm the reserved gear for these renters?', lines)) return;
             let latest=form;
-            if (changed.length || changedReceipt || card) {
+            if (changed.length || changedReceipt || hold) {
                 latest=await changeOpenRental(firebase.rentalGroup(form.key),current=>{
                     if (upgrade && !canUpgradeRental(current)) return undefined;
                     if (!upgrade && current.complete && !form.complete) return undefined;
@@ -86,18 +101,16 @@ export default function RentalIntakeEditor({form, firebase, uid}) {
                         participants[key]=approve || fields.requestedItems ? approveGearRequest(updated) : updated;
                     }
                     if (changed.length) next.participants=participants;
-                    if (changedReceipt) {
-                        if (!same(current.transaction,form.transaction) && current.transaction!==receipt.trim()) return undefined;
-                        next.transaction=receipt.trim();
-                    }
-                    if (card) {
-                        if (!same(current.cc,form.cc) || !Object.keys(depositErrors(current.cc)).length) return undefined;
-                        next.cc=card;
+                    if (changedReceipt || hold) {
+                        if (!uid || holdRecorded(current) || !same(holdState(current),holdState(form))) return undefined;
+                        next.transaction=receipt;
+                        next.depositHoldVersion=1;
+                        if (hold) next.depositHold=hold;
                     }
                     return next;
                 },rentalIdentity(form));
             }
-            setChanges({}); setReceipt(null); setCard(null);
+            setChanges({}); setPayment(null);
             const message=await activateReadyRental(firebase,uid,{...latest,key:form.key},{upgrade});
             setNotice(message || 'Ready for armory pickup.');
         } catch(error) {
@@ -110,15 +123,19 @@ export default function RentalIntakeEditor({form, firebase, uid}) {
     return <section className="rental-roster-review rental-intake-editor" aria-label="Armory readiness">
         <h3>{upgrade ? 'Verify for armory pickup' : 'Prepare for armory pickup'}</h3>
         <p>{rentalDraftProblem(draft) || 'The desk will release this rental when every renter has a current signed waiver.'}</p>
-        {paymentMissing && <details><summary>Complete deposit details</summary>
-            <PaymentForm {...(card || blankCard)} handleInputChange={event=>{
-                const {name,value}=event.target;
-                const format={number:formatCreditCardNumber,expiry:formatExpirationDate,cvc:formatCVC}[name];
-                setCard(current=>({...blankCard,...current,[name]:format ? format(value) : value}));
-            }}/></details>}
-        <label>Receipt / transaction number
-            <input className="form-control" maxLength={120} value={receipt ?? form.transaction ?? ''} disabled={saving}
-                onChange={e=>setReceipt(e.target.value)}/></label>
+        {paid ? <p>{hasConfirmedHold(form) ? 'Deposit hold confirmed' : 'Previously verified rental'}
+            {validReceiptReference(form.transaction) && ' · Receipt ' + form.transaction}</p> : <>
+            <label>Receipt / transaction number
+                <input className="form-control" autoComplete="off" maxLength={120} value={reference} disabled={saving || !uid}
+                    onChange={e=>setPayment({snapshot, reference:e.target.value, confirmed:false})}/></label>
+            <p>Use the terminal reference only. Never enter card details.</p>
+            <label style={{display:'flex',alignItems:'center',gap:'0.6rem',minHeight:44}}>
+                <input type="checkbox" checked={Boolean(payment?.confirmed)}
+                    disabled={saving || !uid || !validReceiptReference(reference)}
+                    onChange={e=>setPayment({snapshot, reference, confirmed:e.target.checked})}/>
+                I verified the deposit hold on the payment terminal.
+            </label>
+        </>}
         <RenterGearChoices people={people} options={options} disabled={saving} onChange={(i,requestedItems)=>changePerson(i,{requestedItems})}/>
         {people.map((person,i)=> !person.groupEntryId && !person.isMember && !/^guest:/.test(person.ref || '') &&
             !form.walkOnCheckIn && !form.playerCheckIn && <details key={participantKey(person)}>

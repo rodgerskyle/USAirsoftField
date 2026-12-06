@@ -27,7 +27,7 @@ beforeEach(() => {
     jest.spyOn(window, 'confirm').mockReturnValue(true);
     jest.clearAllMocks();
     others = {};
-    current = { name: 'Birthday rental', transaction: 'T100', complete: true, cc: { last4: '1234' }, size: 2, participants: [handEntered] };
+    current = { name: 'Birthday rental', transaction: 'T100', complete: true, depositHold: { reference:'T100',confirmedBy:'staff',confirmedAt:1000 }, size: 2, participants: [handEntered] };
     get.mockResolvedValue({ exists: () => false, val: () => null });
     onValue.mockImplementation(() => () => {});
     runTransaction.mockImplementation(async (key, transform) => {
@@ -44,7 +44,7 @@ test('reopens the linked rental by key, imports later arrivals and retains issue
     const add = await screen.findByRole('button', { name: 'Import arrivals' });
     fireEvent.click(add);
     await waitFor(() => expect(current.participants).toHaveLength(3));
-    expect(current).toMatchObject({ checkInGroup: group, cc: { last4: '1234' }, size: 3, transaction: 'T100', complete: true });
+    expect(current).toMatchObject({ checkInGroup: group, depositHold: { reference:'T100',confirmedBy:'staff',confirmedAt:1000 }, size: 3, transaction: 'T100', complete: true });
     expect(current.participants[0]).toEqual(handEntered);
     expect(current.participants.slice(1).map(person => person.groupEntryId)).toEqual(['one', 'two']);
     view.rerender(<EditForm {...formProps()} />);
@@ -159,7 +159,8 @@ test('stages names on a pending rental and enables issuing gear after activation
     const view = render(<EditForm {...formProps()} />);
     const row = (await screen.findByRole('heading', { name: 'Rebel' })).closest('.participant-card');
     expect(within(row).getByRole('button', { name: 'Add Rental' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Activate Form' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Activate Form' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Save rental details' })).toBeVisible();
     current.complete = true;
     view.rerender(<EditForm {...formProps()} />);
     expect(within(row).getByRole('button', { name: 'Add Rental' })).toBeEnabled();
@@ -354,7 +355,8 @@ test('editing inventory uses the shared catalog and preserves the quantity draft
         catalogMask: { value: 'mask', label: 'Mask', max: '10', stock: '2' }
     };
     const view = render(<EditForm {...formProps()} rentalOptions={options} catalogPending />);
-    const edit = await screen.findByRole('button', { name: 'Edit Inventory' });
+    fireEvent.click(await screen.findByText('Group size & reserved gear'));
+    const edit = await screen.findByRole('button', { name: 'Edit reserved gear' });
     expect(edit).toBeDisabled();
     view.rerender(<EditForm {...formProps()} rentalOptions={options} />);
     fireEvent.click(edit);
@@ -372,7 +374,8 @@ afterEach(() => jest.restoreAllMocks());
 test('changing the unassigned quantity can be cancelled without losing the edited value', async () => {
     current.available = [{ id: 'unit1', value: 'vest', label: 'Vest' }];
     render(<EditForm {...formProps()} rentalOptions={[{id:'catalog-vest',value:'vest',label:'Vest',stock:1,max:8}]} />);
-    fireEvent.click(await screen.findByRole('button', {name:'Edit Inventory'}));
+    fireEvent.click(await screen.findByText('Group size & reserved gear'));
+    fireEvent.click(await screen.findByRole('button', {name:'Edit reserved gear'}));
     const quantity = await screen.findByRole('spinbutton', {name:'Vest quantity'});
     fireEvent.change(quantity, { target: {value:'2'} });
     window.confirm.mockReturnValueOnce(false);
@@ -387,7 +390,7 @@ test('bulk assignment previews each renter, preserves earlier keys and splits a 
     current.participants = { alpha: { name: 'Sage', rentals: { old: gear } }, beta: { name: 'Rebel', rentals: [] } };
     current.available = [{ id: 'catalog-mask', value: 'mask', label: 'Mask', amount: 3 }];
     render(<EditForm {...formProps()} rentalOptions={[{id:'catalog-mask',value:'mask',label:'Mask'}]} />);
-    const apply = await screen.findByRole('button', {name:'Apply to All'});
+    const apply = await screen.findByRole('button', {name:'Assign gear to players'});
     window.confirm.mockReturnValueOnce(false);
     fireEvent.click(apply);
     expect(window.confirm).toHaveBeenCalledWith(expect.stringMatching(/1 Mask → Sage[\s\S]*1 Mask → Rebel/));

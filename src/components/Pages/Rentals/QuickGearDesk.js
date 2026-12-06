@@ -6,6 +6,7 @@ import { changeEquipment, gearRows, tag, validGearTag } from './utils/rentalGear
 import { confirmInventoryChange } from './utils/confirmInventoryChange';
 import { rentalIdentity } from './utils/openRental';
 import './quick-gear.css';
+import './rental-service.css';
 
 function equipmentCode(raw) {
     const number = tag(raw).replace(/^\]C[01]/, '');
@@ -39,12 +40,26 @@ function RentalGearReview({ form, firebase, initialTag = '', personKey }) {
     const outstanding = rows.filter(row => row.physicallyIssued && !row.checked);
     const returned = rows.filter(row => row.checked).length;
     const search = filter.trim().toLowerCase();
-    const matchesCurrent = row => !search || row.number.toLowerCase().includes(search) ||
+    const exactTag = search && rows.some(row => row.number.toLowerCase() === search ||
+        row.previousNumbers?.some(item => item.number.toLowerCase() === search));
+    const matchesCurrent = row => exactTag ? row.number.toLowerCase() === search : !search || row.number.toLowerCase().includes(search) ||
         row.name.toLowerCase().includes(search) || String(row.label).toLowerCase().includes(search);
     const canService = row => row.physicallyIssued && !row.checked && matchesCurrent(row) &&
         (row.number.toLowerCase() === search || !row.previousNumbers?.some(item => item.number.toLowerCase() === search));
     const displayed = rows.filter(row => matchesCurrent(row) ||
-        row.previousNumbers?.some(item => item.number.toLowerCase().includes(search)));
+        row.previousNumbers?.some(item => exactTag ? item.number.toLowerCase() === search : item.number.toLowerCase().includes(search)));
+
+    const byPlayer = new Map();
+    for (const row of outstanding) {
+        if (!byPlayer.has(row.personKey)) byPlayer.set(row.personKey, []);
+        byPlayer.get(row.personKey).push(row);
+    }
+    // Only offer a player-wide return when every item included is visible.
+    function playerBatch(row) {
+        const items = byPlayer.get(row.personKey);
+        return personKey == null && items?.length > 1 && items[0] === row &&
+            (search || byPlayer.size > 1) && items.every(canService) ? items : null;
+    }
 
     function choose(action, items) {
         setMessage(''); setError(''); setReplacement(''); setRepair(true); setReason(''); select({ action, items, operationId: uuid() });
@@ -85,7 +100,7 @@ function RentalGearReview({ form, firebase, initialTag = '', personKey }) {
         {review ? <form className="gear-review" onSubmit={save}>
             <h4>{review.action === 'swap' ? 'Swap equipment' : 'Confirm returned equipment'}</h4>
             <ul>{review.items.map(item => <li key={keyOf(item)}>{item.name} · {labelOf(item)}</li>)}</ul>
-            {review.action === 'return' && <p>Record {review.items.length === 1 ? 'this item' : 'these ' + review.items.length + ' items'} as returned and release the rental allocation.</p>}
+            {review.action === 'return' && <p>Record {review.items.length === 1 ? 'this item' : 'these ' + review.items.length + ' items'} as returned only if you have them in hand. The rental stays open.</p>}
             {review.action === 'swap' && <>
                 <label>Replacement equipment number<input className="form-control" required maxLength={80} autoFocus
                     autoComplete="off" value={replacement} onChange={event => setReplacement(event.target.value)} /></label>
@@ -101,10 +116,21 @@ function RentalGearReview({ form, firebase, initialTag = '', personKey }) {
             {rows.length > 0 && <>
                 <label>Find a renter or equipment number<input className="form-control" value={filter} autoComplete="off"
                     onChange={event => setFilter(event.target.value)} /></label>
+                {filter && <button type="button" className="btn btn-outline-secondary" onClick={() => setFilter('')}>Show all gear</button>}
                 <GearScan onScan={setFilter} />
                 {displayed.length ? <ul className="gear-lines">{displayed.map(row => <li key={keyOf(row)}>
+                    {playerBatch(row) && <div className="gear-player-return">
+                        <button type="button" className="btn btn-outline-primary" onClick={() => choose('return', playerBatch(row))}>
+                            Return {playerBatch(row).length} items for {row.name}
+                        </button>
+                    </div>}
                     <div><span><strong>{row.name}</strong> · {labelOf(row)} <small className="gear-status">{row.checked ? 'Returned' : row.physicallyIssued ? 'Picked up' : 'Awaiting pickup'}</small></span>
-                        <GearMovementTimes row={row} search={search} />
+                        {personKey != null || search
+                            ? <GearMovementTimes row={row} search={search} />
+                            : (row.physicallyIssued || row.checked || row.pickedUpAt) && <details className="gear-times">
+                                <summary>Pickup &amp; return times</summary>
+                                <GearMovementTimes row={row} />
+                            </details>}
                     </div>
                     {canService(row) && <div className="gear-actions"><button type="button" className="btn btn-outline-primary" onClick={() => choose('swap', [row])}>Swap</button>
                         <button type="button" className="btn btn-primary" onClick={() => choose('return', [row])}>Return</button></div>}

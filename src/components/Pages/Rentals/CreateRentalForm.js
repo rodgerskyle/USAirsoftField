@@ -1,105 +1,32 @@
 import { confirmInventoryChange } from './utils/confirmInventoryChange';
 import React, { Component } from 'react';
-import { Card, Col, Container, Form, Row, Spinner } from 'react-bootstrap/';
-import { TextField, Collapse } from '@mui/material';
-import MUIButton from '@mui/material/Button';
-import { VerifiedUser } from '@mui/icons-material';
-import Snackbar from '@mui/material/Snackbar';
-import Alert from '@mui/lab/Alert';
+import { Form } from 'react-bootstrap/';
+import { TextField } from '@mui/material';
 import { withFirebase } from '../../Firebase';
-import { AuthUserContext, withAuthorization } from '../../session';
-import PaymentForm from './components/creditcard';
-import * as ROLES from '../../constants/roles';
 import { runTransaction } from 'firebase/database';
 import GroupRentalPicker from './GroupRentalPicker';
 import StaffWaiverPicker from '../StaffWaiverPicker';
 import { searchRentalWaivers } from './utils/rentalWaiverProof';
 import RenterGearChoices from './RenterGearChoices';
-import { approveGearRequest, activateVerifiedRental, depositErrors, readRentalProofs, rentalFieldDay, rentalDraftProblem, pendingRentalMessage } from './utils/rentalActivation';
+import { approveGearRequest, activateVerifiedRental, validReceiptReference, readRentalProofs, rentalFieldDay, rentalDraftProblem, pendingRentalMessage } from './utils/rentalActivation';
 import { availableRentalUnits, heldCount, rentalInventoryCount } from './utils/rentalGear';
 import { readBirthdayGroupProof, verifyBirthdayGroup } from './utils/birthdayGroupVerification';
 import { applyBirthdayRentalChange, availableDeskUnits, futureBirthdayHold } from './utils/birthdayHolds';
 import { playerRentalMatch } from './utils/checkInRenter';
 import { mergeRentalRoster, rentalGroupSource } from './utils/groupRentalRoster';
-import {
-    formatCreditCardNumber,
-    formatCVC,
-    formatExpirationDate,
-} from "../../constants/formatcard";
-import { styled } from '@mui/material/styles';
-import { FormControlLabel } from '@mui/material';
 import './rentals.css';
-import {
-    FormControl,
-    FormGroup,
-    Checkbox,
-    Typography,
-    Paper
-} from '@mui/material';
+import './RentalAssignment.css';
 import { v4 as uuid } from 'uuid';
-import { IconButton } from '@mui/material';
-import { Remove, Add } from '@mui/icons-material';
-import { CheckCircle } from '@mui/icons-material';
 
 const INITIAL_STATE = {
-    search: "",
-    showAddParticipant: false,
-    participants: [],
-    rentals: [],
-    participantsRentals: [],
-    rentalIndex: "",
-    rentalsError: null,
-    index: "",
-    newForm: null,
-    createdIndex: "",
-    //Create form info
-    rentalName: '',
-    numParticipants: '',
-    showComplete: false,
-    checked: false,
-    //Create form errors
-    cvcError: null,
-    expiryError: null,
-    nameError: null,
-    numberError: null,
-    zipcodeError: null,
-    rentalnameError: null,
-    numparticipantsError: null,
-    //Credit card stuff to hold for renting
-    cvc: '',
-    expiry: '',
-    name: '',
-    number: '',
-    zipcode: '',
-    addingParticipant: false,
-    submitting: false,
-    checkInGroup: null,
-    excludedEntries: [],
-    clearedInitialGroup: false,
-    existingRental: null,
-    receipt: '',
-    manualName: '',
+    participants: [], rentalsError: null, createdIndex: '',
+    rentalName: '', numParticipants: '',
+    holdConfirmed: false,
+    submitting: false, checkInGroup: null, excludedEntries: [],
+    clearedInitialGroup: false, existingRental: null,
+    receipt: '', manualName: '', source: 'waiver',
+    custom: false, rentalQuantities: {}, oneEach: {},
 };
-
-const StyledToggle = styled(FormControlLabel)({
-    marginLeft: '10px',
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    padding: '4px 12px',
-    borderRadius: '20px',
-    '& .MuiFormControlLabel-label': {
-        color: 'var(--usaw-light-ink, #fff)',
-        fontSize: '0.9rem',
-        marginLeft: '8px'
-    },
-    '& .MuiSwitch-root': {
-        '& .MuiSwitch-track': {
-            backgroundColor: '#666'
-        },
-        '& .MuiSwitch-thumb': {
-            backgroundColor: '#fff'
-        }
-    }
-});
 
 class RentalReservationError extends Error {}
 
@@ -134,7 +61,7 @@ async function saveRentalForm(firebase, form, reservations, player, proofReview,
         if (existing) {
             if (existing[1].createRequestId === form.createRequestId && existing[1].requestedUnits &&
                 existing[1].requestedUnits !== form.requestedUnits) {
-                problem = 'Your earlier rental was already saved with different equipment or renter assignments. Open it in Edit Forms to change the equipment.';
+                problem = 'Your earlier rental was already saved with different equipment or renter assignments. Open that rental to change the equipment.';
                 existing = null;
             }
             return undefined;
@@ -194,10 +121,6 @@ class CreateRentalForm extends Component {
         super(props);
 
         this.state = {
-            loading: true,
-            waivers: [],
-            rentalForms: [],
-            members: null,
             ...INITIAL_STATE,
             ...(props.checkedInPlayer && {
                 rentalName: props.checkedInPlayer.groupName || props.checkedInPlayer.displayName,
@@ -207,9 +130,7 @@ class CreateRentalForm extends Component {
                     ...(props.checkedInPlayer.groupId && { groupId: props.checkedInPlayer.groupId, groupEntryId: props.checkedInPlayer.groupEntryId }),
                 }],
             }),
-            selectedRentals: {},
-            rentalQuantities: {},
-            totalPrice: 0,
+            source: props.initialGroupId ? 'group' : 'waiver',
             success: false,
             successMessage: ''
         };
@@ -224,22 +145,24 @@ class CreateRentalForm extends Component {
         }
         const participants = mergeRentalRoster([], group, entries);
         if (!participants.length) return false;
+        const bringing = new Set(entries.filter(entry => entry.rentalIntent === 'bringing').map(entry => entry.id));
+        const excludedEntries = participants.filter(player => bringing.has(player.groupEntryId)).map(player => player.groupEntryId);
         this.setState({
-            participants, excludedEntries: [], existingRental: null, checkInGroup: rentalGroupSource(group), rentalName: group.name,
+            participants, excludedEntries, holdConfirmed: false, existingRental: null, checkInGroup: rentalGroupSource(group), rentalName: group.name,
             rentalRequests: Object.fromEntries(entries.map(entry => [entry.id, entry.rentalIntent])),
-            numParticipants: participants.length, rentalnameError: null, numparticipantsError: null, rentalsError: null,
+            numParticipants: participants.length - excludedEntries.length, rentalsError: null,
         });
     };
 
     clearRoster = () => {
-        this.setState({ participants: [], rentalRequests: {}, excludedEntries: [], clearedInitialGroup: true, existingRental: null, checkInGroup: null, rentalName: '', numParticipants: '', rentalsError: null });
+        this.setState({ ...INITIAL_STATE, clearedInitialGroup: true, source: 'group' });
     };
 
     includeParticipant = (entryId, include) => {
         this.setState(state => {
             const excludedEntries = include ? state.excludedEntries.filter(id => id !== entryId) : [...state.excludedEntries, entryId];
             const minimum = state.participants.length - excludedEntries.length;
-            return { excludedEntries, numParticipants: Math.max(minimum, (Number(state.numParticipants) || 0) + (include ? 1 : -1)) };
+            return { excludedEntries, holdConfirmed: false, numParticipants: Math.max(minimum, (Number(state.numParticipants) || 0) + (include ? 1 : -1)) };
         });
     };
 
@@ -254,32 +177,80 @@ class CreateRentalForm extends Component {
         this.setState(state => {
             if (state.participants.some(person => person.ref === match.ref)) return {rentalsError:'This renter is already on the form.'};
             const participants = [...state.participants,{name:match.name.trim(),ref:match.ref,waiverRef:match.ref,waiverName:match.name.trim(),isDigital:true,rentals:[]}];
-            return {participants,numParticipants:Math.max(Number(state.numParticipants)||0,participants.length),rentalsError:null};
+            return this.withRoster(state, participants);
         });
     };
 
-    requestOptions = () => Object.values(this.props.rentalOptions || {}).filter(Boolean)
-        .filter(option => Number(this.state.rentalQuantities[option.value]) > 0)
-        .map(option=>({value:option.value,label:option.label,quantity:Number(this.state.rentalQuantities[option.value])}));
-
-    includedRenters = () => {
-        const included = this.state.participants.filter(row=>!this.state.excludedEntries.includes(row.groupEntryId));
-        if (included.length === 1 && Number(this.state.numParticipants) === 1) {
-            return [{...included[0],requestedItems:this.requestOptions().map(({value,quantity})=>({value,quantity}))}];
-        }
-        return included;
+    withRoster = (state, participants) => {
+        const autoName = !state.rentalName || state.rentalName === state.participants[0]?.name;
+        const unnamed = Math.max(0, Number(state.numParticipants) - state.participants.length);
+        return {
+            participants, holdConfirmed: false,
+            rentalName: autoName ? participants[0]?.name || '' : state.rentalName,
+            numParticipants: participants.length + Math.max(0, unnamed - Math.max(0, participants.length - state.participants.length)),
+            rentalsError: null,
+        };
     };
 
-    setGearChoices = (index,requestedItems) => {
-        const selected = this.includedRenters()[index];
-        this.setState(state=>({participants:state.participants.map(row=>row.renterKey===selected.renterKey && row.ref===selected.ref && row.groupEntryId===selected.groupEntryId
-            ? {...row,requestedItems} : row)}));
+    addManual = () => {
+        if (this.saving) return;
+        const renterKey = uuid();
+        this.setState(state => {
+            const name = state.manualName.trim();
+            return name ? { ...this.withRoster(state, [...state.participants, { name, renterKey, rentals: [] }]), manualName: '' } : null;
+        });
+    };
+
+    renters = () => this.state.participants.filter(row => !this.state.excludedEntries.includes(row.groupEntryId));
+
+    // A checked option follows the roster until staff change the quantity. Do not
+    // silently limit a party to the remaining stock if the roster grows.
+    quantities = () => {
+        const counts = { ...this.state.rentalQuantities };
+        for (const [value, each] of Object.entries(this.state.oneEach)) {
+            if (each) counts[value] = this.renters().length || 1;
+        }
+        return counts;
+    };
+
+    requestOptions = () => {
+        const counts = this.quantities();
+        return Object.values(this.props.rentalOptions || {}).filter(option => option && counts[option.value] > 0)
+            .map(option => ({ ...option, quantity: counts[option.value] }));
+    };
+
+    includedRenters = () => {
+        const included = this.renters(), options = this.requestOptions();
+        const solo = included.length === 1 && Number(this.state.numParticipants) === 1;
+        return included.map(person => ({
+            ...person,
+            requestedItems: options.map(({ value, quantity }) => ({
+                value,
+                quantity: solo ? quantity : this.state.oneEach[value] ? 1 :
+                    (person.requestedItems || []).find(item => item.value === value)?.quantity || 0,
+            })).filter(item => item.quantity),
+        }));
+    };
+
+    setGearChoices = (index, requestedItems) => {
+        // Convert auto assignments to explicit choices on the first edit.
+        const assigned = this.includedRenters(), roster = this.renters();
+        this.setState({
+            participants: this.state.participants.map(person => {
+                const i = roster.indexOf(person);
+                return i < 0 ? person : i === index ? { ...person, requestedItems } : assigned[i];
+            }),
+            oneEach: {}, rentalQuantities: this.quantities(), custom: true,
+        });
     };
 
     createForm = async event => {
         event.preventDefault();
-        if (this.saving || this.props.catalogPending || !this.validateCreateForm()) return;
-        const { cvc, number, expiry, name, zipcode, rentalName, numParticipants, rentalQuantities, checkInGroup } = this.state;
+        if (this.saving || this.props.catalogPending) return;
+        const { rentalName, numParticipants, checkInGroup } = this.state;
+        const staffUid = this.props.canImportGroup && this.props.uid;
+        const transaction = staffUid ? this.state.receipt.trim() : '';
+        const rentalQuantities = this.quantities();
         let participants = this.includedRenters()
             .map(row => ({ ...row, name: row.name.trim() }));
         if ((checkInGroup || this.props.checkedInPlayer) && (!participants.length || participants.some(row => !row.name))) {
@@ -295,6 +266,8 @@ class CreateRentalForm extends Component {
         if (!selected.length) return;
         const catalog = Object.values(this.props.rentalOptions || {}).filter(Boolean);
         const labels = new Map(catalog.map(option => [String(option.value), option.label || String(option.value)]));
+        const issue = this.assignmentProblem();
+        if (issue) { this.setState({ rentalsError: issue }); return; }
         const lines = selected.map(([value, amount]) => (labels.get(value) || value) + ' · reserve ' + amount + ' (0 → ' + amount + ' on this form)');
         for (const person of participants) {
             const requests = Object.values(person.requestedItems || {}).filter(item => item?.quantity > 0);
@@ -312,9 +285,12 @@ class CreateRentalForm extends Component {
             value, itemIds: Array.from({ length: amount }, () => uuid()),
         }));
         const form = {
-            name: rentalName.trim(), size, cc: { cvc, number, expiry, name, zipcode },
-            complete:false, createRequestId:this.createRequestId, armoryVersion:1, playDate:rentalFieldDay(),
-            ...(this.state.receipt.trim() && {transaction:this.state.receipt.trim()}),
+            name: rentalName.trim(), size,
+            complete:false, createRequestId:this.createRequestId, armoryVersion:1, depositHoldVersion:1, playDate:rentalFieldDay(),
+            ...(transaction && { transaction }),
+            ...(transaction && this.state.holdConfirmed && {
+                depositHold: { reference: transaction, confirmedBy: staffUid, confirmedAt: Date.now() },
+            }),
             ...(participants.length && {participants}),
             ...(checkInGroup && { checkInGroup, participants }),
             ...(this.props.checkedInPlayer && {
@@ -368,9 +344,9 @@ class CreateRentalForm extends Component {
                 return;
             }
             this.setState({
-                ...INITIAL_STATE, rentalQuantities: {}, selectedRentals: {}, totalPrice: 0,
+                ...INITIAL_STATE, ready: result.active, savedName: rentalName.trim(),
                 success: true, createdIndex: result.key, checkInGroup,
-                successMessage: result.active ? 'Active and ready for armory pickup.' : 'Rental saved. ' + (result.pendingMessage || 'Open the form to finish verification for armory pickup.'),
+                successMessage: result.active ? 'Ready for pickup. Enter the gear numbers when you hand it out.' :  (result.pendingMessage || 'Open the form to finish verification for armory pickup.'),
             });
         } catch (error) {
             this.setState({ rentalsError: error instanceof RentalReservationError ? error.message :
@@ -378,29 +354,6 @@ class CreateRentalForm extends Component {
         } finally {
             this.saving = false;
         }
-    };
-
-    // Validate text field for createform
-    validateCreateForm() {
-        const errors = depositErrors(this.state);
-        this.setState({cvcError:null,numberError:null,expiryError:null,nameError:null,zipcodeError:null,...errors});
-        return !Object.keys(errors).length;
-    }
-
-    // Add this method to handle credit card input changes
-    handleInputChange = ({ target }) => {
-        if (target.name === "number") {
-            target.value = formatCreditCardNumber(target.value);
-        } else if (target.name === "expiry") {
-            target.value = formatExpirationDate(target.value);
-        } else if (target.name === "cvc") {
-            target.value = formatCVC(target.value);
-        }
-
-        this.setState({
-            [target.name]: target.value,
-            [`${target.name}Error`]: null
-        });
     };
 
     visit = () => {
@@ -414,393 +367,251 @@ class CreateRentalForm extends Component {
 
     availableUnits = option => availableDeskUnits({ group: this.props.rentalForms, birthdayHolds: this.props.birthdayHolds }, option, this.visit());
 
-    handleRentalSelect = (rental, quantity = 1) => {
-        this.setState(prevState => {
-            const currentQuantity = prevState.rentalQuantities[rental.value] || 0;
-            const newQuantity = Math.max(0, Math.min(currentQuantity + quantity, this.availableUnits(rental)));
-
-            const newQuantities = {
-                ...prevState.rentalQuantities,
-                [rental.value]: newQuantity
-            };
-
-            // Only mark as selected if quantity > 0
-            const newSelectedRentals = {
-                ...prevState.selectedRentals,
-                [rental.value]: newQuantity > 0
-            };
-
-            return {
-                selectedRentals: newSelectedRentals,
-                rentalQuantities: newQuantities,
-                totalPrice: this.calculateTotal(newSelectedRentals, newQuantities)
-            };
-        });
+    choose = (option, quantity, each = false) => {
+        const { value } = option;
+        const assigned = this.includedRenters(), roster = this.renters();
+        this.setState(state => ({
+            holdConfirmed: false,
+            rentalQuantities: { ...state.rentalQuantities, [value]: quantity },
+            oneEach: { ...state.oneEach, [value]: each },
+            participants: state.participants.map(person => {
+                const i = roster.indexOf(person);
+                const items = i < 0 ? person.requestedItems || [] : assigned[i].requestedItems;
+                return { ...person, requestedItems: quantity && !each ? items : items.filter(row => row.value !== value) };
+            }),
+        }));
     };
 
-    calculateTotal = (selectedRentals, quantities) => {
-        return Object.values(this.props.rentalOptions || {}).filter(Boolean).reduce((total, option) => {
-            if (selectedRentals[option.value]) {
-                const quantity = quantities[option.value] || 0;
-                return total + ((rentalPrice(option) ?? 0) * quantity);
-            }
-            return total;
-        }, 0);
+    assignmentProblem = () => {
+        const players = this.includedRenters();
+        if (this.state.receipt.trim() && !validReceiptReference(this.state.receipt.trim()))
+            return 'Check the receipt reference or clear it to save for later. Never enter card details.';
+        if (this.state.manualName.trim() && !this.state.checkInGroup) return 'Add the name you typed or clear it.';
+        if (!players.length && this.state.checkInGroup) return 'Select at least one renter from the group.';
+        if (players.some(person => !person.name.trim())) return 'Enter a name for each selected player.';
+        const size = Number(this.state.numParticipants);
+        if (!this.state.rentalName.trim() || !Number.isSafeInteger(size) || size < Math.max(1, players.length))
+            return players.length ? 'Edit the rental name or group size to include all selected players.' : 'Add a renter or enter a rental name and group size.';
+        for (const option of this.requestOptions()) {
+            if (!this.createRequestId && this.availableUnits(option) < option.quantity)
+                return 'Not enough ' + option.label + ' available. Reduce the quantity.';
+            const assigned = players.flatMap(p => p.requestedItems).filter(item => item.value === option.value)
+                .reduce((sum, item) => sum + item.quantity, 0);
+            if (assigned > option.quantity) return 'Reduce the assignments for ' + option.label + ' or add more.';
+        }
+        return '';
     };
 
-    // Add this method to your CreateRentalForm class
-    grabNewForm = (index) => {
-        // Redirect to the edit form page with the new form index
-        //this.props.history.push(`/rentals/edit/${index}`);
-    };
+    renderPlayers() {
+        const { checkedInPlayer, canImportGroup, uid, initialGroupId } = this.props;
+        const { participants, source, checkInGroup, submitting, rentalRequests, excludedEntries } = this.state;
+        if (checkedInPlayer) return <section aria-label="Checked-in player">
+            <label>Participant name
+                <input className="form-control" autoComplete="off" maxLength={120} value={participants[0]?.name || ''}
+                    onChange={event => this.setState({ participants: [{ ...participants[0], name: event.target.value }] })} />
+            </label>
+            {checkedInPlayer.groupName && <p>{checkedInPlayer.groupName}</p>}
+        </section>;
+        if (canImportGroup && checkInGroup) return <section aria-label="Imported check-in group">
+            <strong>{checkInGroup.name} · {checkInGroup.date}</strong>
+            {participants.some(p => rentalRequests[p.groupEntryId] === 'requested') &&
+                <button className="btn btn-outline-primary" type="button" onClick={() => {
+                    const excludedEntries = participants.filter(p => rentalRequests[p.groupEntryId] !== 'requested').map(p => p.groupEntryId);
+                    this.setState({ excludedEntries, holdConfirmed: false, numParticipants: participants.length - excludedEntries.length });
+                }}>Select players who requested rentals</button>}
+            {participants.map((p, i) => {
+                const selected = !excludedEntries.includes(p.groupEntryId);
+                const intent = rentalRequests[p.groupEntryId];
+                return <div className="ra-person" key={p.groupEntryId}>
+                    <label><input type="checkbox" checked={selected} aria-label={'Include renter ' + (i + 1)}
+                        onChange={e => this.includeParticipant(p.groupEntryId, e.target.checked)} /></label>
+                    <div>
+                        <input className="form-control" aria-label={'Renter ' + (i + 1) + ' name'} value={p.name}
+                            disabled={!selected} maxLength={120} autoComplete="off"
+                            onChange={e => this.setParticipantName(p.groupEntryId, e.target.value)} />
+                        {intent === 'requested' && <small>Rental requested</small>}
+                        {intent === 'bringing' && <small>Bringing own gear</small>}
+                    </div>
+                </div>;
+            })}
+            <button type="button" className="btn btn-outline-secondary" onClick={this.clearRoster}>Clear draft &amp; choose another group</button>
+        </section>;
+
+        const sources = [['waiver', 'Find player'], ['group', 'Party or group'], ['name', 'Type a name']];
+        return <section aria-label="Rental participants">
+            {canImportGroup && <div className="ra-sources" role="group" aria-label="Choose renters">
+                {sources.filter(([key]) => key !== 'group' || !participants.length).map(([key, label]) =>
+                    <button type="button" key={key} aria-pressed={source === key}
+                        disabled={key !== 'name' && Boolean(this.state.manualName.trim())}
+                        onClick={() => this.setState({ source: key, existingRental: null, rentalsError: null })}>{label}</button>)}
+            </div>}
+            {canImportGroup && source === 'group' && <GroupRentalPicker pickGroupDirectly pickupOnly={this.props.pickupOnly}
+                firebase={this.props.firebase} uid={uid} initialGroupId={this.state.clearedInitialGroup ? null : initialGroupId}
+                existingEntries={participants} disabled={submitting} onAdd={this.importRoster} onPrefill={this.importRoster} />}
+            {canImportGroup && source === 'waiver' &&
+                <StaffWaiverPicker key={participants.length} searchWaivers={this.searchWaivers} disabled={submitting} onChoose={this.addSignedRenter} />}
+            {(!canImportGroup || source === 'name') && <>
+                <label>Renter name
+                    <input className="form-control" autoComplete="off" maxLength={120} value={this.state.manualName}
+                        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); this.addManual(); } }}
+                        onChange={e => this.setState({ manualName: e.target.value })} />
+                </label>
+                <button type="button" className="btn btn-outline-primary" disabled={!this.state.manualName.trim()} onClick={this.addManual}>Add renter</button>
+                <a href="/waiver" target="_blank" rel="noreferrer">Open the field waiver</a>
+            </>}
+            {participants.map((p, i) =>
+                <div className="ra-person" key={p.ref || p.renterKey}>
+                    <strong>{p.name}</strong>
+                    <button type="button" className="btn btn-outline-secondary" aria-label={'Remove ' + p.name}
+                        onClick={() => this.setState(state => this.withRoster(state, state.participants.filter((_, index) => i !== index)))}>
+                        Remove
+                    </button>
+                </div>)}
+        </section>;
+    }
+
+    renderGear() {
+        const { catalogPending, canImportGroup, rentalOptions, birthdayHolds, availabilityIncomplete } = this.props;
+        const options = Object.values(rentalOptions || {}).filter(Boolean);
+        const visit = this.visit();
+        const future = futureBirthdayHold({ birthdayHolds }, visit.groupId, visit.date, visit.now);
+        const counts = this.quantities(), count = this.renters().length;
+        const requests = this.requestOptions();
+        const equal = requests.every(option => this.state.oneEach[option.value]);
+        return <>
+            {future && <p role="status">This party has gear reserved. Create its rental form on {visit.date}.</p>}
+            {!options.length && !catalogPending && <>
+                <p role="status">No rental equipment is listed.</p>
+                {this.props.onOpenInventory && <button className="btn btn-outline-primary" type="button"
+                    onClick={this.props.onOpenInventory}>Open rental inventory</button>}
+            </>}
+            {count > 1 && <p>Select an item for one per renter. Adjust quantities for different requests.</p>}
+            {options.map(option => {
+                const remaining = this.availableUnits(option), price = rentalPrice(option);
+                const n = counts[option.value] || 0;
+                const locked = catalogPending || !remaining || price === null;
+                let availability = remaining ? remaining + ' available' : 'Out of stock';
+                if (future) availability = 'Pickup opens on the party date';
+                else if (catalogPending) availability = 'Checking availability…';
+                else if ((!canImportGroup || availabilityIncomplete) && remaining) availability = 'Availability confirmed at checkout';
+                if (rentalInventoryCount(option.max) === null) availability = 'Inventory maximum needed';
+                else if (rentalInventoryCount(option.stock ?? 0) === null) availability = 'Inventory recount needed';
+                return <div className="ra-gear" data-selected={Boolean(n)} key={option.value}>
+                    <label>
+                        <input type="checkbox" checked={Boolean(n)} disabled={!n && locked}
+                            onChange={() => this.choose(option, n ? 0 : Math.min(remaining, count || 1), !n && remaining >= count)} />
+                        <span>
+                            <strong>{option.label}</strong>
+                            <small>{price === null ? 'Price unavailable' : '$' + price.toFixed(2)} · <span>{availability}</span></small>
+                        </span>
+                    </label>
+                    {n > 0 && <div className="ra-count">
+                        <button type="button" aria-label={'Remove one ' + option.label}
+                            onClick={() => this.choose(option, n - 1)}>−</button>
+                        <strong>{n}</strong>
+                        <button type="button" aria-label={'Add one ' + option.label} disabled={locked || n >= remaining}
+                            onClick={() => this.choose(option, n + 1)}>+</button>
+                    </div>}
+                </div>;
+            })}
+            {count > 0 && Number(this.state.numParticipants) > 1 && requests.length > 0 && (
+                !equal || this.state.custom ?
+                    <>
+                        <RenterGearChoices people={this.includedRenters()} options={requests} onChange={this.setGearChoices} disabled={this.state.submitting} />
+                        {requests.every(o => this.availableUnits(o) >= count) &&
+                            <button type="button" className="btn btn-outline-secondary" onClick={() => this.setState({
+                                oneEach: Object.fromEntries(requests.map(o => [o.value,true])), custom:false, holdConfirmed:false,
+                            })}>Reset to one each</button>}
+                    </> :
+                    <div className="ra-person">
+                        <strong>1 each · {count} {count === 1 ? 'renter' : 'renters'}</strong>
+                        <button type="button" className="btn btn-outline-secondary" onClick={() => this.setState({ custom:true })}>Change by player</button>
+                    </div>
+            )}
+        </>;
+    }
 
     render() {
-        const {
-            loading,
-            rentalName,
-            numParticipants,
-            rentalsError,
-            showAddParticipant,
-            // Add all the error states
-            rentalnameError,
-            numparticipantsError,
-            cvcError,
-            numberError,
-            expiryError,
-            nameError,
-            zipcodeError,
-            // Add credit card fields
-            number,
-            cvc,
-            expiry,
-            name,
-            zipcode,
-            selectedRentals,
-            rentalQuantities,
-            totalPrice,
-            success,
-            successMessage,
-            submitting
-        } = this.state;
-
-        const visit = this.visit();
-        const futureHold = futureBirthdayHold({ birthdayHolds: this.props.birthdayHolds }, visit.groupId, visit.date, visit.now);
-        const includedCount = this.state.participants.length - this.state.excludedEntries.length;
-        const options = Object.values(this.props.rentalOptions || {}).filter(Boolean);
-
+        const { submitting, success, successMessage, ready, createdIndex, savedName, existingRental, rentalName, numParticipants, rentalsError } = this.state;
+        const { canImportGroup, checkedInPlayer, onOpenExisting, onOpenPickup } = this.props;
+        const selected = this.requestOptions(), count = this.renters().length;
+        const total = selected.reduce((sum, o) => sum + (rentalPrice(o) ?? 0) * o.quantity, 0);
         if (success) {
-            const sourceId = this.state.checkInGroup?.id || this.props.checkedInPlayer?.playerId;
-            const assignGear = this.props.canImportGroup && this.props.onOpenExisting
-                ? () => sourceId ? this.props.onOpenExisting(this.state.createdIndex,sourceId) :
-                    this.props.onOpenExisting(this.state.createdIndex,undefined,this.createRequestId) : null;
-            return <SuccessScreen message={successMessage} onAssignGear={assignGear} fromCheckIn={Boolean(this.props.checkedInPlayer)} />;
+            const sourceId = this.state.checkInGroup?.id || checkedInPlayer?.playerId;
+            const pickup = ready && onOpenPickup;
+            return <section className="ra-card ra-success" aria-live="polite">
+                <h2>{ready ? 'Ready for pickup' : 'Saved · pickup pending'}</h2>
+                <strong>{savedName}</strong>
+                <p>{canImportGroup ? successMessage : 'See a staff member to finish pickup.'}</p>
+                {canImportGroup && (pickup || onOpenExisting) && <button type="button" className="btn btn-primary" onClick={() => {
+                    if (pickup) onOpenPickup(createdIndex, this.createRequestId);
+                    else if (sourceId) onOpenExisting(createdIndex, sourceId);
+                    else onOpenExisting(createdIndex, undefined, this.createRequestId);
+                }}>{pickup ? 'Open pickup' : ready ? 'Open rental' : 'Finish rental'}</button>}
+                {!checkedInPlayer && <button type="button" className="btn btn-outline-secondary" onClick={() => {
+                    this.createRequestId = null;
+                    this.setState({ ...INITIAL_STATE, clearedInitialGroup: true, success: false });
+                }}>Start another rental</button>}
+            </section>;
         }
-
-        return (
-            <Container>
-                <Row className="justify-content-center">
-                    <Card className="card-rental-form">
-                        <Card.Body>
-                            <h1 className="rental-form-header">New Rental Form</h1>
-                            {this.props.checkedInPlayer && <section className="rental-roster-review" aria-label="Checked-in player">
-                                <h2>{this.props.checkedInPlayer.groupName || (this.props.checkedInPlayer.playerId.startsWith('guest:') ? 'Walk-on rental' : 'Member rental')}</h2>
-                                <label>Participant name
-                                    <input className="form-control" autoComplete="off" maxLength={120} disabled={submitting}
-                                        value={this.state.participants[0]?.name || ''}
-                                        onChange={event => this.setState({ participants: [{ ...this.state.participants[0], name: event.target.value }] })} />
-                                </label>
-                            </section>}
-                            {this.props.canImportGroup && !this.props.checkedInPlayer && !this.state.checkInGroup && <GroupRentalPicker pickupOnly={this.props.pickupOnly}
-                                firebase={this.props.firebase} uid={this.props.uid} initialGroupId={this.state.clearedInitialGroup ? null : this.props.initialGroupId}
-                                existingEntries={this.state.participants} disabled={submitting} onAdd={this.importRoster} onPrefill={this.importRoster}
-                            />}
-                            {!this.props.checkedInPlayer && !this.state.checkInGroup && <section className="rental-roster-review" aria-label="Rental participants">
-                                <h2>Renters</h2>
-                                <label>Renter name<input className="form-control" type="text" maxLength={120} autoComplete="off"
-                                    value={this.state.manualName} disabled={submitting} onChange={e=>this.setState({manualName:e.target.value})}/></label>
-                                <button type="button" className="btn btn-outline-primary" disabled={submitting || !this.state.manualName.trim()}
-                                    onClick={()=>{
-                                        const renterKey=uuid();
-                                        this.setState(state=>{
-                                            const participants=[...state.participants,{name:state.manualName.trim(),renterKey,rentals:[]}];
-                                            return {participants,manualName:'',numParticipants:Math.max(Number(state.numParticipants)||0,participants.length)};
-                                        });
-                                    }}>Add renter</button>
-                                {this.props.canImportGroup && <details>
-                                    <summary>Add a renter from a signed waiver</summary>
-                                    <StaffWaiverPicker searchWaivers={this.searchWaivers} disabled={submitting} onChoose={this.addSignedRenter}/>
-                                </details>}
-                                {this.state.participants.map((person,i)=><div className="rental-roster-line" key={person.ref || person.renterKey}>
-                                    <strong>{person.name}</strong><button type="button" className="btn btn-outline-secondary" disabled={submitting}
-                                      onClick={()=>this.setState(state=>({participants:state.participants.filter((_,index)=>index!==i),
-                                          numParticipants:Math.max(1,(Number(state.numParticipants)||1)-1)}))}>
-                                      Remove {person.name}</button></div>)}
-                                <a href="/waiver" target="_blank" rel="noreferrer">Open the field waiver</a>
-                            </section>}
-                            {this.props.canImportGroup && this.state.checkInGroup && <section className="rental-roster-review" aria-label="Imported check-in group">
-                                <h2>{this.state.checkInGroup.name}</h2>
-                                <p>{includedCount} {includedCount === 1 ? 'player' : 'players'} on this rental form</p>
-                                <fieldset className="rental-roster-fields" disabled={submitting}>
-                                    <legend>Choose renters and edit their names</legend>
-                                    {this.state.participants.some(row => this.state.rentalRequests?.[row.groupEntryId] === 'requested') && <button
-                                        className="btn btn-outline-primary" type="button" disabled={submitting} onClick={() => {
-                                            const excludedEntries = this.state.participants.filter(row => this.state.rentalRequests[row.groupEntryId] !== 'requested')
-                                                .map(row => row.groupEntryId);
-                                            this.setState({ excludedEntries, numParticipants: this.state.participants.length - excludedEntries.length });
-                                        }}>Select players who requested rentals</button>}
-                                    {this.state.participants.map((player, index) => {
-                                        const included = !this.state.excludedEntries.includes(player.groupEntryId);
-                                        return <div className="rental-roster-line" key={player.groupEntryId}>
-                                            <label className="rental-roster-choice">
-                                                <input type="checkbox" checked={included} aria-label={'Include renter ' + (index + 1)}
-                                                    onChange={event => this.includeParticipant(player.groupEntryId, event.target.checked)} />
-                                                Renter {index + 1}{this.state.rentalRequests?.[player.groupEntryId] === 'requested' ? ' · Rental requested' :
-                                                    this.state.rentalRequests?.[player.groupEntryId] === 'bringing' ? ' · Bringing own gear' : ''}
-                                            </label>
-                                            <input className="form-control" aria-label={'Renter ' + (index + 1) + ' name'}
-                                                value={player.name} disabled={!included} maxLength={120} autoComplete="off"
-                                                onChange={event => this.setParticipantName(player.groupEntryId, event.target.value)} />
-                                        </div>;
-                                    })}
-                                </fieldset>
-                                <button type="button" className="btn btn-outline-secondary" disabled={submitting} onClick={this.clearRoster}>Remove imported group</button>
-                            </section>}
-                            {this.props.canImportGroup && this.props.onOpenExisting && this.state.existingRental && <button
-                                type="button" className="btn btn-outline-primary" disabled={submitting}
-                                onClick={() => this.props.onOpenExisting(this.state.existingRental.key, this.state.existingRental.groupId)}
-                            >Open existing rental form</button>}
-                            <Form onSubmit={this.createForm} className="rental-form">
-                                <div className="rental-form-fields">
-                                    <TextField
-                                        className="rental-form-input"
-                                        label="Rental Name"
-                                        value={rentalName}
-                                        onChange={(e) => this.setState({ rentalName: e.target.value })}
-                                        disabled={submitting}
-                                        error={!!rentalnameError}
-                                        helperText={rentalnameError}
-                                        required
-                                        sx={{
-                                            backgroundColor: 'transparent',
-                                            borderRadius: '4px',
-                                            marginBottom: '1rem'
-                                        }}
-                                    />
-                                    <TextField
-                                        className="rental-form-input"
-                                        label="Number of Participants"
-                                        type="number"
-                                        inputProps={{ min: includedCount || 1, step: 1 }}
-                                        value={numParticipants}
-                                        onChange={(e) => this.setState({ numParticipants: e.target.value })}
-                                        disabled={submitting}
-                                        error={!!numparticipantsError}
-                                        helperText={numparticipantsError}
-                                        required
-                                        sx={{
-                                            backgroundColor: 'transparent',
-                                            borderRadius: '4px',
-                                            marginBottom: '1rem'
-                                        }}
-                                    />
-                                    <Paper elevation={3} className="rental-options-section">
-                                        <Typography variant="h6" className="rental-options-header">
-                                            Select Rental Equipment
-                                        </Typography>
-                                        {futureHold && <p role="status">This party has gear reserved. Create its rental form on {visit.date}.</p>}
-                                        <FormControl component="fieldset" className="rental-options-group">
-                                            <FormGroup>
-                                                {!options.length && !this.props.catalogPending && <div>
-                                                    <p role="status">No rental equipment is listed.</p>
-                                                    {this.props.onOpenInventory && <button type="button" className="btn btn-outline-primary"
-                                                        onClick={this.props.onOpenInventory}>Open rental inventory</button>}
-                                                </div>}
-                                                {options.map(option => {
-                                                    const remaining = this.availableUnits(option);
-                                                    const price = rentalPrice(option);
-                                                    let availability = remaining ? remaining + ' available' : 'Out of stock';
-                                                    if (futureHold) availability = 'Pickup opens on the party date';
-                                                    else if (this.props.catalogPending) availability = 'Checking availability…';
-                                                    else if ((!this.props.canImportGroup || this.props.availabilityIncomplete) && remaining) availability = 'Availability confirmed at checkout';
-                                                    if (rentalInventoryCount(option.max) === null) {
-                                                        availability = 'Inventory maximum needed';
-                                                    } else if (rentalInventoryCount(option.stock ?? 0) === null) {
-                                                        availability = 'Inventory recount needed';
-                                                    }
-                                                    return <div key={option.value} className="rental-option-item">
-                                                        <FormControlLabel
-                                                            control={
-                                                                <Checkbox
-                                                                    checked={!!selectedRentals[option.value]}
-                                                                    onChange={() => this.handleRentalSelect(option, 1)}
-                                                                    disabled={submitting || this.props.catalogPending || !remaining || price === null}
-                                                                />
-                                                            }
-                                                            label={
-                                                                <div className="rental-option-label">
-                                                                    <span>{option.label}</span>
-                                                                    <span className="rental-option-price">
-                                                                        {price === null ? 'Price unavailable' : '$' + price.toFixed(2)}
-                                                                    </span>
-                                                                </div>
-                                                            }
-                                                        />
-                                                        {selectedRentals[option.value] && (
-                                                            <div className="rental-quantity-controls">
-                                                                <IconButton
-                                                                    size="small" aria-label={'Remove one ' + option.label}
-                                                                    onClick={() => this.handleRentalSelect(option, -1)}
-                                                                    disabled={submitting}
-                                                                >
-                                                                    <Remove />
-                                                                </IconButton>
-                                                                <Typography variant="body1">
-                                                                    {rentalQuantities[option.value] || 0}
-                                                                </Typography>
-                                                                <IconButton
-                                                                    size="small" aria-label={'Add one ' + option.label}
-                                                                    onClick={() => this.handleRentalSelect(option, 1)}
-                                                                    disabled={
-                                                                        submitting ||
-                                                                        rentalQuantities[option.value] >= remaining
-                                                                    }
-                                                                >
-                                                                    <Add />
-                                                                </IconButton>
-                                                            </div>
-                                                        )}
-                                                        <Typography variant="caption" color="textSecondary">
-                                                            {availability}
-                                                        </Typography>
-                                                    </div>;
-                                                })}
-                                            </FormGroup>
-                                        </FormControl>
-                                        <div className="rental-total">
-                                            <Typography variant="h6">
-                                                Total: ${totalPrice.toFixed(2)}
-                                            </Typography>
-                                        </div>
-                                    </Paper>
-                                    {this.includedRenters().length > 0 && Number(numParticipants)>1 &&
-                                        <RenterGearChoices people={this.includedRenters()} options={this.requestOptions()}
-                                            onChange={this.setGearChoices} disabled={submitting}/>}
-                                    <TextField label="Receipt / transaction number" value={this.state.receipt} disabled={submitting}
-                                        onChange={event=>this.setState({receipt:event.target.value})} inputProps={{maxLength:120}}
-                                        helperText="A receipt and a current signed waiver for every renter release the form to the armory." />
-                                    <PaymentForm
-                                        handleInputChange={this.handleInputChange}
-                                        cvc={cvc}
-                                        expiry={expiry}
-                                        name={name}
-                                        number={number}
-                                        zipcode={zipcode}
-                                        cvcError={cvcError}
-                                        expiryError={expiryError}
-                                        nameError={nameError}
-                                        numberError={numberError}
-                                        zipcodeError={zipcodeError}
-                                    />
-                                    <div className="rental-form-submit">
-                                        <MUIButton
-                                            type="submit"
-                                            variant="contained"
-                                            color="primary"
-                                            endIcon={<VerifiedUser />}
-                                            className="submit-button"
-                                            disabled={submitting || this.props.catalogPending || totalPrice === 0}
-                                        >
-                                            {submitting ? (
-                                                <>
-                                                    <Spinner
-                                                        animation="border"
-                                                        size="sm"
-                                                        className="rental-submit-spinner"
-                                                    />
-                                                    Creating Rental Form...
-                                                </>
-                                            ) : `Create Rental ($${totalPrice.toFixed(2)})`}
-                                        </MUIButton>
-                                    </div>
-                                    {submitting && (
-                                        <p className="rental-submit-status">
-                                            Creating the rental form now. Please keep this screen open and do not tap the button again.
-                                        </p>
-                                    )}
-                                </div>
-                            </Form>
-                        </Card.Body>
-                    </Card>
-                </Row>
-
-                <Snackbar
-                    open={rentalsError !== null}
-                    autoHideDuration={6000}
-                    onClose={() => this.setState({ rentalsError: null })}
-                >
-                    <Alert
-                        onClose={() => this.setState({ rentalsError: null })}
-                        severity="error"
-                    >
-                        {rentalsError}
-                    </Alert>
-                </Snackbar>
-            </Container>
-        );
+        const problem = this.assignmentProblem();
+        const staff = Boolean(canImportGroup && this.props.uid);
+        const reference = this.state.receipt.trim();
+        const validReceipt = Boolean(reference && validReceiptReference(reference));
+        return <div className="ra-shell">
+            <div className="ra-grid">
+                <fieldset className="ra-card" disabled={submitting}>
+                    <h2><span>1</span> Who’s renting? {count > 0 && <small>{count} selected</small>}</h2>
+                    {this.renderPlayers()}
+                    {canImportGroup && onOpenExisting && existingRental && <button type="button" className="btn btn-primary"
+                        onClick={() => onOpenExisting(existingRental.key, existingRental.groupId)}>Open existing rental form</button>}
+                    <details className="ra-extra">
+                        <summary>{count ? 'Edit rental name or group size' : 'Reserve before adding names'}</summary>
+                        <label>Rental Name
+                            <input className="form-control" value={rentalName} maxLength={120}
+                                onChange={e => this.setState({ rentalName: e.target.value })} />
+                        </label>
+                        <label>Number of Participants
+                            <input className="form-control" type="number" inputMode="numeric" min={count || 1} step="1" value={numParticipants}
+                                onChange={e => this.setState({ numParticipants: e.target.value })} />
+                        </label>
+                    </details>
+                </fieldset>
+                <fieldset disabled={submitting} className="ra-card">
+                    <h2><span>2</span> Choose gear</h2>
+                    {this.renderGear()}
+                </fieldset>
+            </div>
+            <Form onSubmit={this.createForm} className="ra-card card-rental-form">
+                <h2><span>3</span> Confirm rental</h2>
+                {staff && selected.length > 0 && <fieldset disabled={submitting} className="ra-payment">
+                    <TextField label="Receipt / transaction number" value={this.state.receipt} autoComplete="off"
+                        error={Boolean(reference && !validReceipt)} helperText="Use the terminal reference only. Never enter card details."
+                        onChange={e => this.setState({ receipt:e.target.value, holdConfirmed:false })} inputProps={{maxLength:120}} />
+                    <label className="ra-hold">
+                        <input type="checkbox" disabled={!validReceipt} checked={this.state.holdConfirmed}
+                            onChange={e => this.setState({holdConfirmed:e.target.checked})}/>
+                        I verified the deposit hold on the payment terminal.
+                    </label>
+                </fieldset>}
+                <div className="ra-save">
+                    <div>
+                        <strong>{rentalName ? rentalName + ' · ' : ''}{count} {count === 1 ? 'renter' : 'renters'}</strong>
+                        <p aria-live="polite">{!selected.length ? 'Choose gear above to continue.' : problem ||
+                            (!staff ? 'See staff after saving to finish pickup.' :
+                              !this.state.holdConfirmed ? 'You can save now. Confirm the deposit hold before pickup.' :
+                              count !== Number(numParticipants) || this.includedRenters().some(person => !person.requestedItems.length)
+                              ? 'Pickup stays pending until each renter has gear and a verified waiver.'
+                              : 'We’ll check each renter’s waiver before pickup.')}</p>
+                    </div>
+                    <button type="submit" className="btn btn-primary" disabled={submitting || this.props.catalogPending || total === 0 || Boolean(problem)}>
+                        {submitting ? 'Saving…' : 'Create Rental ($' + total.toFixed(2) + ')'}
+                    </button>
+                </div>
+                {rentalsError && <p role="alert" className="ra-error">{rentalsError}</p>}
+            </Form>
+        </div>;
     }
 }
 
-const SuccessScreen = ({ message, onAssignGear, fromCheckIn }) => (
-    <Paper
-        elevation={3}
-        sx={{
-            p: 4,
-            textAlign: 'center',
-            maxWidth: 600,
-            margin: '40px auto',
-            backgroundColor: 'var(--admin-surface)',
-            color: 'var(--admin-text)',
-            border: '1px solid var(--admin-border)'
-        }}
-    >
-        <CheckCircle
-            sx={{
-                fontSize: 64,
-                color: 'success.main',
-                mb: 2
-            }}
-        />
-        <Typography
-            variant="h5"
-            sx={{
-                mb: 2,
-                color: 'var(--admin-text)',
-                fontWeight: 500
-            }}
-        >
-            Success!
-        </Typography>
-        <Typography
-            variant="body1"
-            sx={{
-                mb: 3,
-                color: 'var(--admin-subtext)'
-            }}
-        >
-            {message}
-        </Typography>
-        {onAssignGear && <MUIButton variant="contained" color="primary" onClick={onAssignGear}>
-            Assign rental gear
-        </MUIButton>}
-        {!fromCheckIn && <MUIButton
-            variant="contained"
-            color="primary"
-            onClick={() => window.location.reload()}
-            startIcon={<Add />}
-        >
-            Create Another Rental
-        </MUIButton>}
-    </Paper>
-);
-
-export default withFirebase(CreateRentalForm); 
+export default withFirebase(CreateRentalForm);

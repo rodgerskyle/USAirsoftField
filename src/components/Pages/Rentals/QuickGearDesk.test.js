@@ -70,3 +70,19 @@ test('a single-renter view only offers swaps and returns for that player’s col
 });
 
 afterEach(() => jest.restoreAllMocks());
+
+test('one player can return their set without returning anyone else’s gear', () => {
+    const unit = number => ({id:number, value:'mask', label:'Mask', number, issuedAt:1700000000000});
+    const form = {key:'0', complete:true, armoryVersion:1, participants:[
+        {name:'Avery', rentals:[unit('12'), unit('112')]}, {name:'Lee', rentals:[unit('31')]},
+    ]};
+    render(<QuickGearDesk form={form} firebase={{}} initialTag="12" />);
+    expect(screen.getByText(/Mask #12/)).toBeVisible();
+    expect(screen.queryByText(/Mask #112/)).toBeNull();
+    expect(screen.queryByText('Return 2 items for Avery')).toBeNull();
+    fireEvent.click(screen.getByText('Show all gear'));
+    fireEvent.click(screen.getByText('Return 2 items for Avery'));
+    expect(screen.getByText('Avery · Mask #112')).toBeVisible();
+    expect(screen.queryByText(/Lee/)).toBeNull();
+    expect(screen.getByRole('button', {name:'Confirm return'})).toBeVisible();
+});

@@ -70,3 +70,74 @@ test('a named standalone digital renter can link their renewal on the same activ
     expect(current.participants[0].rentals).toEqual(participant.rentals);
     expect(current.activatedAt).toBe(now-90000);
 });
+
+function setupHoldEditor(fields={}) {
+    jest.clearAllMocks();
+    const db = {form:{key:'4',createRequestId:'party',name:'Party',size:1,complete:false,
+        participants:[{name:'Lee',ref:'waiver'}], available:[], ...fields}};
+    const editor = ()=><RentalIntakeEditor firebase={{rentalGroup:()=> 'rental-4'}} uid="staff" form={db.form}/>;
+    runTransaction.mockImplementation(async (_,apply)=>{
+        const next=apply(db.form);
+        if(next) db.form=next;
+        return {committed:!!next,snapshot:{val:()=>db.form}};
+    });
+    verifyRentalWaivers.mockResolvedValue([]);
+    const {rerender} = render(editor());
+    return {db,refresh:()=>rerender(editor()),
+        receipt:screen.getByLabelText('Receipt / transaction number'),
+        check:screen.getByLabelText('I verified the deposit hold on the payment terminal.'),
+        save:screen.getByRole('button',{name:'Save rental details'})};
+}
+
+test('a receipt edit resets confirmation and a new hold records the staff member, time and exact reference only',async()=>{
+    const {db,refresh,receipt,check,save}=setupHoldEditor({transaction:'T1'});
+    fireEvent.click(check);
+    expect(check).toBeChecked();
+    fireEvent.change(receipt,{target:{value:' T2 '}});
+    expect(check).not.toBeChecked();
+    fireEvent.click(check);
+    fireEvent.click(save);
+    await waitFor(()=>expect(save).toBeEnabled());
+    expect(db.form).toMatchObject({transaction:'T2',depositHoldVersion:1,complete:false,
+        depositHold:{confirmedAt:expect.any(Number),confirmedBy:'staff',reference:'T2'}});
+    expect(db.form).not.toHaveProperty('cc');
+    refresh();
+    expect(screen.getByText(/Deposit hold confirmed/)).toBeVisible();
+    expect(screen.queryByLabelText('Receipt / transaction number')).toBeNull();
+});
+
+test('card-like input blocks saving even without confirmation',async()=>{
+    const {receipt,check,save}=setupHoldEditor();
+    expect(check).toBeDisabled();
+    fireEvent.change(receipt,{target:{value:'1111 2222 3333 4444'}});
+    expect(check).toBeDisabled();
+    fireEvent.click(save);
+    expect(await screen.findByRole('status')).toHaveTextContent('Never enter card details.');
+    expect(runTransaction).not.toHaveBeenCalled();
+});
+
+test('another desk changing the receipt invalidates the hold on save and live refresh',async()=>{
+    const {db,refresh,receipt,check,save}=setupHoldEditor({transaction:'T1'});
+    fireEvent.click(check);
+    db.form={...db.form,transaction:'T2'};
+    fireEvent.click(save);
+    expect(await screen.findByRole('status')).toHaveTextContent('Reopen it and try again.');
+    expect(db.form.depositHold).toBeUndefined();
+    refresh();
+    expect(receipt).toHaveValue('T2');
+    expect(check).not.toBeChecked();
+});
+
+test('a malformed hold on an open loan can be reviewed without changing any issued equipment',async()=>{
+    const participants=[{name:'Lee',rentals:[{id:'v1',value:'vest',number:'8',issuedAt:1000}]}];
+    const {db,receipt,check,save}=setupHoldEditor({complete:true,participants,transaction:'T1',
+        depositHold:{reference:'T2',confirmedAt:1000,confirmedBy:'other'}});
+    fireEvent.change(receipt,{target:{value:'T2'}});
+    fireEvent.click(save);
+    expect(runTransaction).not.toHaveBeenCalled();
+    fireEvent.click(check);
+    fireEvent.click(save);
+    await waitFor(()=>expect(save).toBeEnabled());
+    expect(db.form).toMatchObject({complete:true,transaction:'T2',depositHold:{confirmedBy:'staff',reference:'T2'}});
+    expect(db.form.participants).toEqual(participants);
+});

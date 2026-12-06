@@ -1,14 +1,13 @@
 import React, { useState, useRef } from 'react';
 import '../../../App.css';
 import { withFirebase } from '../../Firebase';
-import { Avatar, List, ListItem, ListItemAvatar, ListItemText, TextField, Typography, Button, IconButton, Paper, CircularProgress, Snackbar } from '@mui/material';
-import { Contacts, AssignmentTurnedIn, ArrowBack, VerifiedUser, Warning, Delete } from '@mui/icons-material';
+import { TextField, Typography, Button, Paper, CircularProgress, Snackbar } from '@mui/material';
+import { ArrowBack } from '@mui/icons-material';
 import MuiAlert from '@mui/lab/Alert';
-import logo from '../../../assets/usairsoft-small-logo.png';
 import { v4 as uuid } from 'uuid';
 import { runTransaction } from 'firebase/database';
-import EmptyState from './components/EmptyState';
-import { GearScan, QuickGearDesk } from './QuickGearDesk';
+import RentalFinder, { matchesGear } from './RentalFinder';
+import { QuickGearDesk } from './QuickGearDesk';
 import { releaseUnissuedBirthdayClaim } from './utils/birthdayHolds';
 import { gearRows, reservationCounts } from './utils/rentalGear';
 import { archiveClosedGear, reservedGearReview } from './utils/closedGearReceipt';
@@ -24,8 +23,6 @@ const isSelected = (form, identity) => matchesRental(form, identity) && (!identi
 const hasPickupHistory = (form, rows = gearRows(form)) => rows.some(row => row.physicallyIssued || row.checked) ||
     rentalRows(form.gearHistory).some(entry => ['issue', 'swap', 'return'].includes(entry.action));
 const owesGear = rows => rows.some(row => row.physicallyIssued && !row.checked);
-const hasNumber = (row, term) => Boolean(term && (row.number.toLowerCase() === term ||
-    row.previousNumbers?.some(item => item.number.toLowerCase() === term)));
 
 async function closeRental(firebase, key, expected, discard, review) {
     const fallbackId = uuid();
@@ -125,7 +122,7 @@ const ReturnForm = (props) => {
         setReviewedRelease(null);
         setComplete(false);
         setEmail('');
-        const matched = gearRows(rentalForms[selectedIndex]).some(row => hasNumber(row, query.trim().toLowerCase()));
+        const matched = gearRows(rentalForms[selectedIndex]).some(row => matchesGear(row, query.trim().toLowerCase()));
         setNumberFilter(matched ? query.trim() : '');
         setSelection({ key: rentalForms[selectedIndex].key, identity: returnIdentity(rentalForms[selectedIndex]) });
     };
@@ -142,9 +139,10 @@ const ReturnForm = (props) => {
         setError(null);
         setSuccess(false);
         try {
-            const review = {...reservations, signature: discard ? reservations.signature : (reviewedRelease || '')};
+            const review = discard ? reservations : { ...complete, signature: reviewedRelease || '' };
             const receipt = await closeRental(firebase, form.key, discard ? returnIdentity(form) : selection.identity, discard, review);
             setSelection(null);
+            setQuery('');
             setComplete(false);
             setEmail('');
             const saved = discard ? 'Rental form discarded.' : 'Rental return completed.';
@@ -159,7 +157,7 @@ const ReturnForm = (props) => {
                     message = saved + ' Receipt delivery could not be confirmed.';
                 }
             }
-            setSuccessMessage(message);
+            setSuccessMessage(form.depositHold ? message + ' Review and release the hold on the payment terminal. Reference: ' + receipt.receipt : message);
             setSuccess(true);
         } catch (failure) {
             setError(failure.message || 'Unable to close the rental. Refresh the rental desk.');
@@ -177,101 +175,32 @@ const ReturnForm = (props) => {
         }
 
         setReviewedRelease(null);
-        setComplete(true);
+        setComplete(unissued);
     };
 
-    // Main render for form list
-    const term = query.trim().toLowerCase();
-    const filteredForms = rentalForms.filter(form => !term || String(form.name || '').toLowerCase().includes(term) ||
-        gearRows(form).some(row => row.name.toLowerCase().includes(term) || hasNumber(row, term)));
     const renderFormList = () => (
-        <div className="rental-return-container">
-            <h2 className="section-header">Rental swaps &amp; returns</h2>
-            <div className="rental-form-search"><label>Find group, renter, or equipment number
-                <input className="form-control" autoComplete="off" value={query} onChange={event => setQuery(event.target.value)} /></label>
-                <GearScan onScan={setQuery} />
-            </div>
-            {term && !filteredForms.length && <p role="status">No matching open rentals.</p>}
-            {rentalForms?.length > 0 ? (
-                <Paper elevation={3} className="return-rental-forms-list">
-                    <List>
-                        {filteredForms.map(form => (
-                            <RentalFormListItem
-                                key={form.key}
-                                form={form}
-                                onSelect={() => handleFormSelect(rentalForms.indexOf(form))}
-                                onDelete={() => finish(form, true)}
-                            />
-                        ))}
-                    </List>
-                </Paper>
-            ) : (
-                <EmptyState />
-            )}
-        </div>
+        <RentalFinder returning forms={rentalForms} query={query} setQuery={setQuery} busy={loading}
+            canDiscard={form => (form.size == null || !form.complete) && !hasPickupHistory(form)}
+            discard={form => finish(form, true)}
+            onSelect={form => handleFormSelect(rentalForms.indexOf(form))} />
     );
-
-    // Individual form list item
-    const RentalFormListItem = ({ form, onSelect, onDelete }) => {
-        // if (!form.complete && form.size) return null;
-
-        if (form.size == null && !hasPickupHistory(form)) {
-            return (
-                <ListItem className="corrupted-form-item">
-                    <ListItemAvatar>
-                        <Avatar className="warning-avatar">
-                            <Warning />
-                        </Avatar>
-                    </ListItemAvatar>
-                    <ListItemText
-                        primary={form.name}
-                        secondary="Incomplete rental form"
-                    />
-                    <IconButton aria-label="Discard damaged rental form" disabled={loading} onClick={onDelete} color="error">
-                        <Delete />
-                    </IconButton>
-                </ListItem>
-            );
-        }
-
-        return (
-            <ListItem className="rental-form-item">
-                <ListItemAvatar>
-                    <Avatar className="form-avatar">
-                        <Contacts />
-                    </Avatar>
-                </ListItemAvatar>
-                <ListItemText
-                    primary={form.name}
-                    secondary={form.size == null ? 'Review issued equipment' : `${form.size} participants`}
-                />
-                {!form.complete && !hasPickupHistory(form) &&
-                    <IconButton aria-label={'Discard rental reservation for ' + form.name} disabled={loading} onClick={onDelete} color="error">
-                        <Delete />
-                    </IconButton>}
-                <IconButton aria-label={'Return rental for ' + form.name} disabled={loading} onClick={onSelect} color="primary">
-                    <AssignmentTurnedIn />
-                </IconButton>
-            </ListItem>
-        );
-    };
 
     // Form completion view
     const renderCompletion = () => (
-        <Paper elevation={3} className="completion-container">
+        <Paper elevation={3} className="rental-close-review">
             <Typography variant="h4" className="completion-title">
                 Complete rental return
             </Typography>
             <Typography variant="body1">Close the rental for {rentalForms[index].name || 'this group'}.</Typography>
-            {unissued.returned.length > 0 && <><p>Archive the following returns and release any stock still reserved on this form.</p>
-                <ul>{unissued.returned.map((line, i) => <li key={i}>{line}</li>)}</ul></>}
+            {complete.returned.length > 0 && <><p>Save these returns and release any remaining reservations.</p>
+                <ul>{complete.returned.map((line, i) => <li key={i}>{line}</li>)}</ul></>}
             <Typography variant="body1" className="completion-text">
-                Enter an email to send a receipt (optional).
+                Email receipt (optional)
             </Typography>
-            {unissued?.signature && <label className="rental-reserve-confirm"><input type="checkbox"
-                checked={reviewedRelease === unissued.signature}
-                onChange={event => setReviewedRelease(event.target.checked ? unissued.signature : null)} />
-                Release unissued reservations ({unissued.labels.join(', ')}).
+            {complete.signature && <label className="rental-reserve-confirm"><input type="checkbox"
+                checked={reviewedRelease === complete.signature}
+                onChange={event => setReviewedRelease(event.target.checked ? complete.signature : null)} />
+                Release unissued reservations ({complete.labels.join(', ')}).
             </label>}
             <TextField
                 fullWidth
@@ -287,12 +216,12 @@ const ReturnForm = (props) => {
                 color="primary"
                 onClick={() => finish(rentalForms[index], false)}
                 className="complete-button"
-                disabled={loading || Boolean(unissued?.signature && reviewedRelease !== unissued.signature)}
+                disabled={loading || Boolean(complete.signature && reviewedRelease !== complete.signature)}
             >
                 {loading ? <CircularProgress size={32} color="inherit" /> : 'Confirm rental close'}
             </Button>
             <Button type="button" disabled={loading} onClick={() => { setComplete(false); setReviewedRelease(null); }}>Cancel</Button>
-            <img src={logo} alt="US Airsoft logo" className="company-logo" />
+
         </Paper>
     );
 
@@ -307,9 +236,7 @@ const ReturnForm = (props) => {
                 >
                     Back
                 </Button>
-                <Typography variant="h6" color="text.primary">
-                    Transaction #{rentalForms[index]?.transaction}
-                </Typography>
+
             </div>
 
             <Paper elevation={3} className="rentals-table-container">
@@ -317,9 +244,13 @@ const ReturnForm = (props) => {
                     Group: {rentalForms[index]?.name}
                 </Typography>
                 <QuickGearDesk key={JSON.stringify(selection)} form={rentalForms[index]} firebase={firebase} initialTag={numberFilter} />
-                <Button variant="contained" color="primary" endIcon={<VerifiedUser />} onClick={handleValidateAndComplete}>
-                    Complete Form
-                </Button>
+                <div className="rental-close-action">
+                    {owesGear(gearRows(rentalForms[index]))
+                        ? <p>Return the equipment still with players before closing this form.</p>
+                        : <p>Finished with this entire rental? Review and close it.</p>}
+                    <Button variant="outlined" disabled={owesGear(gearRows(rentalForms[index]))}
+                        onClick={handleValidateAndComplete}>Complete Form</Button>
+                </div>
             </Paper>
         </div>
     );

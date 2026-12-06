@@ -1,0 +1,58 @@
+.ra-shell { max-width: 72rem; margin: auto; color: var(--admin-text); }
+.ra-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: .9rem; align-items: start; }
+.ra-card, .ra-card.card-rental-form {
+    margin: 0 0 .9rem; padding: clamp(.85rem, 2vw, 1.35rem);
+    min-width: 0; border: 1px solid var(--admin-border); border-radius: .9rem;
+    background: var(--admin-surface); color: var(--admin-text); overflow-wrap: anywhere;
+}
+.ra-card fieldset { min-width: 0; }
+.ra-card h2 { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; font-size: 1.26rem; font-weight: 750; margin-bottom: 1rem; }
+.ra-card h2 > span {
+    display: inline-grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%;
+    background: #134898; color: #fff; font-size: 1rem;
+}
+.ra-card h2 small { margin-left: auto; }
+.ra-card h3 { font-size: 1.1rem; }
+.ra-card small { display: block; font-size: .9rem; color: var(--admin-subtext); }
+.ra-card :is(button, summary, input:not([type=checkbox])) { min-height: 44px; font-size: 1rem; }
+.ra-card :is(input, .btn) { max-width: 100%; }
+.ra-card input[type=checkbox] { width: 1.28rem; height: 1.28rem; flex: none; accent-color: #2674d4; }
+.ra-card [data-waiver-name] { display: block; width: 100%; border: 1px solid var(--admin-border-strong); padding: .45rem; border-radius: .4rem; color: var(--admin-text); background: var(--admin-surface-muted); }
+.ra-card section > label, .ra-card details > label, .ra-card [data-waiver-picker] label { width: 100%; display: block; margin: .5rem 0; }
+.ra-card section > a { display: inline-block; margin-left: .7rem; }
+.ra-card :focus-visible { outline: 3px solid var(--admin-accent); outline-offset: 2px; }
+.ra-card summary { cursor: pointer; padding-top: .65rem; }
+.ra-card .group-rental-picker { border: none; padding: 0; }
+.ra-card .group-rental-picker__filters { grid-template-columns: 100%; }
+.ra-sources, .ra-count, .ra-person, .ra-save, .ra-gear, .ra-success {
+    display: flex; align-items: center; flex-wrap: wrap; gap: .55rem;
+}
+.ra-sources button, .ra-count button {
+    padding: .5rem .7rem; color: inherit; background: var(--admin-surface-muted);
+    border: 1px solid var(--admin-border-strong); border-radius: .45rem; font-weight: 650;
+}
+.ra-sources button[aria-pressed=true] { color: white; background: #134898; }
+.ra-sources button { flex-grow: 1; }
+.ra-count button { min-width: 44px; font-size: 1.2rem; }
+.ra-card button:disabled { opacity: .65; }
+.ra-person, .ra-save, .ra-extra { margin-top: .8rem; border-top: 1px solid var(--admin-border); }
+.ra-person, .ra-save { padding-top: .8rem; justify-content: space-between; }
+.ra-person > div, .ra-person > strong { flex: 1; }
+.ra-person > label { display: grid; place-items: center; min-height: 44px; width: 44px; cursor: pointer; }
+.ra-gear { border: 1px solid var(--admin-border); border-left-width: 4px; border-radius: .5rem; padding: .5rem; margin-top: .45rem; }
+.ra-gear[data-selected=true] { border-color: var(--admin-accent); }
+.ra-gear label { display: flex; align-items: center; margin: 0; min-height: 44px; gap: .65rem; flex: 1 1 10rem; cursor: pointer; }
+.ra-count { margin-left: auto; }
+.ra-save > div { flex: 1 1 20rem; }
+.ra-save p, .ra-success p { margin: .2rem 0; }
+.ra-save button { flex: 1 0 auto; }
+.ra-error { color: var(--admin-danger); margin: 1rem 0 0; font-weight: 700; }
+.ra-success { max-width: 36rem; margin: 1rem auto; }
+.ra-success :is(h2, strong, p) { flex-basis: 100%; margin: 0; }
+.ra-success .btn { margin-top: .6rem; }
+.ra-card .ra-payment {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+    gap: .8rem; margin-top: .6rem;
+}
+.ra-payment .ra-hold { display: flex; gap: .65rem; align-items: center; min-height: 44px; cursor: pointer; }
+.ra-payment .MuiInputBase-input { box-sizing: border-box; }

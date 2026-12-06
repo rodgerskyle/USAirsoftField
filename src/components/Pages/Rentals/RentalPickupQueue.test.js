@@ -14,7 +14,7 @@ const date = '2026-11-26';
 const row = {playerId:'guest:'+'a'.repeat(64),displayName:'Riley Bell',date,checkedInAt:'2026-11-26T16:12:00Z',requestedGear:'Mask and vest'};
 const proof = {status:'signed',ref:'waiver-record',signedAt:Date.now()-60000,expiresAt:Date.now()+86400000};
 const person = {ref:row.playerId,name:row.displayName,date,waiverProof:proof,rentals:[{id:'mask',value:'mask',label:'Mask',number:''},{id:'vest',value:'vest',label:'Vest',number:''}]};
-const form = {key:'42',name:'Bell rental',createRequestId:'test-request-42',armoryVersion:1,complete:true,walkOnCheckIn:{date,playerId:row.playerId},participants:[person]};
+const form = {key:'42',name:'Bell rental',createRequestId:'test-request-42',armoryVersion:1,activatedAt:1000,complete:true,walkOnCheckIn:{date,playerId:row.playerId},participants:[person]};
 const props = {firebase:{},uid:'staff-member',isAdmin:false};
 const queue = forms => <MemoryRouter><RentalPickupQueue {...props} rentalForms={forms}/></MemoryRouter>;
 
@@ -68,7 +68,7 @@ it('shows an active verified standalone rental automatically and keeps waivers a
     await waitFor(()=>expect(requestStaffFieldTool).toHaveBeenCalled());
     expect(screen.queryByText('Absent guest')).toBeNull();
     expect(screen.queryByRole('button',{name:'Confirm gear handed to Expired waiver'})).toBeNull();
-    fireEvent.click(screen.getByRole('button',{name:/Waiver review 1/}));
+    fireEvent.click(screen.getByRole('button',{name:/Desk review 1/}));
     expect(screen.getByRole('link',{name:'Verify waiver on rental form'})).toHaveAttribute('href','/dashboard/rentalform?view=edit&form=44&instance=test-request-42');
 });
 
@@ -105,4 +105,44 @@ it('resumes only a valid pickup link at sign-in',()=>{
     expect(walkOnAfterLogin('?view=edit&form=0&instance=paid-form-123',false)).toBe('/dashboard/rentalform?view=edit&form=0&instance=paid-form-123');
     expect(walkOnAfterLogin('?view=edit&form=0&instance=one&instance=two',true)).toBeNull();
     expect(walkOnAfterLogin('?view=edit&form=0&group=wrong',true)).toBeNull();
+});
+
+it('keeps a busy pickup list compact and finds a gear number from another status', async () => {
+    fieldDesk({players:[row]});
+    const solo = {...form,walkOnCheckIn:undefined,key:'9',participants:[{...person,name:'Sam'}]};
+    const out = {...solo,key:'8',participants:[{...person,name:'Pat',armoryIssuedAt:Date.now(),
+        rentals:[{...person.rentals[0],number:'006',issuedAt:Date.now()}]}]};
+    render(queue([form,solo,out]));
+    await screen.findByRole('button',{name:'Waiting 2'});
+    expect(screen.queryByLabelText(/Mask number/)).toBeNull();
+    const card=within(screen.getByRole('article',{name:'Rental for Riley Bell'}));
+    fireEvent.click(card.getByRole('button',{name:'Hand out gear'}));
+    const mask=card.getByLabelText(/Mask number/), vest=card.getByLabelText(/Vest number/);
+    fireEvent.change(mask,{target:{value:'001'}});
+    fireEvent.keyDown(mask,{key:'Enter'});
+    expect(vest).toHaveFocus();
+    fireEvent.change(vest,{target:{value:'V2'}});
+    fireEvent.keyDown(vest,{key:'Enter'});
+    expect(card.getByRole('button',{name:'Confirm gear handed to Riley Bell'})).toHaveFocus();
+    expect(issueRentalGear).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole('searchbox'),{target:{value:'006'}});
+    expect(screen.getByRole('button',{name:'Swap or return gear'})).toBeVisible();
+    expect(screen.queryByRole('article',{name:'Rental for Sam'})).toBeNull();
+});
+
+it('limits a pickup handoff to its original rental and blocks issue until setup is finished', async () => {
+    fieldDesk({players:[row]});
+    const showAll=jest.fn();
+    const focused=(rental,instance)=> <MemoryRouter><RentalPickupQueue {...props} rentalForms={[rental]}
+        initialFormKey={form.key} initialInstance={instance} onClearFocus={showAll} /></MemoryRouter>;
+    const view=render(focused(form,'replaced-rental'));
+    await screen.findByText(/No pickup for this rental/);
+    expect(screen.queryByRole('button',{name:/Confirm gear handed/})).toBeNull();
+    view.rerender(focused({...form,complete:false},form.createRequestId));
+    expect(screen.getByRole('link',{name:'Finish rental setup'})).toHaveAttribute('href', '/dashboard/rentalform?view=edit&form=42&instance=test-request-42');
+    view.rerender(focused(form,form.createRequestId));
+    await screen.findByRole('button',{name:'Confirm gear handed to Riley Bell'});
+    fireEvent.click(screen.getByRole('button',{name:'Show all rentals'}));
+    expect(showAll).toHaveBeenCalledTimes(1);
+    expect(issueRentalGear).not.toHaveBeenCalled();
 });

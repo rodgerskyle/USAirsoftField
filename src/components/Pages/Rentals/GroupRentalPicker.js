@@ -6,7 +6,7 @@ import './GroupRentalPicker.css';
 const endpoint = '/api/rental-groups';
 const kindLabel = group => group.kind === 'party' ? 'Birthday / private event' : 'Check-in group';
 
-export default function GroupRentalPicker({ firebase, uid, initialGroupId, linkedGroupId, existingEntries = [], onAdd, onPrefill, pickupOnly = false, disabled = false }) {
+export default function GroupRentalPicker({ firebase, uid, initialGroupId, linkedGroupId, existingEntries = [], onAdd, onPrefill, pickupOnly = false, disabled = false, pickGroupDirectly = false }) {
     const [query, setQuery] = useState('');
     const [date, setDate] = useState('');
     const [results, setResults] = useState(null);
@@ -90,7 +90,7 @@ export default function GroupRentalPicker({ firebase, uid, initialGroupId, linke
 
     if (!uid) return null;
     return <section className="group-rental-picker" aria-label="Import check-in players">
-        <h3>Import check-in players</h3>
+        {!pickGroupDirectly && <h3>Import check-in players</h3>}
         {!linkedGroupId && <div className="group-rental-picker__filters">
             <label>Group name or invite code
                 <input className="form-control" value={query} maxLength={80} disabled={locked} autoComplete="off"
@@ -106,7 +106,7 @@ export default function GroupRentalPicker({ firebase, uid, initialGroupId, linke
         {error && <p role="alert">{error}</p>}
         {results && !group && !linkedGroupId && <div>
             {results.groups.length ? <ul className="group-rental-picker__groups">{results.groups.map(item => <li key={item.id}>
-                <button type="button" className="btn btn-outline-secondary" disabled={locked} onClick={() => load({ id: item.id })}>
+                <button type="button" className="btn btn-outline-secondary" disabled={locked} onClick={() => load({ id: item.id }, pickGroupDirectly)}>
                     <strong>{item.name}</strong>
                     <span>{kindLabel(item)} · {item.date} · {item.memberCount} {item.memberCount === 1 ? 'player' : 'players'}</span>
                 </button>

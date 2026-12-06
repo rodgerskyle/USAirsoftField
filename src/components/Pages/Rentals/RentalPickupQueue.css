@@ -109,3 +109,41 @@
 .armory-return-confirm { flex-basis: 100%; background: var(--usaw-subtle); border-radius: .55rem; padding: 1rem; }
 .armory-return-confirm p { margin-bottom: .65rem; }
 .armory-return-confirm button { margin: 0 .5rem .25rem 0; }
+
+/* Keep the line scannable on the armory iPad. Details open on the matching renter. */
+.rental-pickup .rental-pickup__header { align-items: end; gap: .55rem; margin-bottom: .75rem; }
+.rental-pickup .armory-filter { flex: 1 1 18rem; max-width: none; margin: 0; font-weight: 700; color: var(--usaw-text); }
+.rental-pickup .armory-stages { display: flex; flex-wrap: wrap; margin: .55rem 0; gap: .4rem; }
+.rental-pickup .armory-stages button { flex: 1 0 auto; padding: .55rem .65rem; }
+.rental-pickup .armory-stages span { font-weight: 700; }
+.rental-pickup .armory-search-scope { color: var(--usaw-muted); margin: .4rem 0; }
+.rental-pickup .armory-holds > summary, .rental-pickup .armory-history > summary {
+  display: list-item; color: var(--usaw-accent); cursor: pointer; min-height: 44px; padding: .6rem .2rem; font-weight: 600;
+}
+.rental-pickup .armory-history > summary { font-size: .92rem; }
+.rental-pickup .armory-row { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .7rem; }
+.rental-pickup .armory-row > div:first-child { flex: 1 1 12rem; min-width: 0; }
+.rental-pickup .armory-row h5 { font-size: 1.2rem; font-weight: 750; }
+.rental-pickup .armory-row .rental-pickup__group { margin: .1rem 0 0; font-size: .96rem; }
+.rental-pickup .armory-summary { list-style: none; display: flex; flex-wrap: wrap; gap: .2rem 1.1rem; margin: .45rem 0 0; padding: 0; }
+.rental-pickup .armory-summary > li { min-width: 0; }
+.rental-pickup .rental-pickup__player { margin: .5rem 0; padding: .8rem; }
+.rental-pickup .rental-pickup__actions { display: flex; flex-wrap: wrap; }
+.rental-pickup .btn-link { color: var(--usaw-accent); }
+.rental-pickup .armory-numbers { grid-template-columns: repeat(auto-fit,minmax(min(100%,8rem),1fr)); }
+@media (max-width: 520px) {
+  .rental-pickup .armory-row > .btn, .rental-pickup .rental-pickup__actions .btn { width: 100%; }
+  .rental-pickup .armory-stages button { flex: 1 0 42%; }
+  .rental-pickup .armory-filter { flex-basis: 100%; }
+}
+.admin-rentals-page .rental-pickup .form-control, .admin-rentals-page .rental-finder .form-control {
+  border: 1px solid #788fa7; border-radius: .55rem; font-size: 1rem;
+}
+@media (max-width: 520px) {
+  .rental-pickup .armory-stages button { flex: 1 1 29%; flex-direction: column; padding-inline: .25rem; }
+  .rental-pickup .armory-stages button span { display: block; margin: 0; }
+  .rental-pickup .rental-pickup__header { display: grid; grid-template-columns: minmax(0,1fr) 46px; }
+  .rental-pickup .armory-refresh-label { display: none; }
+  .rental-pickup .rental-pickup__header button:last-child { grid-area: 1 / 2; width: 46px; padding: 0; }
+  .rental-pickup .rental-pickup__header button:nth-child(2):not(:last-child) { grid-column: 1 / -1; }
+}

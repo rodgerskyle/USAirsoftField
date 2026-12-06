@@ -11,10 +11,6 @@ jest.mock('../../constants/fieldStaffApi', () => ({ ...jest.requireActual('../..
 
 jest.mock('../../Firebase', () => ({ withFirebase: Component => Component }));
 jest.mock('firebase/database', () => ({ runTransaction: jest.fn() }));
-jest.mock('./components/creditcard', () => props => <div>
-    {['name', 'number', 'expiry', 'cvc', 'zipcode'].map(field =>
-        <input key={field} name={field} aria-label={'Payment ' + field} value={props[field]} onChange={props.handleInputChange} />)}
-</div>);
 jest.mock('./GroupRentalPicker', () => ({ onAdd }) => {
     const source = { id: 'group-21', name: 'Friday birthday', kind: 'party', date: '2026-11-20' };
     const rows = [
@@ -48,13 +44,14 @@ function fixture({ canImportGroup = true, groups = {}, loseFirstReceipt = false,
     return { data: () => rentals, open, openDesk, desk: openDesk() };
 }
 
-function reserveAndPay(quantity = 1, scope = screen) {
+function pickParty() {
+    fireEvent.click(screen.getByRole('button', { name: 'Party or group' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Import reviewed members' }));
+}
+
+function reserve(scope = screen) {
     const check = scope.getByRole('checkbox', { name: /Mask/ });
-    fireEvent.click(check);
-    if (quantity === 2) fireEvent.click(check);
-    for (const [key, value] of Object.entries({ name: 'Rental desk fixture', number: '4242424242424242', cvc: '123', expiry: '1128', zipcode: '96007' })) {
-        fireEvent.change(scope.getByLabelText('Payment ' + key), { target: { value } });
-    }
+    if (!check.checked) fireEvent.click(check);
     fireEvent.click(scope.getByRole('button', { name: /Create Rental \(/ }));
 }
 beforeEach(() => {
@@ -83,13 +80,13 @@ test.each(['mask', 42])('reads string counts and prices and reserves keyed item 
     const {data} = fixture({catalog});
     expect(screen.getByText('3 available')).toBeVisible();
     expect(screen.getByText('1 available')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Import reviewed members' }));
+    pickParty();
     fireEvent.click(screen.getByRole('checkbox', {name: /Mask/}));
     expect(screen.getByRole('button', {name: 'Add one Mask'})).toBeDisabled();
     expect(screen.getByRole('checkbox', {name: /Vest/})).not.toBeChecked();
     expect(screen.getByRole('button', {name: 'Create Rental ($5.50)'})).toBeEnabled();
-    reserveAndPay();
-    await screen.findByText('Success!');
+    reserve();
+    await screen.findByText('Saved · pickup pending');
     expect(data().options[2]).toEqual(catalog[2]);
     expect(data().options[8].stock).toBe(10);
     expect(data().group[0].available).toHaveLength(1);
@@ -99,15 +96,15 @@ test.each(['mask', 42])('reads string counts and prices and reserves keyed item 
 test('a reviewed birthday roster is saved with distinct stable participant IDs and no assigned gear', async () => {
     const old = { name: 'Previous rental', complete: true };
     const { data, open } = fixture({ groups: { 2: old, 7: old } });
-    fireEvent.click(screen.getByRole('button', { name: 'Import reviewed members' }));
+    pickParty();
     expect(screen.getByLabelText('Rental Name', { exact: false })).toHaveValue('Friday birthday');
-    expect(screen.getByRole('spinbutton')).toHaveValue(2);
+    expect(screen.getByLabelText('Number of Participants')).toHaveValue(2);
     const review = screen.getByRole('region', { name: 'Imported check-in group' });
     expect(within(review).getAllByDisplayValue('Fox')).toHaveLength(2);
     fireEvent.change(within(review).getByLabelText('Renter 2 name'), { target: { value: '  Fox Junior  ' } });
     expect(runTransaction).not.toHaveBeenCalled();
-    reserveAndPay(2);
-    fireEvent.click(await screen.findByRole('button', { name: 'Assign rental gear' }));
+    reserve();
+    fireEvent.click(await screen.findByRole('button', { name: 'Finish rental' }));
     const form = data().group[8];
     expect(form.checkInGroup).toEqual({ id: 'group-21', name: 'Friday birthday', kind: 'party', date: '2026-11-20' });
     expect(form.size).toBe(2);
@@ -125,8 +122,8 @@ test('a reviewed birthday roster is saved with distinct stable participant IDs a
 
 test('a form created by another desk prevents a duplicate reservation and opens its existing numeric key', async () => {
     const { data, open } = fixture({ groups: { 0: { name: 'Existing', checkInGroup: { id: 'group-21' } } } });
-    fireEvent.click(screen.getByRole('button', { name: 'Import reviewed members' }));
-    reserveAndPay();
+    pickParty();
+    reserve();
     fireEvent.click(await screen.findByRole('button', { name: 'Open existing rental form' }));
     expect(open).toHaveBeenCalledWith('0', 'group-21');
     expect(Object.keys(data().group)).toEqual(['0']);
@@ -137,22 +134,24 @@ test('manual rentals remain available and retrying an uncertain save reserves ge
     const { data } = fixture({ canImportGroup: false, loseFirstReceipt: true });
     expect(screen.queryByRole('button', { name: 'Import reviewed members' })).toBeNull();
     fireEvent.change(screen.getByLabelText('Rental Name', { exact: false }), { target: { value: 'Walk-in' } });
-    fireEvent.change(screen.getByRole('spinbutton'), { target: { value: 3 } });
-    reserveAndPay();
+    fireEvent.change(screen.getByLabelText('Number of Participants'), { target: { value: 3 } });
+    reserve();
     await screen.findByText('Failed to save the rental form. Please try again.');
     fireEvent.click(screen.getByRole('button', { name: /Create Rental \(/ }));
-    await screen.findByText('Success!');
+    await screen.findByText('Saved · pickup pending');
     expect(data().options[0].stock).toBe(1);
     expect(Object.keys(data().group)).toEqual(['0']);
     expect(data().group[0]).toMatchObject({ name: 'Walk-in', size: 3, complete: false });
+    expect(data().group[0]).not.toHaveProperty('cc');
+    expect(data().group[0]).not.toHaveProperty('depositHold');
     expect(data().group[0].participants).toBeUndefined();
     expect(data().group[0].checkInGroup).toBeUndefined();
 });
 
 test('a stock change between review and save leaves the entire reservation unapplied', async () => {
     const { data } = fixture({ stock: equipment.max });
-    fireEvent.click(screen.getByRole('button', { name: 'Import reviewed members' }));
-    reserveAndPay();
+    pickParty();
+    reserve();
     expect(await screen.findByText(/no longer enough Mask available/)).toBeVisible();
     expect(data().group).toEqual({});
     expect(data().options[0].stock).toBe(equipment.max);
@@ -160,12 +159,12 @@ test('a stock change between review and save leaves the entire reservation unapp
 
 test('staff can exclude a non-renter without losing the other player or changing the group roster', async () => {
     const { data } = fixture();
-    fireEvent.click(screen.getByRole('button', { name: 'Import reviewed members' }));
+    pickParty();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Include renter 1' }));
     expect(screen.getByLabelText('Renter 1 name')).toBeDisabled();
-    expect(screen.getByRole('spinbutton')).toHaveValue(1);
-    reserveAndPay();
-    await screen.findByText('Success!');
+    expect(screen.getByLabelText('Number of Participants')).toHaveValue(1);
+    reserve();
+    await screen.findByText('Saved · pickup pending');
     expect(data().group[0].participants).toEqual([expect.objectContaining({ groupEntryId: 'guest-entry', name: 'Fox' })]);
 });
 
@@ -176,15 +175,15 @@ test('prefills the walk-on and preserves edits and stock when check-in reverific
     const verifyWalkOn = jest.fn().mockRejectedValueOnce(new Error('Check-in lookup is offline.')).mockResolvedValue(walkOn);
     const { data, open } = fixture({ walkOn, verifyWalkOn });
     expect(screen.getByLabelText('Rental Name', { exact: false })).toHaveValue('Riley West');
-    expect(screen.getByRole('spinbutton')).toHaveValue(1);
+    expect(screen.getByLabelText('Number of Participants')).toHaveValue(1);
     expect(screen.getByRole('textbox', { name: 'Participant name' })).toHaveValue('Riley West');
     expect(screen.queryByRole('button', { name: 'Import reviewed members' })).toBeNull();
     fireEvent.change(screen.getByRole('textbox', { name: 'Participant name' }), { target: { value: '  Riley Weston  ' } });
-    reserveAndPay();
+    reserve();
     expect(await screen.findByText('Check-in lookup is offline.')).toBeVisible();
     expect(runTransaction).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /Create Rental \(/ }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Assign rental gear' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Finish rental' }));
     expect(verifyWalkOn).toHaveBeenCalledTimes(2);
     expect(data().group[0]).toMatchObject({
         name: 'Riley West', size: 1, walkOnCheckIn: { playerId: walkOn.playerId, date: walkOn.date },
@@ -198,9 +197,9 @@ test('two desks creating a rental for one walk-on on the same day reserve gear o
     const { data, desk, openDesk, open } = fixture({ walkOn, verifyWalkOn });
     const first = within(desk.container);
     const second = within(openDesk().container);
-    reserveAndPay(1, first);
-    reserveAndPay(1, second);
-    await first.findByText('Success!');
+    reserve(first);
+    reserve(second);
+    await first.findByText('Saved · pickup pending');
     fireEvent.click(await second.findByRole('button', { name: 'Open existing rental form' }));
     expect(verifyWalkOn).toHaveBeenCalledTimes(2);
     expect(runTransaction).toHaveBeenCalledTimes(2);
@@ -212,14 +211,14 @@ test('two desks creating a rental for one walk-on on the same day reserve gear o
 test('verified member starts the party rental once; a second desk reuses its gear reservation', async () => {
     const member = { playerId: 'officialABC12', displayName: 'Riley West', date: walkOn.date, groupId: 'party-1', groupName: 'Saturday party', groupKind: 'party', groupEntryId: 'member-row' };
     const { data, openDesk, open } = fixture({ walkOn: member, verifyWalkOn: jest.fn().mockResolvedValue(member) });
-    reserveAndPay();
-    expect(await screen.findByRole('button', { name: 'Assign rental gear' })).toBeVisible();
+    reserve();
+    expect(await screen.findByRole('button', { name: 'Finish rental' })).toBeVisible();
     const form = data().group[0];
     expect(form.checkInGroup).toEqual({ id: member.groupId, name: member.groupName, date: member.date, kind: 'party' });
     expect(form.playerCheckIn).toEqual({ playerId: member.playerId, date: member.date });
     expect(form.participants[0]).toMatchObject({ ref: member.playerId, groupId: member.groupId, groupEntryId: member.groupEntryId });
     const second = within(openDesk().container);
-    reserveAndPay(1, second);
+    reserve(second);
     fireEvent.click(await second.findByRole('button', { name: 'Open existing rental form' }));
     expect(open).toHaveBeenCalledWith('0', member.playerId);
     expect(data().options[0].stock).toBe(1);
@@ -255,12 +254,12 @@ test('the desk shows held units only for the linked party and retries its claim 
             } } : {});
         const { data } = fixture({ birthdayHolds: { birthday: partyWindow }, loseFirstReceipt: true });
         expect(screen.getByRole('checkbox', { name: /Mask/ })).toBeDisabled();
-        fireEvent.click(screen.getByRole('button', { name: 'Import reviewed members' }));
+        pickParty();
         expect(screen.getByText('6 available')).toBeVisible();
-        reserveAndPay(2);
+        reserve();
         await screen.findByText('Failed to save the rental form. Please try again.');
         fireEvent.click(screen.getByRole('button', { name: /Create Rental/ }));
-        await screen.findByText('Success!');
+        await screen.findByText('Saved · pickup pending');
         expect(data().birthdayHolds.birthday.items[0].claimed).toBe(2);
         expect(data().options[0].stock).toBe(2);
         expect(Object.keys(data().group)).toEqual(['0']);
@@ -280,7 +279,7 @@ test('a hold confirmed after the walk-on desk opened prevents checkout without a
         const guest = { ...walkOn, date: '2026-11-20' };
         const { data } = fixture({ birthdayHolds: { birthday: partyWindow }, displayedHolds: {},
             walkOn: guest, verifyWalkOn: jest.fn().mockResolvedValue(guest) });
-        reserveAndPay();
+        reserve();
         expect(await screen.findByText(/reserved for a birthday/i)).toBeVisible();
         expect(data().group).toEqual({});
         expect(data().options[0].stock).toBe(0);
@@ -292,7 +291,7 @@ test('staff see when a future party can turn its hold into a rental form', () =>
     const now = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-19T18:10:00Z'));
     try {
         fixture({ birthdayHolds: { birthday: partyWindow } });
-        fireEvent.click(screen.getByRole('button', { name: 'Import reviewed members' }));
+        pickParty();
         expect(screen.getByText(/Create its rental form on 2026-11-20/)).toBeVisible();
         expect(screen.getByRole('checkbox', { name: /Mask/ })).toBeDisabled();
     } finally { now.mockRestore(); }
@@ -303,8 +302,8 @@ test('a stale birthday group link cannot consume its reservation after a staff u
     requestStaffFieldTool.mockResolvedValue({ group: { id: 'group-21', date: '2026-11-20' } });
     try {
         const { data } = fixture({ birthdayHolds: { birthday: partyWindow } });
-        fireEvent.click(screen.getByRole('button', { name: 'Import reviewed members' }));
-        reserveAndPay();
+        pickParty();
+        reserve();
         expect(await screen.findByText(/birthday group or its rental hold changed/i)).toBeVisible();
         expect(data().birthdayHolds.birthday.items[0].claimed).toBe(0);
         expect(data().options[0].stock).toBe(0);
@@ -317,26 +316,78 @@ test('a stale birthday group link cannot consume its reservation after a staff u
 
 test('a declined reservation retains its reviewed quantities and updates stock only after confirmation', async () => {
     const {data} = fixture();
-    fireEvent.click(screen.getByRole('button', { name:'Import reviewed members' }));
+    pickParty();
     window.confirm.mockReturnValueOnce(false);
-    reserveAndPay(2);
+    reserve();
     expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Mask · reserve 2 (0 → 2 on this form)'));
     expect(runTransaction).not.toHaveBeenCalled();
     expect(data().options[0].stock).toBe(0);
     expect(screen.getByLabelText('Rental Name', {exact:false})).toHaveValue('Friday birthday');
     fireEvent.click(screen.getByRole('button', {name:/Create Rental/}));
-    expect(await screen.findByText('Success!')).toBeVisible();
+    expect(await screen.findByText('Saved · pickup pending')).toBeVisible();
     expect(data().options[0].stock).toBe(2);
 });
 
 test('retrying a lost save with different quantities directs staff to the original rental', async () => {
     const { data } = fixture({ loseFirstReceipt:true });
-    fireEvent.click(screen.getByRole('button', { name:'Import reviewed members' }));
-    reserveAndPay();
+    pickParty();
+    reserve();
     await screen.findByText('Failed to save the rental form. Please try again.');
     fireEvent.click(screen.getByRole('button', {name:'Add one Mask'}));
     fireEvent.click(screen.getByRole('button', {name:/Create Rental/}));
     expect(await screen.findByText(/earlier rental was already saved with different equipment/)).toBeVisible();
-    expect(data().options[0].stock).toBe(1);
+    expect(data().options[0].stock).toBe(2);
     expect(Object.keys(data().group)).toEqual(['0']);
+});
+
+
+test('one per player follows the roster and accidental quantity changes can be undone', () => {
+    fixture();
+    fireEvent.click(screen.getByRole('button', { name: 'Type a name' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Mask/ }));
+    for (const name of ['Ash', 'Owen']) {
+        fireEvent.change(screen.getByLabelText('Renter name'), { target: { value: name } });
+        fireEvent.click(screen.getByRole('button', { name: 'Add renter' }));
+    }
+    expect(screen.getByRole('button', { name: 'Create Rental ($10.00)' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove one Mask' }));
+    expect(screen.getByRole('button', { name: 'Create Rental ($5.00)' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to one each' }));
+    expect(screen.getByRole('button', { name: 'Create Rental ($10.00)' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Ash' }));
+    expect(screen.getByLabelText('Rental Name')).toHaveValue('Owen');
+    expect(screen.getByRole('button', { name: 'Create Rental ($5.00)' })).toBeEnabled();
+    expect(runTransaction).not.toHaveBeenCalled();
+});
+
+
+test('a new terminal reference clears hold confirmation and card numbers cannot be saved', async () => {
+    const { data } = fixture();
+    pickParty();
+    fireEvent.click(screen.getByRole('checkbox',{name:/Mask/}));
+    const receipt = screen.getByLabelText('Receipt / transaction number');
+    const hold = screen.getByRole('checkbox',{name:/verified the deposit hold/});
+    const save = screen.getByRole('button',{name:/Create Rental/i});
+    expect(hold).toBeDisabled();
+    fireEvent.change(receipt, { target:{value:'A-135'} });
+    fireEvent.click(hold);
+    expect(hold).toBeChecked();
+    fireEvent.change(receipt, { target:{value:'4242 4242 4242 4242'} });
+    expect(hold).not.toBeChecked();
+    expect(save).toBeDisabled();
+    expect(runTransaction).not.toHaveBeenCalled();
+    fireEvent.change(receipt, { target:{value:'B-135'} });
+    fireEvent.click(save);
+    await screen.findByText('Saved · pickup pending');
+    expect(data().group[0]).toMatchObject({transaction:'B-135',complete:false});
+    expect(data().group[0]).not.toHaveProperty('cc');
+    expect(data().group[0]).not.toHaveProperty('depositHold');
+});
+
+test('the kiosk does not offer staff hold confirmation or card inputs', () => {
+    fixture({canImportGroup:false});
+    fireEvent.click(screen.getByRole('checkbox',{name:/Mask/}));
+    expect(screen.queryByRole('checkbox',{name:/deposit hold/i})).toBeNull();
+    expect(screen.queryByLabelText('Receipt / transaction number')).toBeNull();
+    expect(screen.queryByLabelText(/Card Number|CVC/)).toBeNull();
 });

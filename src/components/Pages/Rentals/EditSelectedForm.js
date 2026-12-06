@@ -1,16 +1,16 @@
 import { confirmInventoryChange } from './utils/confirmInventoryChange';
 import { readBirthdayGroupProof } from './utils/birthdayGroupVerification';
-import { Chip, CircularProgress } from '@mui/material';
+import { CircularProgress } from '@mui/material';
 import Box from '@mui/material/Box';
 import MUIButton from '@mui/material/Button';
 import Collapse from '@mui/material/Collapse';
 import IconButton from '@mui/material/IconButton';
 import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
-import { Add, CheckCircle, Delete, Edit, Close, AutoAwesome } from '@mui/icons-material';
+import { Add, CheckCircle, Delete, Edit, Close } from '@mui/icons-material';
 import React, { Component, useState } from 'react';
 import RentalIntakeEditor from './RentalIntakeEditor';
-import { activateReadyRental, needsRentalIntake, canUpgradeRental } from './utils/rentalActivation';
+import { needsRentalIntake, canUpgradeRental } from './utils/rentalActivation';
 import { Button, Spinner } from 'react-bootstrap/';
 import * as ROLES from '../../constants/roles';
 import { withAuthorization } from '../../session';
@@ -30,7 +30,7 @@ import { armoryPeople, changeEquipment, gearRows, reservationQuantity } from './
 import { appendRentalRow, previewGroupClaim, importRentalParticipants, changeOpenRental, renameRentalParticipant, rentalIdentity, rentalParticipants, rentalRows } from './utils/openRental';
 
 import '../../../App.css';
-import { get, query, orderByKey, startAt, startAfter, endAt, orderByChild, limitToFirst, limitToLast, ref as dbRef } from "firebase/database";
+import { get, query, startAt, startAfter, endAt, orderByChild, limitToFirst, limitToLast, ref as dbRef } from "firebase/database";
 import TablePagination from '@mui/material/TablePagination';
 import Modal from '@mui/material/Modal';
 import TextField from '@mui/material/TextField';
@@ -304,55 +304,6 @@ const AddParticipantModal = ({
     </Modal>
 );
 
-const TransactionDialog = ({ open, onClose, onSubmit, error, value, onChange }) => {
-    return (
-        <Modal
-            open={open}
-            onClose={onClose}
-            aria-labelledby="transaction-dialog"
-        >
-            <Paper className="add-participant-modal" sx={{ bgcolor: 'var(--admin-surface)', color: 'var(--admin-text)' }}>
-                <div className="rental-dialog-header">
-                    <Typography variant="h6">Complete Rental Form</Typography>
-                    <IconButton onClick={onClose}>
-                        <Close />
-                    </IconButton>
-                </div>
-
-                <form onSubmit={(e) => {
-                    e.preventDefault();
-                    onSubmit();
-                }}>
-                    <TextField
-                        fullWidth
-                        label="Transaction Number"
-                        variant="outlined"
-                        value={value}
-                        onChange={(e) => onChange(e.target.value)}
-                        error={!!error}
-                        helperText={error}
-                        autoFocus
-                        sx={{ mb: 2 }}
-                    />
-
-                    <div className="dialog-actions">
-                        <MUIButton onClick={onClose}>
-                            Cancel
-                        </MUIButton>
-                        <MUIButton
-                            type="submit"
-                            variant="contained"
-                            color="primary"
-                        >
-                            Activate Form
-                        </MUIButton>
-                    </div>
-                </form>
-            </Paper>
-        </Modal>
-    );
-};
-
 function EquipmentNumberField({ rental, movement, label, canIssue: active, onSave, onRemove }) {
     const canIssue = active && !rental.checked;
     const savedNumber = String(rental.number ?? '');
@@ -459,8 +410,9 @@ const ParticipantCard = ({ participant, equipment, fromCheckIn, returnToCheckIn,
                     }}>Edit name</MUIButton>}
                     <MUIButton variant="outlined" size="small" startIcon={<Add />}
                         aria-expanded={showRentalMenu} onClick={() => setShowRentalMenu(!showRentalMenu)} disabled={!canIssue}>Add Rental</MUIButton>
-                    <MUIButton variant="text" size="small" color="error" startIcon={<Delete />}
-                        onClick={() => onDelete(index)}>Remove Participant</MUIButton>
+                    {!participant.armoryIssuedAt && !rentals.some(item => item.number || item.issuedAt || item.checked) &&
+                        <MUIButton variant="text" size="small" color="error" startIcon={<Delete />}
+                            onClick={() => onDelete(index)}>Remove Participant</MUIButton>}
                 </div>
             </div>
 
@@ -686,9 +638,6 @@ class EditSelectedForm extends Component {
             error: null,
             page: 0,
             rowsPerPage: 10,
-            showTransactionDialog: false,
-            transaction: '',
-            transactionError: null,
             showAddParticipant: false,
             waivers: [],
             searchQuery: '',
@@ -739,10 +688,7 @@ class EditSelectedForm extends Component {
         const {
             waivers,
             members,
-            searchQuery,
             isMemberMode,
-            membersPage,
-            membersPerPage
         } = this.state;
 
         if (isMemberMode) {
@@ -1124,27 +1070,6 @@ class EditSelectedForm extends Component {
             });
         }
     };
-
-    handleTransactionSubmit = () => {
-        const { transaction } = this.state;
-        if (!transaction.trim()) {
-            this.setState({ transactionError: 'Transaction number is required' });
-            return;
-        }
-
-        const {form,firebase,uid}=this.props;
-        const receipt=transaction.trim();
-        changeOpenRental(firebase.rentalGroup(form.key), current=>{
-            if (current.complete) return current;
-            if (current.transaction && current.transaction!==receipt) return undefined;
-            return {...current,armoryVersion:1,transaction:receipt};
-        },rentalIdentity(form)).then(async current=>{
-            const message=await activateReadyRental(firebase,uid,{...current,key:form.key});
-            this.setState({showTransactionDialog:false,transactionError:null,error:message || null});
-        }).catch(error=>{
-            this.setState({transactionError:error.message || 'Failed to save the transaction.'});
-        });
-    }
 
     saveForm = fields => {
         const { form, firebase } = this.props;
@@ -1639,8 +1564,6 @@ class EditSelectedForm extends Component {
     render() {
         const {
             loading,
-            participants,
-            availableList,
             showAddParticipant,
             searchQuery,
             membersPage,
@@ -1663,58 +1586,41 @@ class EditSelectedForm extends Component {
 
         return (
             <div className="rental-management">
-                <Paper className="form-header">
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-                        <Typography variant="h6" style={{ marginLeft: '1rem' }}>
-                            Rental Form
-                        </Typography>
-                        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                            {this.props.onOpenReturns && <MUIButton variant="contained" onClick={() => this.props.onOpenReturns(this.props.form.key)}>Swaps &amp; returns</MUIButton>}
-                            <MUIButton
-                                startIcon={<Edit />}
-                                onClick={() => this.setState({ showSizeEdit: true })}
-                            >
+                <section className="rental-editor-toolbar">
+                    <div className="rental-editor-actions">
+                        {this.props.onOpenPickup && <MUIButton variant="contained"
+                            onClick={() => this.props.onOpenPickup(this.props.form.key, this.props.form.createRequestId)}>
+                            Go to pickup
+                        </MUIButton>}
+                        {this.props.onOpenReturns && <MUIButton variant="outlined"
+                            onClick={() => this.props.onOpenReturns(this.props.form.key)}>Swaps &amp; returns</MUIButton>}
+                    </div>
+                    <details>
+                        <summary>Group size &amp; reserved gear</summary>
+                        <div className="rental-editor-actions">
+                            <MUIButton variant="outlined" onClick={() => this.setState({ showSizeEdit: true })}>
                                 Edit Size ({this.props.form.size})
                             </MUIButton>
-                            <MUIButton
-                                startIcon={<Edit />}
-                                disabled={this.props.catalogPending}
+                            <MUIButton variant="outlined" disabled={this.props.catalogPending}
                                 onClick={() => this.setState({ showInventoryEdit: true, inventoryReview: {
                                     key: this.props.form.key, identity: rentalIdentity(this.props.form),
                                     available: rentalRows(this.props.form.available),
-                                } })}
-                            >
-                                Edit Inventory
-                            </MUIButton>
-                        </Box>
-                    </Box>
-                </Paper>
-
-                {/* Summary of Available Items */}
-                <Paper className="available-rentals-summary">
-                    <Typography variant="h6">Available Rentals</Typography>
-                    <div className="summary-chips">
-                        {availableSummary.map(item => (
-                            <Chip
-                                key={item.label}
-                                label={`${item.label} (${item.count})`}
-                                color="primary"
-                                variant="outlined"
-                            />
-                        ))}
-                    </div>
-                </Paper>
+                                } })}>Edit reserved gear</MUIButton>
+                        </div>
+                    </details>
+                </section>
+                {availableSummary.length > 0 && <p className="rental-editor-unassigned">
+                    <strong>Still to assign</strong> · {availableSummary.map(item => item.label + ' × ' + item.count).join(' · ')}
+                </p>}
 
                 {this.props.canImportGroup && (needsRentalIntake(this.props.form) || canUpgradeRental(this.props.form)) &&
                     <RentalIntakeEditor form={this.props.form} firebase={this.props.firebase} uid={this.props.uid}/>}
                 <div className="edit-form-actions">
-                    {!this.props.form.complete && this.props.form.armoryVersion!==1 && <MUIButton variant="outlined"
-                        onClick={() => this.setState({showTransactionDialog:true})}>Activate Form</MUIButton>}
                     <MUIButton variant="contained" color="primary" startIcon={<Add />} disabled={!this.props.canImportGroup}
                         onClick={() => this.setState({showAddParticipant:true})}>Add Participant</MUIButton>
-                    {this.props.form.complete && <MUIButton variant="contained" color="secondary" startIcon={<AutoAwesome />}
+                    {this.props.form.complete && availableSummary.length > 0 && <MUIButton variant="outlined"
                         onClick={this.handleApplyToAll} disabled={!this.props.form?.available?.length || !this.props.form?.participants?.length}>
-                        Apply to All</MUIButton>}
+                        Assign gear to players</MUIButton>}
                 </div>
                 {this.state.error && <p role="alert">{this.state.error}</p>}
                 {this.props.canImportGroup && <GroupRentalPicker pickupOnly={this.props.pickupOnly} firebase={this.props.firebase} uid={this.props.uid}
@@ -1779,16 +1685,6 @@ class EditSelectedForm extends Component {
                     onMonthChange={(value) => this.handleDateFilterChange('month', value)}
                     onDayChange={(value) => this.handleDateFilterChange('day', value)}
                     onYearChange={(value) => this.handleDateFilterChange('year', value)}
-                />
-
-                {/* Transaction Dialog */}
-                <TransactionDialog
-                    open={this.state.showTransactionDialog}
-                    onClose={() => this.setState({ showTransactionDialog: false })}
-                    onSubmit={this.handleTransactionSubmit}
-                    error={this.state.transactionError}
-                    value={this.state.transaction}
-                    onChange={(value) => this.setState({ transaction: value })}
                 />
 
                 <SizeEditModal

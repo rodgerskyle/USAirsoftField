@@ -1,6 +1,6 @@
 import { runTransaction } from 'firebase/database';
 import { verifyRentalWaivers } from './rentalWaiverProof';
-import { activateReadyRental, activateVerifiedRental, approveGearRequest, depositErrors, readRentalProofs, rentalDraftProblem, rentalFieldDay, canUpgradeRental } from './rentalActivation';
+import { needsRentalIntake, activateReadyRental, activateVerifiedRental, approveGearRequest, hasConfirmedHold, validReceiptReference, previouslyVerifiedRental, readRentalProofs, rentalDraftProblem, rentalFieldDay, canUpgradeRental } from './rentalActivation';
 
 jest.mock('firebase/database',()=>({runTransaction:jest.fn()}));
 jest.mock('./rentalWaiverProof',()=>({verifyRentalWaivers:jest.fn()}));
@@ -9,7 +9,7 @@ const now = Date.now();
 const proof = ref => ({status:'signed',ref,signedAt:now-60000,expiresAt:now+40*86400000});
 const player = (name,ref) => approveGearRequest({name,ref,isDigital:true,requestedItems:[{value:'mask',quantity:1}]});
 const base = () => ({key:'A',name:'Birthday',size:2,playDate:rentalFieldDay(),armoryVersion:1,complete:false,transaction:'Paid-100',
-    cc:{name:'Fixture',number:'4242 4242 4242 4242',expiry:'12/28',cvc:'123',zipcode:'96007'},
+    depositHold:{reference:'Paid-100',confirmedBy:'staff',confirmedAt:now-9000},
     participants:{2:player('Sandy','one'),9:player('Alex','two')},
     available:[{id:'m-1',value:'mask',label:'Mask',number:'',checked:false},{id:'m-2',value:'mask',label:'Mask',number:'',checked:false}]});
 
@@ -53,14 +53,14 @@ test('missing, duplicate, expired and premature proofs cannot activate a form or
     expect(runTransaction).not.toHaveBeenCalled();
 });
 
-test('prebooked events require proof through the visit; incomplete receipt, card, roster, or allocation stay pending',async()=>{
+test('prebooked events require proof through the visit; incomplete receipt, hold, roster, or allocation stay pending',async()=>{
     const form=base(); form.checkInGroup={id:'g',date:rentalFieldDay(new Date(now+60*86400000))};
     verifyRentalWaivers.mockResolvedValue([proof('one'),proof('two')]);
     expect(await activateReadyRental({rentalGroup:()=>1},'staff',form)).toMatch(/expires before/);
     expect(rentalDraftProblem({...form,size:3})).toMatch(/each participant/);
     expect(rentalDraftProblem({...form,transaction:' '})).toMatch(/receipt/);
     expect(rentalDraftProblem({...form,available:[form.available[0]]})).toMatch(/Not enough/);
-    expect(depositErrors({...form.cc,name:' ',cvc:'9'})).toMatchObject({nameError:expect.any(String),cvcError:expect.any(String)});
+    expect(rentalDraftProblem({...form,depositHold:undefined})).toMatch(/deposit hold/);
     expect(runTransaction).not.toHaveBeenCalled();
 });
 
@@ -89,4 +89,28 @@ test('only a verified, still-unissued legacy form can opt into armory handoff',a
     expect(await activateReadyRental({rentalGroup:()=>1},'staff',form,{upgrade:true})).toBe('');
     expect(current.armoryVersion).toBe(1);
     expect(current.participants[9].rentals[0].id).toBe('m-2');
+});
+
+test('a hold only covers the receipt staff verified and rejects pasted card numbers', () => {
+    const form = base();
+    expect(hasConfirmedHold({...form,transaction:'  Paid-100  '})).toBe(true);
+    expect(hasConfirmedHold({...form,transaction:'Paid-101'})).toBe(false);
+    for (const hold of [{confirmedAt:0},{confirmedBy:' '},{confirmedAt:'1234'},{reference:''}]) {
+        expect(hasConfirmedHold({...form,depositHold:{...form.depositHold,...hold}})).toBe(false);
+    }
+    for (const bad of ['', 'X'.repeat(121), '4242 4242 4242 4242', 'RECEIPT-4242-4242-4242-4242', '4000.0000.0000.0002']) {
+        expect(validReceiptReference(bad)).toBe(false);
+    }
+    expect(validReceiptReference('000123')).toBe(true);
+});
+
+test('old card fields never release a pending rental; only verified legacy rentals retain prior clearance', async () => {
+    const legacy = {...base(), depositHold:undefined, cc:{name:'Test',number:'4242424242424242',expiry:'12/28',cvc:'123',zipcode:'96007'}};
+    expect(await activateReadyRental({rentalGroup:()=>1},'staff',legacy)).toMatch(/deposit hold/);
+    expect(runTransaction).not.toHaveBeenCalled();
+    const active = {...legacy,complete:true,activatedAt:now-10};
+    expect(previouslyVerifiedRental(active)).toBe(true);
+    expect(needsRentalIntake({...active,armoryVersion:undefined})).toBe(true);
+    expect(previouslyVerifiedRental({...active,depositHold:{}})).toBe(false);
+    expect(previouslyVerifiedRental({...active,depositHoldVersion:1})).toBe(false);
 });

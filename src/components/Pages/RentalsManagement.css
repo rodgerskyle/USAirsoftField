@@ -1,0 +1,31 @@
+.admin-rentals-page .rental-desk-nav { margin: 0 auto 1rem; color: var(--admin-text); }
+.rental-desk-nav__head, .rental-desk-nav__tools {
+    display: flex; align-items: center; gap: .3rem;
+}
+.rental-desk-nav__head { justify-content: space-between; flex-wrap: wrap; margin-bottom: .55rem; }
+.admin-rentals-page .rental-desk-nav h1 {
+    margin: 0; font: inherit; font-size: 1.55rem; font-weight: 800; color: inherit;
+}
+.admin-rentals-page .rental-desk-nav button {
+    display: flex; align-items: center; justify-content: center; gap: .5rem;
+    min-width: 44px; min-height: 44px; padding: .45rem .6rem; border: 1px solid transparent;
+    border-radius: .65rem; font: inherit; font-weight: 600; line-height: 1.2;
+    background: transparent; color: var(--admin-text);
+}
+.rental-desk-nav__jobs { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .45rem; }
+.admin-rentals-page .rental-desk-nav__jobs button {
+    min-height: 54px; font-weight: 750; background: var(--admin-surface);
+    border-color: var(--admin-border);
+}
+.admin-rentals-page .rental-desk-nav button:hover { border-color: var(--admin-accent); }
+.admin-rentals-page .rental-desk-nav button[aria-pressed="true"] {
+    background: #154aa1; color: white; border-color: #729ee7;
+    box-shadow: inset 0 -3px #adcffc;
+}
+.admin-rentals-page .rental-desk-nav button:focus-visible { outline: 3px solid var(--admin-accent); outline-offset: 2px; }
+@media (max-width: 600px) {
+    .admin-rentals-page .rental-desk-nav h1 { font-size: 1.2rem; }
+    .rental-desk-nav__tools { gap: 0; }
+    .admin-rentals-page .rental-desk-nav__tools button { padding: .3rem; font-size: .875rem; }
+    .admin-rentals-page .rental-desk-nav__jobs button { flex-direction: column; gap: .2rem; padding: .5rem .15rem; font-size: .94rem; }
+}
