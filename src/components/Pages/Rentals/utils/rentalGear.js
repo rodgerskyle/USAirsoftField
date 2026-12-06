@@ -1,3 +1,4 @@
+import { needsHoldReview } from './rentalHold';
 import { readBirthdayGroupProof, verifyBirthdayGroup } from './birthdayGroupVerification';
 import { assertBirthdayCapacity, assertBirthdayHandoff } from './birthdayHolds';
 import { runTransaction, serverTimestamp } from 'firebase/database';
@@ -117,7 +118,7 @@ export function gearRows(form) {
 
 export function isArmoryReady(form, personKey, now = Date.now()) {
     const proof = form?.participants?.[personKey]?.waiverProof;
-    return Boolean(form?.complete && !form.returned && proof?.status === 'signed' &&
+    return Boolean(form?.complete && !form.returned && !needsHoldReview(form) && proof?.status === 'signed' &&
         typeof proof.ref === 'string' && proof.ref.trim() && timestamp(proof.signedAt) && proof.signedAt <= now &&
         timestamp(proof.expiresAt) && proof.expiresAt > now);
 }
@@ -346,6 +347,8 @@ export async function issueRentalGear(firebase, form, personKey, numbers, operat
         if (!admission && current.armoryVersion !== 1 && rows.every(row => row.physicallyIssued)) {
             throw new Error('This older rental already has issued numbers. Use swaps or returns for its gear.');
         }
+        if (needsHoldReview(current)) throw new Error('Confirm the deposit hold on the rental before pickup.');
+
         if (!isArmoryReady(current, targetKey)) throw new Error('Activate the form and verify this renter’s current signed waiver before handout.');
         const visit = visitInfo(current, person, admission);
         const claims = claimAdmission(desk, form, operation, visit);
@@ -408,6 +411,7 @@ export async function changeEquipment(firebase, form, rows, action, replacement 
         confirmIdentity(current, form);
         if (action === 'assign' && !current.complete) throw new Error('Activate the rental form before issuing equipment.');
         if (isReplay(current, operation, signature)) { saved = true; return desk; }
+        if (action === 'assign' && needsHoldReview(current)) throw new Error('Confirm the deposit hold on the rental before assigning item numbers.');
         if (action === 'assign' && current.armoryVersion !== 1) {
             desk = verifyBirthdayGroup(desk, current.checkInGroup, groupProof, current.birthdayHoldId, current.birthdayHoldInstance);
             current = desk.group[form.key];

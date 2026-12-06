@@ -2,7 +2,7 @@ import { armoryQueries, armoryQueue, mergeAdmissionPages } from './armoryQueue';
 
 const date='2026-11-26', stamped=Date.parse('2026-11-26T18:00:00Z');
 const groupId='af8d070a-0f91-4d23-810e-379831eef722';
-const make = (key, extra={}) => ({key,complete:true,armoryVersion:1,name:'Rental '+key,participants:{
+const make = (key, extra={}) => ({key,complete:true,armoryVersion:1,activatedAt:1000,name:'Rental '+key,participants:{
     p:{name:'Riley',ref:'member-id-12345',groupId,groupEntryId:'e1',date,
         waiverProof:{status:'signed',ref:'proof',signedAt:Date.now()-500,expiresAt:Date.now()+100000},
         rentals:{u1:{label:'Mask',number:'A2'}}}},...extra});

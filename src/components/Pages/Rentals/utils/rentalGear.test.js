@@ -16,7 +16,7 @@ beforeEach(() => {
                 a: { ref: 'p1', name: 'Sam', rentals: { mask: issued('a1', '014') } },
                 b: { ref: 'p2', name: 'Sam', rentals: [issued('b1', '015')] },
             }, cc: { last4: '0001' } },
-            1: { name: 'Private', complete:true, participants: [{ name: 'Sam', rentals: [issued('c1', 'B23')] }] },
+            1: { name: 'Private', complete:true,transaction:'T-24',depositHold:{confirmedBy:'staff',confirmedAt:1000,reference:'T-24'}, participants: [{ name: 'Sam', rentals: [issued('c1', 'B23')] }] },
         },
         options: { 2: { value: 'mask', stock: 3, max: 6 } },
     };
@@ -96,7 +96,7 @@ test('group return preserves archived and unrelated participant records and leav
 const proof = () => ({status:'signed',ref:'waiver-confirmed',signedAt:Date.now()-60000,expiresAt:Date.now()+86400000});
 const visit = {date:'2026-11-28',playerId:'p1',checkedInAt:'2026-11-28T18:00:00Z'};
 function active(id='party-1') {
-    return {createRequestId:id,armoryVersion:1,complete:true,name:'Weekend',walkOnCheckIn:{date:visit.date,playerId:'p1'},
+    return {createRequestId:id,armoryVersion:1,complete:true,transaction:'T-24',depositHold:{confirmedBy:'staff',confirmedAt:1000,reference:'T-24'},name:'Weekend',walkOnCheckIn:{date:visit.date,playerId:'p1'},
         participants:{alpha:{ref:'p1',name:'Sam',waiverProof:proof(),rentals:{
             m:{id:id+'-m',value:'mask',label:'Mask'},v:{id:id+'-v',value:'vest',label:'Vest'}
         }}}};
@@ -410,4 +410,16 @@ test('a later birthday cannot pick up the only kit early while another party sti
         expect(db.group[0].participants.alpha.armoryIssueId).toBe('after-release');
         expect(db.options.m.stock).toBe(1);
     } finally { jest.restoreAllMocks(); }
+});
+
+test('a changed receipt blocks an open pickup and item number assignment without changing stock', async () => {
+    seed();
+    const selected = form();
+    expect(isArmoryReady(selected,'alpha')).toBe(true);
+    db.group[0] = {...db.group[0],transaction:'T-25'};
+    expect(isArmoryReady(form(),'alpha')).toBe(false);
+    const before = db;
+    await expect(issueRentalGear(firebase,selected,'alpha',numbers,'hold-changed',visit)).rejects.toThrow(/deposit hold/);
+    await expect(changeEquipment(firebase,selected,[gearRows(selected)[0]],'assign','M-012')).rejects.toThrow(/deposit hold/);
+    expect(db).toBe(before);
 });

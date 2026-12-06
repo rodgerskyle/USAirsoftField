@@ -1,6 +1,9 @@
+import { needsHoldReview, hasConfirmedHold, previouslyVerifiedRental, validReceiptReference } from './rentalHold';
 import { allocateRequestedGear } from './rentalGear';
 import { changeOpenRental, rentalIdentity, rentalRows } from './openRental';
 import { verifyRentalWaivers } from './rentalWaiverProof';
+
+export { hasConfirmedHold, previouslyVerifiedRental, validReceiptReference };
 
 export function rentalFieldDay(now = new Date()) {
     return new Intl.DateTimeFormat('en-CA', {timeZone:'America/Los_Angeles', year:'numeric', month:'2-digit', day:'2-digit'}).format(now);
@@ -8,16 +11,6 @@ export function rentalFieldDay(now = new Date()) {
 
 export function rentalPlayDate(form) {
     return form.checkInGroup?.date || form.walkOnCheckIn?.date || form.playerCheckIn?.date || form.playDate || rentalFieldDay();
-}
-
-export function depositErrors(cc = {}) {
-    const errors = {};
-    if (!String(cc.name || '').trim()) errors.nameError = 'Enter the name on the deposit card.';
-    if (!/^\d{15,19}$/.test(String(cc.number || '').replace(/[ -]/g,''))) errors.numberError = 'Enter a valid deposit card number.';
-    if (!/^\d{3,4}$/.test(String(cc.cvc || ''))) errors.cvcError = 'Enter a 3- or 4-digit CVC.';
-    if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(String(cc.expiry || ''))) errors.expiryError = 'Enter the expiration as MM/YY.';
-    if (!/^\d{5}$/.test(String(cc.zipcode || ''))) errors.zipcodeError = 'Enter a 5-digit ZIP code.';
-    return errors;
 }
 
 export function participantKey(person) {
@@ -38,7 +31,7 @@ export function intakeEntries(form) {
 }
 
 export function needsRentalIntake(form) {
-    return Boolean(form && !form.returned && (!form.complete || intakeEntries(form).length));
+    return Boolean(form && !form.returned && (!form.complete || needsHoldReview(form) || intakeEntries(form).length));
 }
 
 function forAllocation(form) {
@@ -82,9 +75,11 @@ export function rentalDraftProblem(form) {
     if (!Number.isInteger(size) || size < 1 || people.length !== size || people.some(p=>!p.name?.trim())) {
         return 'Add a named renter for each participant on the form.';
     }
-    const previouslyVerified=form.complete && form.armoryVersion===1 && Number.isSafeInteger(form.activatedAt) && form.activatedAt>0;
-    if (!previouslyVerified && Object.keys(depositErrors(form.cc)).length) return 'Complete the deposit card details.';
     if (!String(form.transaction || '').trim()) return 'Enter the payment receipt or transaction number.';
+    if (!previouslyVerifiedRental(form)) {
+        if (!validReceiptReference(form.transaction)) return 'Use a short receipt reference. Never enter card details.';
+        if (!hasConfirmedHold(form)) return 'Confirm the deposit hold at the desk before pickup.';
+    }
     try { allocateRequestedGear(forAllocation(form)); }
     catch (failure) { return failure.message || 'Review each renter’s equipment choices.'; }
     if (intakeEntries(form).some(([, person]) => needsGearApproval(person))) {
@@ -142,7 +137,7 @@ export function activateVerifiedRental(form, review, now = Date.now()) {
         const {ref,signedAt,expiresAt}=review.proofs[index];
         participants[key]={...allocated.participants[index],waiverProof:{status:'signed',ref,signedAt,expiresAt,verifiedAt:now}};
     });
-    return {...form,available:allocated.available,participants,complete:true,armoryVersion:1,activatedAt:form.activatedAt || now};
+    return {...form,...(hasConfirmedHold(form) && {depositHoldVersion:1}),available:allocated.available,participants,complete:true,armoryVersion:1,activatedAt:form.activatedAt || now};
 }
 
 export async function activateReadyRental(firebase, uid, source, {upgrade=false}={}) {
