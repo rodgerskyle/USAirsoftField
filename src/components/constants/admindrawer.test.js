@@ -139,7 +139,7 @@ test('keeps every waiver desk link under the dashboard alias and hides admin-onl
   const routes = menu.getAllByRole('link').map(link => link.getAttribute('href'));
   expect(routes.slice().sort()).toEqual([
     '/dashboard', '/dashboard/birthday', '/dashboard/freegames', '/dashboard/renewal',
-    '/dashboard/rentalform', '/dashboard/rentalform?view=pickup', '/dashboard/scanwaiver', '/dashboard/signup', '/dashboard/waiverform', '/dashboard/waiverlookup',
+    '/dashboard/rentalform', '/dashboard/scanwaiver', '/dashboard/signup', '/dashboard/waiverform', '/dashboard/waiverlookup',
   ]);
   expect(menu.queryByRole('link', { name: /Award badges|Wins & Losses/ })).toBeNull();
 });
@@ -150,9 +150,9 @@ test('shows no tool switcher to an account without a staff role', () => {
   expect(screen.queryByRole('link', { name: /Staff desk/ })).toBeNull();
 });
 
-test('identifies rental pickup separately from the rental form in the staff shortcuts', () => {
+test('keeps a single rental entry active during pickup in the staff shortcuts', () => {
   openPage('/admin/rentalform?view=pickup', { roles: { ADMIN: true } });
   const shortcuts = screen.getByRole('navigation', { name: 'Desk shortcuts' });
-  expect(within(shortcuts).getByRole('link', { name: 'Rental Pickup' })).toHaveAttribute('aria-current', 'page');
-  expect(within(shortcuts).getByRole('link', { name: 'Rentals' })).not.toHaveAttribute('aria-current');
+  expect(within(shortcuts).getByRole('link', { name: 'Rentals' })).toHaveAttribute('aria-current', 'page');
+  expect(within(shortcuts).queryByRole('link', { name: 'Rental Pickup' })).toBeNull();
 });
