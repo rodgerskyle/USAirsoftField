@@ -1,7 +1,7 @@
 import { assertBirthdayCapacity } from './birthdayHolds';
 import { get, runTransaction } from 'firebase/database';
 import { rentalInventoryCount } from './rentalGear';
-import { assertEmptyRentalCatalog, openRentalStock } from './restoreRentalCatalog';
+import { assertEmptyRentalCatalog, openRentalStock, withCurrentTrialHolds } from './restoreRentalCatalog';
 
 const owns = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
 const collection = obj => obj !== null && typeof obj === 'object';
@@ -11,8 +11,9 @@ const firebaseKey = key => key.length > 0 && !reservedName(key) &&
     !Array.from(key).some(char => '.#$[]/'.includes(char) || char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127);
 const name = value => typeof value === 'string' && value.trim().length > 0;
 const identity = value => (name(value) && !reservedName(value)) || (Number.isSafeInteger(value) && value >= 0);
-const optionFields = new Set(['id', 'value', 'label', 'cost', 'stock', 'max', 'amount', 'number', 'checked', 'repairHolds']);
+const optionFields = new Set(['id', 'value', 'label', 'cost', 'stock', 'max', 'amount', 'number', 'checked', 'repairHolds', 'trialHolds']);
 const holdFields = new Set(['number', 'reason', 'at']);
+const trialHoldFields = new Set(['number']);
 
 function fieldsAreSupported(record, fields) {
     return plainRecord(record) && Object.keys(record).every(key => fields.has(key));
@@ -76,6 +77,10 @@ function prepare(options) {
             row.repairHolds = copyHolds(option.repairHolds);
             repairHoldCount += Object.values(row.repairHolds).filter(Boolean).length;
         }
+        if (option.trialHolds != null && (!plainRecord(option.trialHolds) || Object.entries(option.trialHolds)
+            .some(([holdId, hold]) => !firebaseKey(holdId) || !fieldsAreSupported(hold, trialHoldFields) || !name(hold.number)))) {
+            throw new Error('A gear loan in this backup has an invalid item number.');
+        }
         safe[key] = row;
         labels.push(label);
     }
@@ -121,14 +126,17 @@ export async function readRentalCatalogBackup(file) {
 
 function backupOptions(desk, options) {
     assertEmptyRentalCatalog(desk);
-    const currentHolds = openRentalStock(desk?.group, Object.values(options).filter(Boolean));
-    const restored = Array.isArray(options) ? [...options] : { ...options };
+    const restored = withCurrentTrialHolds(options, desk?.trialLoans);
+    const currentHolds = openRentalStock(desk?.group, Object.values(restored).filter(Boolean));
     for (const [key, option] of Object.entries(options)) {
         if (!option) continue;
         const held = currentHolds.get(option.value) || 0;
         // A newer reservation can raise the backed-up count. A missing form
         // cannot silently release previously reserved gear.
-        if (held > Number(option.stock ?? 0)) restored[key] = { ...option, stock: held };
+        const previousLoans = Object.keys(option.trialHolds || {}).length;
+        const currentLoans = Object.keys(restored[key].trialHolds || {}).length;
+        const stock = Math.max(held, Math.max(0, Number(option.stock ?? 0) - previousLoans) + currentLoans);
+        if (stock !== Number(option.stock ?? 0)) restored[key].stock = stock;
     }
     return restored;
 }

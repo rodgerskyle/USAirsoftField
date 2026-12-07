@@ -191,3 +191,19 @@ test('recounts only the changes approved, even when another desk updates a renta
     expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Mask in use: 4 → 1'));
     expect(saved).toBeUndefined();
 });
+
+test('recount repairs the serial hold from the current loan even when the recorded stock already matches', async () => {
+    const option={value:'mask',label:'Mask',stock:1,max:3,trialHolds:{old_0:{number:'M1'}}};
+    const desk={options:[option], trialLoans:{today:{items:[{value:'mask',number:'M2'}]}}};
+    const firebase={rentals:()=>'rentals',onAuthUserListener:cb=>{cb({roles:{SUPER:true}}); return ()=>{};}};
+    let saved;
+    get.mockResolvedValueOnce({val:()=>desk});
+    runTransaction.mockImplementationOnce(async (_,change)=>{
+        saved=change(desk);
+        return {committed:!!saved,snapshot:{exists:()=>!!saved}};
+    });
+    render(<RentalOptions firebase={firebase} rentalOptions={[option]} />);
+    fireEvent.click(screen.getByRole('button',{name:'Recount reserved equipment'}));
+    await waitFor(()=>expect(saved?.options[0]).toEqual({...option,trialHolds:{today_0:{number:'M2'}}}));
+    expect(saved.trialLoans).toBe(desk.trialLoans);
+});

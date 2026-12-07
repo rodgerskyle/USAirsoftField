@@ -11,6 +11,7 @@ import { Add, CheckCircle, Delete, Edit, Close } from '@mui/icons-material';
 import React, { Component, useState } from 'react';
 import { cardCleanupMessage } from './utils/rentalHold';
 import RentalIntakeEditor, { RentalPaymentSummary } from './RentalIntakeEditor';
+import { LatePartyGearEditor } from './LatePartyGear';
 import { needsRentalIntake, canUpgradeRental } from './utils/rentalActivation';
 import { Button, Spinner } from 'react-bootstrap/';
 import * as ROLES from '../../constants/roles';
@@ -1599,7 +1600,7 @@ class EditSelectedForm extends Component {
                     <div className="rental-editor-actions">
                         {this.props.onOpenPickup && <MUIButton variant="contained"
                             onClick={() => this.props.onOpenPickup(this.props.form.key, this.props.form.createRequestId)}>
-                            Go to pickup
+                            {this.props.form.complete && this.props.form.checkInGroup?.id ? 'Pickup & late arrivals' : 'Go to pickup'}
                         </MUIButton>}
                         {this.props.onOpenReturns && <MUIButton variant="outlined"
                             onClick={() => this.props.onOpenReturns(this.props.form.key)}>Swaps &amp; returns</MUIButton>}
@@ -1618,6 +1619,13 @@ class EditSelectedForm extends Component {
                         </div>
                     </details>
                 </section>
+                {this.props.canImportGroup && <LatePartyGearEditor
+                    key={JSON.stringify([this.props.uid, this.props.form.key, this.props.form.createRequestId, player?.playerId, player?.groupEntryId, player?.checkedInAt])}
+                    form={this.props.form} firebase={this.props.firebase} uid={this.props.uid}
+                    rentalForms={this.props.rentalForms} rentalOptions={this.props.rentalOptions}
+                    birthdayHolds={this.props.birthdayHolds} disabled={this.props.catalogPending}
+                    checkedInPlayer={player} verifyCheckedInPlayer={this.props.verifyCheckedInPlayer}
+                    onOpenPickup={this.props.onOpenPickup}/>}
                 {availableSummary.length > 0 && <p className="rental-editor-unassigned">
                     <strong>Still to assign</strong> · {availableSummary.map(item => item.label + ' × ' + item.count).join(' · ')}
                 </p>}

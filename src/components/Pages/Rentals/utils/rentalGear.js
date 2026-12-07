@@ -224,9 +224,13 @@ export function reservationCounts(form, optionsByValue) {
 }
 
 export function heldCount(groups, option) {
-    const options = new Map([[option.value, option]]);
-    return rentalRows(groups).filter(form => !form.returned).reduce((total, form) =>
-        total + (reservationCounts(form, options).get(option.value) || 0), rentalRows(option.repairHolds).length);
+    const options = new Map([[option.value, option], [String(option.value), option]]);
+    if (String(Number(option.value)) === String(option.value)) options.set(Number(option.value), option);
+    let count = rentalRows(option.repairHolds).length + rentalRows(option.trialHolds).length;
+    for (const form of rentalRows(groups)) {
+        if (!form.returned) for (const qty of reservationCounts(form, options).values()) count += qty;
+    }
+    return count;
 }
 
 // Older catalog entries store whole-number counts as strings.
@@ -254,7 +258,7 @@ function confirmIdentity(current, form) {
     }
 }
 
-function operationKey(value = uuid()) {
+export function operationKey(value = uuid()) {
     if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(value) ||
         Object.prototype.hasOwnProperty.call(Object.prototype, value) || value === 'prototype') throw new Error('Invalid equipment operation.');
     return value;
@@ -273,11 +277,12 @@ function catalogOption(options, type) {
     return catalog[0] || [];
 }
 
-function checkNumber(desk, formKey, row, number, option) {
+export function checkNumber(desk, formKey, row, number, option) {
     const inUse = entries(desk.group).some(([key, form]) => !form.returned && gearRows(form).some(unit =>
         !(key === String(formKey) && row.personKey === unit.personKey && row.unitKey === unit.unitKey) &&
-        unit.value === row.value && !unit.checked && folded(unit.number) === folded(number)));
+        String(unit.value) === String(row.value) && !unit.checked && folded(unit.number) === folded(number)));
     if (inUse) throw new Error('That equipment number is already issued on an open form.');
+    if (rentalRows(option?.trialHolds).some(hold => folded(hold.number) === folded(number))) throw new Error('That equipment number is out on a free loan.');
     if (rentalRows(option?.repairHolds).some(hold => folded(hold.number) === folded(number))) throw new Error('That item is waiting for inspection.');
 }
 

@@ -6,6 +6,7 @@ import * as ROLES from '../constants/roles';
 import ReturnForm from './Rentals/ReturnForm';
 import RentalPickupQueue from './Rentals/RentalPickupQueue';
 import RentalActivationMonitor from './Rentals/RentalActivationMonitor';
+import RentalTrialDesk from './Rentals/RentalTrialDesk';
 import RentalOptions from './Rentals/RentalOptions';
 import { Helmet } from 'react-helmet-async';
 import useCheckedInRenter from './Rentals/WalkOnRentalStart';
@@ -23,13 +24,14 @@ import '../constants/admin.css';
 import './RentalsManagement.css';
 
 const GROUP_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-const VIEW_KEYS = ['pickup', 'new', 'edit', 'return', 'inventory'];
+const VIEW_KEYS = ['pickup', 'new', 'edit', 'return', 'inventory', 'loans'];
 
 const VIEW_CONFIG = {
     pickup: { label: 'Pickup', icon: <Inventory2 fontSize="small" /> },
     new: { label: 'Assign gear', icon: <AddBox fontSize="small" /> },
     edit: { label: 'Edit rental' },
     return: { label: 'Return or swap', icon: <AssignmentReturn fontSize="small" /> },
+    loans: { label: 'Loan gear' },
     inventory: { label: 'Inventory' }
 };
 
@@ -81,8 +83,8 @@ function RentalsManagement(props) {
     const handoff = rentalDesk && requestedPlayer ? rentalCheckInParams(searchParams) : null;
     const renter = useCheckedInRenter(props.firebase, authUser?.uid, handoff, canImportGroup);
     const groupId = canImportGroup && !requestedPlayer && GROUP_ID.test(requestedGroup) ? requestedGroup : null;
-    const needsForms = canImportGroup && (['edit', 'pickup', 'return'].includes(activeView) || (activeView === 'new' && (groupId || requestedPlayer)));
-    const needsCatalog = activeView === 'new' || (canImportGroup && ['inventory', 'edit'].includes(activeView));
+    const needsForms = canImportGroup && (['edit', 'pickup', 'return', 'loans'].includes(activeView) || (activeView === 'new' && (groupId || requestedPlayer)));
+    const needsCatalog = activeView === 'new' || (canImportGroup && ['inventory', 'edit', 'pickup', 'loans'].includes(activeView));
     const loading = !authUser || (needsForms && !formsReady);
     const returnPath = handoff && returnToPlayerCheckIn(handoff, searchParams.get('from') === 'companion' || !roles.ADMIN);
     const linkedForm = handoff ? linkedPlayerRental(rentalForms, renter.player) :
@@ -224,7 +226,7 @@ function RentalsManagement(props) {
     };
 
     const setView = (view) => {
-        if (!handoff || view === 'pickup') return setSearchParams({ view });
+        if (!handoff || view === 'pickup' || view === 'loans') return setSearchParams({ view });
         const next = new URLSearchParams(searchParams);
         next.set('view', view);
         if (view === 'edit' && linkedForm) next.set('form', String(linkedForm.key));
@@ -276,7 +278,7 @@ function RentalsManagement(props) {
                                 <div className="rental-desk-nav__head">
                                     <h1>Rentals</h1>
                                     <div className="rental-desk-nav__tools">
-                                        {canImportGroup && ['edit', 'inventory'].map(action)}
+                                        {canImportGroup && ['loans', 'edit', 'inventory'].map(action)}
                                         <button type="button" aria-expanded={!isNavHidden}
                                             onClick={toggleNavVisibility}
                                             title={isNavHidden ? 'Show navigation' : 'Hide navigation'}
@@ -334,7 +336,7 @@ function RentalsManagement(props) {
                                 </section> : <p role="status">Loading the checked-in player…</p>)}
                                 {!loading && activeView === 'pickup' && canImportGroup && <RentalPickupQueue key={authUser.uid} firebase={props.firebase} uid={authUser.uid}
                                     initialFormKey={requestedFormKey} initialInstance={requestedInstance} onClearFocus={() => setView('pickup')}
-                                    isAdmin={!!roles.ADMIN} rentalForms={rentalForms} rentalOptions={rentalOptions} {...reservationProps} />}
+                                    isAdmin={!!roles.ADMIN} rentalForms={rentalForms} rentalOptions={rentalOptions} catalogPending={!catalogReady} {...reservationProps} />}
                                 {(!loading || (handoff && renter.player)) && !waitingForPlayer && activeView === 'new' ? (
                                     <CreateRentalForm
                                         key={draftKey}
@@ -402,6 +404,9 @@ function RentalsManagement(props) {
                                     />
                                 ) : null}
 
+                                {canImportGroup && activeView === 'loans' && <RentalTrialDesk key={authUser.uid}
+                                    firebase={props.firebase} uid={authUser.uid} rentalOptions={rentalOptions}
+                                    rentalForms={rentalForms} catalogPending={!catalogReady || !formsReady} {...reservationProps} />}
                                 {canImportGroup && catalogReady && activeView === 'inventory' ? (
                                     <RentalOptions
                                         {...props}

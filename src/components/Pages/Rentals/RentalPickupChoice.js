@@ -3,7 +3,7 @@ import SearchOutlined from '@mui/icons-material/SearchOutlined';
 import WarningAmberOutlined from '@mui/icons-material/WarningAmberOutlined';
 import { requestStaffFieldTool } from '../../constants/fieldStaffApi';
 
-export default function RentalPickupChoice({ firebase, uid, onSaved, disabled }) {
+export default function RentalPickupChoice({ firebase, uid, onSaved, disabled, groupId }) {
     const [name, setName] = useState('');
     const [result, setResult] = useState(null);
     const [error, setError] = useState('');
@@ -36,7 +36,7 @@ export default function RentalPickupChoice({ firebase, uid, onSaved, disabled })
         setResult(null);
         run('/api/rental-pickups?' + new URLSearchParams({q:name.trim()}), {}, data => {
             if (!Array.isArray(data.players) || !data.date) throw new Error('Could not read today’s admissions.');
-            setResult(data);
+            setResult(groupId ? {...data, players:data.players.filter(player => player.groupId === groupId)} : data);
         });
     }
 
@@ -51,7 +51,7 @@ export default function RentalPickupChoice({ firebase, uid, onSaved, disabled })
         });
     }
 
-    return <details className="rental-pickup__choice"><summary>Change a checked-in player’s gear choice</summary>
+    return <details className="rental-pickup__choice"><summary>{groupId ? 'Find another checked-in party guest' : 'Change a checked-in player’s gear choice'}</summary>
         <form className="rental-pickup__search" onSubmit={find}><label>Checked-in player name
             <input className="form-control" autoComplete="off" value={name} maxLength={80} disabled={disabled || loading}
                 onChange={event => { setName(event.target.value); setResult(null); setError(''); }} /></label>{' '}

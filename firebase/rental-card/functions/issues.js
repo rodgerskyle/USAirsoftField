@@ -82,7 +82,7 @@ const whole = v => (typeof v === 'number' || (typeof v === 'string' && v.trim())
 
 // Match the rental desk's heldCount, including aggregate legacy reservations.
 function heldCount(groups, option) {
-  let total = rows(option.repairHolds).length;
+  let total = rows(option.repairHolds).length + rows(option.trialHolds).length;
   const holds = unit => String(unit.value) === String(option.value) && !unit.stockReleased;
   for (const form of rows(groups)) {
     if (form.returned) continue;

@@ -1,10 +1,11 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { withFirebase } from '../../Firebase';
 import * as ROLES from '../../constants/roles';
 import { withAuthorization } from '../../session';
-import { get, runTransaction } from 'firebase/database';
+import { child, get, onValue, runTransaction } from 'firebase/database';
 import { assertBirthdayCapacity, availableDeskUnits } from './utils/birthdayHolds';
 import { clearRepair, heldCount, rentalInventoryCount } from './utils/rentalGear';
+import { withCurrentTrialHolds } from './utils/restoreRentalCatalog';
 import { confirmInventoryChange } from './utils/confirmInventoryChange';
 import { rentalRows } from './utils/openRental';
 import RentalBackupRestore, { downloadInventoryBackup } from './RentalBackupRestore';
@@ -12,14 +13,20 @@ import RentalCatalogSetup from './RentalCatalogSetup';
 import '../FrontDeskForms.css';
 
 function recountChanges(desk) {
-    return Object.entries(desk?.options || {}).filter(([, option]) => option).map(([key, option]) => ({
+    const options = withCurrentTrialHolds(desk?.options, desk?.trialLoans);
+    return Object.entries(options).filter(([, option]) => option).map(([key, option]) => ({
         key, id: option.id ?? null, value: option.value, label: option.label || String(option.value),
         before: option.stock ?? 0, after: heldCount(desk.group, option),
-    })).filter(row => rentalInventoryCount(row.before) !== row.after);
+        ...(JSON.stringify(desk.options[key].trialHolds || {}) !== JSON.stringify(option.trialHolds || {}) && {
+            trialHolds: option.trialHolds || {},
+        }),
+    })).filter(row => row.trialHolds || rentalInventoryCount(row.before) !== row.after);
 }
 
 const RentalOptions = (props) => {
     const { firebase, rentalOptions } = props;
+    const watchLoans = useCallback((receive, failed) => onValue(child(firebase.rentals(), 'trialLoans'),
+        snapshot => receive(snapshot.val()), failed), [firebase]);
     const savedByValue = new Map(rentalRows(rentalOptions).map(option => [option.value, option]));
     const [localOptions, setLocalOptions] = useState(rentalRows(rentalOptions));
     const [error, setError] = useState(null);
@@ -106,7 +113,7 @@ const RentalOptions = (props) => {
                             const previous = savedByValue.get(row.value);
                             const max = rentalInventoryCount(change.max);
                             const inUse = rentalInventoryCount(row.stock ?? 0);
-                            if (!previous || previous.max !== row.max || previous.label !== row.label || previous.id !== row.id || max === null || inUse === null || max < inUse) {
+                            if (!previous || previous.max !== row.max || previous.label !== row.label || previous.id !== row.id || max === null || inUse === null || max < Math.max(inUse, heldCount(desk.group, row))) {
                                 throw new Error('Inventory changed. Review the current stock and maximum.');
                             }
                             next[key] = { ...row, max };
@@ -134,20 +141,20 @@ const RentalOptions = (props) => {
             const ref = firebase.rentals();
             const changes = recountChanges((await get(ref)).val());
             if (!changes.length) {
-                setSuccess('Recorded inventory already matches open rentals and inspection holds.');
+                setSuccess('Recorded inventory matches open rentals, gear loans and inspection holds.');
                 return;
             }
             if (!confirmInventoryChange('Recount reserved rental equipment?', changes.map(row =>
-                row.label + ' in use: ' + row.before + ' → ' + row.after))) return;
+                row.label + ' in use: ' + row.before + ' → ' + row.after + (row.trialHolds ? ' · update loaned item numbers' : '')))) return;
             const result = await runTransaction(ref, desk => {
                 if (desk === null) return null;
                 if (JSON.stringify(changes) !== JSON.stringify(recountChanges(desk))) return undefined;
                 const options = Array.isArray(desk.options) ? [...desk.options] : { ...desk.options };
-                for (const row of changes) options[row.key] = { ...options[row.key], stock: row.after };
+                for (const row of changes) options[row.key] = { ...options[row.key], stock: row.after, ...(row.trialHolds && { trialHolds: row.trialHolds }) };
                 return { ...desk, options };
             }, { applyLocally: false });
             if (!result.committed || !result.snapshot.exists()) throw new Error('The counts changed. Run the recount again to review the latest quantities.');
-            setSuccess('Inventory recounted from open rentals and items awaiting inspection.');
+            setSuccess('Inventory recounted from open rentals, gear loans and items awaiting inspection.');
         } catch (err) {
             setError('Failed to recount rental inventory. ' + (err.message || 'Refresh and retry.'));
         } finally { finish(); }
@@ -224,7 +231,7 @@ const RentalOptions = (props) => {
                 <p role="status">No rental equipment is listed.</p>
                 {canRestore ? <>
                     <RentalBackupRestore firebase={firebase} onRestored={onRestored} />
-                    <RentalCatalogSetup firebase={firebase} rentalForms={props.rentalForms} onRestored={onRestored} />
+                    <RentalCatalogSetup watchLoans={watchLoans} firebase={firebase} rentalForms={props.rentalForms} onRestored={onRestored} />
                 </> : authUser && <p>An administrator can restore the equipment list from this screen.</p>}
             </> : <p role="alert">The saved inventory has an unrecognized format. Review the existing catalog before restoring equipment.</p>}
         </section>
