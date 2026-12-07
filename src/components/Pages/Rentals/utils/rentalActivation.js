@@ -24,18 +24,34 @@ export function currentRentalProof(proof,now=Date.now()) {
         Number.isSafeInteger(proof.expiresAt) && proof.expiresAt>now;
 }
 
-export function intakeEntries(form) {
-    return Object.entries(form?.participants || {}).filter(([,person])=>person && (!form.complete || (
-        form.armoryVersion===1 && !person.armoryIssuedAt && !currentRentalProof(person.waiverProof)
+function hasAssignedGear(person) {
+    return rentalRows(person.rentals).length > 0;
+}
+
+function hasGearSelection(person) {
+    return hasAssignedGear(person) || rentalRows(person.requestedItems).length > 0;
+}
+
+export function intakeEntries(form, now = Date.now()) {
+    return Object.entries(form?.participants || {}).filter(([, person]) => person && (!form.complete || (
+        form.armoryVersion === 1 && !person.armoryIssuedAt &&
+        (!currentRentalProof(person.waiverProof, now) || !hasAssignedGear(person))
     )));
 }
 
-export function needsRentalIntake(form) {
-    return Boolean(form && !form.returned && !isCardCleanupStarted(form) && (!form.complete || needsHoldReview(form) || intakeEntries(form).length));
+export function needsRentalIntake(form, now = Date.now()) {
+    return Boolean(form && !form.returned && !isCardCleanupStarted(form) &&
+        (!form.complete || needsHoldReview(form) || intakeEntries(form, now).length));
 }
 
-function forAllocation(form) {
-    return {...form,participants:intakeEntries(form).map(([,person])=>person)};
+export function rentalPickupProgress(form, now = Date.now()) {
+    const total = rentalRows(form?.participants).length;
+    const pending = form?.complete && !needsHoldReview(form) ? intakeEntries(form, now).length : total;
+    return { ready: total - pending, pending };
+}
+
+function allocationPeople(entries) {
+    return Object.fromEntries(entries.filter(([, person]) => hasGearSelection(person)));
 }
 
 function requestSignature(person) {
@@ -67,7 +83,7 @@ export function needsGearApproval(person) {
     return requested.some(item => item.quantity > (assigned.get(item.value) || 0));
 }
 
-export function rentalDraftProblem(form) {
+export function rentalDraftProblem(form, now = Date.now()) {
     if (!form || form.returned || isCardCleanupStarted(form)) return 'This rental is closed.';
     if (!form.name?.trim()) return 'Enter a rental name.';
     const people = rentalRows(form.participants);
@@ -80,63 +96,93 @@ export function rentalDraftProblem(form) {
         if (!validReceiptReference(form.transaction)) return 'Use a short receipt reference. Never enter card details.';
         if (needsHoldReview(form)) return paymentReviewMessage(form);
     }
-    try { allocateRequestedGear(forAllocation(form)); }
+    const entries = intakeEntries(form, now);
+    if (!entries.length) return '';
+    const participants = allocationPeople(entries);
+    if (!Object.keys(participants).length) return 'Choose requested gear for ' + entries[0][1].name + '.';
+    try { allocateRequestedGear({...form, participants}); }
     catch (failure) { return failure.message || 'Review each renter’s equipment choices.'; }
-    if (intakeEntries(form).some(([, person]) => needsGearApproval(person))) {
+    if (entries.some(([, person]) => needsGearApproval(person))) {
         return 'Review the equipment for each renter and save rental details to confirm the assignments.';
     }
     return '';
 }
 
-function reviewIdentities(form) {
-    return JSON.stringify([rentalPlayDate(form),rentalRows(form.participants).map(participantKey)]);
+function reviewIdentities(form, entries) {
+    const roster = Object.entries(form.participants || {}).filter(([, person]) => person)
+        .map(([key, person]) => [key, participantKey(person), person.date || '']);
+    return JSON.stringify([rentalPlayDate(form), form.checkInGroup?.id || '', roster, entries.map(([key]) => key)]);
 }
 
 export async function readRentalProofs(firebase, uid, form) {
-    const participants = intakeEntries(form).map(([,person])=>person);
-    if (!participants.length || !uid) return null;
-    const proofs = await verifyRentalWaivers(firebase, uid, participants, { groupId:form.checkInGroup?.id, playDate:rentalPlayDate(form) });
-    return { identities:reviewIdentities(form), proofs };
-}
-
-function waiverProblem(form,review,now) {
-    const candidates=intakeEntries(form);
-    const proofs=review?.proofs;
-    if (!Array.isArray(proofs) || proofs.length!==candidates.length) return 'Renter waivers could not be verified.';
-    const futureDate = rentalPlayDate(form) > rentalFieldDay(new Date(now)) ? rentalPlayDate(form) : null;
-    const refs=new Set();
-    for (const [key,person] of Object.entries(form.participants || {})) {
-        if (person?.waiverProof?.ref && !candidates.some(([candidate])=>candidate===key)) refs.add(person.waiverProof.ref);
-    }
-    for (const [index,[,person]] of candidates.entries()) {
-        const proof=proofs[index];
-        if (!currentRentalProof(proof,now)) {
-            return proof?.status==='unavailable' ? 'Waiver verification unavailable for '+person.name+'. Try again.' :
-                'Current signed waiver needed for '+person.name+'.';
-        }
-        if (futureDate && rentalFieldDay(new Date(proof.expiresAt))<=futureDate) return 'The waiver for '+person.name+' expires before the end of the scheduled visit.';
-        if (refs.has(proof.ref)) return 'Each renter needs their own signed waiver. Review the match for '+person.name+'.';
-        refs.add(proof.ref);
-    }
-    return '';
-}
-
-export function pendingRentalMessage(form, review, now=Date.now()) {
-    return rentalDraftProblem(form) || waiverProblem(form,review,now);
-}
-
-// Recheck the server's current roster, requested quantities, payment record and proof dates
-// inside the transaction. Allocating already reserved units never changes catalog stock.
-export function activateVerifiedRental(form, review, now = Date.now()) {
-    if (!needsRentalIntake(form) || !review || review.identities !== reviewIdentities(form) || rentalDraftProblem(form)) return form;
     const entries = intakeEntries(form);
-    if (waiverProblem(form,review,now)) return form;
-    const allocated = allocateRequestedGear(forAllocation(form));
-    const participants = Array.isArray(form.participants) ? [...form.participants] : {...form.participants};
-    entries.forEach(([key],index)=>{
-        const {ref,signedAt,expiresAt}=review.proofs[index];
-        participants[key]={...allocated.participants[index],waiverProof:{status:'signed',ref,signedAt,expiresAt,verifiedAt:now}};
+    if (!entries.length || !uid) return null;
+    const participants = entries.map(([, person]) => person);
+    const proofs = await verifyRentalWaivers(firebase, uid, participants, { groupId:form.checkInGroup?.id, playDate:rentalPlayDate(form) });
+    return { identities:reviewIdentities(form, entries), proofs };
+}
+
+function reviewWaivers(form, entries, review, now) {
+    const ready = new Map();
+    if (review?.identities !== reviewIdentities(form, entries) || !Array.isArray(review.proofs) ||
+        review.proofs.length !== entries.length) return {ready, problem:'Renter waivers could not be verified.'};
+
+    const candidates = new Set(entries.map(([key]) => key));
+    const claimed = new Set(Object.entries(form.participants || {})
+        .filter(([key, person]) => !candidates.has(key) && person?.waiverProof?.ref)
+        .map(([, person]) => person.waiverProof.ref));
+    const duplicates = new Set();
+    for (const proof of review.proofs) {
+        if (!currentRentalProof(proof, now)) continue;
+        if (claimed.has(proof.ref)) duplicates.add(proof.ref);
+        claimed.add(proof.ref);
+    }
+    const date = rentalPlayDate(form);
+    const futureVisit = date > rentalFieldDay(new Date(now));
+    let problem = '';
+    entries.forEach(([key, person], index) => {
+        const proof = review.proofs[index];
+        if (!currentRentalProof(proof, now)) {
+            problem ||= proof?.status === 'unavailable' ? 'Waiver verification unavailable for ' + person.name + '. Try again.' :
+                'Current signed waiver needed for ' + person.name + '.';
+        } else if (futureVisit && rentalFieldDay(new Date(proof.expiresAt)) <= date) {
+            problem ||= 'The waiver for ' + person.name + ' expires before the end of the scheduled visit.';
+        } else if (duplicates.has(proof.ref)) {
+            problem ||= 'Each renter needs their own signed waiver. Review the match for ' + person.name + '.';
+        } else if (!hasGearSelection(person)) {
+            problem ||= 'Choose requested gear for ' + person.name + '.';
+        } else {
+            ready.set(key, proof);
+        }
     });
+    return {ready, problem};
+}
+
+export function pendingRentalMessage(form, review, now = Date.now()) {
+    return rentalDraftProblem(form, now) || reviewWaivers(form, intakeEntries(form, now), review, now).problem;
+}
+
+// Stage each named renter's approved gear so a later arrival keeps their reservation.
+// Only a freshly verified renter may proceed to handoff.
+export function activateVerifiedRental(form, review, now = Date.now()) {
+    if (!needsRentalIntake(form, now) || rentalDraftProblem(form, now)) return form;
+    const entries = intakeEntries(form, now);
+    const {ready} = reviewWaivers(form, entries, review, now);
+    if (!ready.size) return form;
+    const allocated = allocateRequestedGear({...form, participants:allocationPeople(entries)});
+    const participants = Array.isArray(form.participants) ? [...form.participants] : {...form.participants};
+    for (const [key, person] of entries) {
+        const staged = allocated.participants[key] || person;
+        const proof = ready.get(key);
+        if (proof) {
+            const {ref, signedAt, expiresAt} = proof;
+            participants[key] = {...staged, waiverProof:{status:'signed', ref, signedAt, expiresAt, verifiedAt:now}};
+        } else {
+            participants[key] = {...staged};
+            // An old proof on a draft must never clear a guest whose verification just failed.
+            if (participants[key].waiverProof?.expiresAt > now) delete participants[key].waiverProof;
+        }
+    }
     return {...form,...(!usesHostedCard(form) && hasConfirmedHold(form) && {depositHoldVersion:1}),available:allocated.available,participants,complete:true,armoryVersion:1,activatedAt:form.activatedAt || now};
 }
 
@@ -149,7 +195,7 @@ export async function activateReadyRental(firebase, uid, source, {upgrade=false}
     if (problem) return problem;
     const review = await readRentalProofs(firebase,uid,form);
     const preview = activateVerifiedRental(form,review);
-    if (preview===form) return waiverProblem(form,review,Date.now()) || 'The rental changed. Review the latest form.';
+    if (preview===form) return pendingRentalMessage(form, review) || 'The rental changed. Review the latest form.';
     const result = await changeOpenRental(firebase.rentalGroup(form.key),current=>{
         if (upgrade && current.armoryVersion!==1 && !canUpgradeRental(current)) return undefined;
         const latest=upgrade && current.armoryVersion!==1 ? {...current,complete:false} : current;
@@ -157,7 +203,9 @@ export async function activateReadyRental(firebase, uid, source, {upgrade=false}
         const next = activateVerifiedRental(latest,review);
         return next!==latest ? next : undefined;
     },rentalIdentity(form));
-    return result.complete ? '' : 'The rental changed. Review the latest form.';
+    if (!result.complete) return 'The rental changed. Review the latest form.';
+    if (!intakeEntries(result).length) return '';
+    return pendingRentalMessage(form, review) || 'Review the remaining renters before their pickup.';
 }
 
 export function canUpgradeRental(form) {

@@ -28,7 +28,7 @@ import { isCheckInRenter } from './utils/checkInRenter';
 import { editRentalInventory, unassignedRentalQuantities } from './utils/editRentalInventory';
 import { GearMovementTimes } from './GearMovementTimes';
 import { availableDeskUnits } from './utils/birthdayHolds';
-import { armoryPeople, changeEquipment, gearRows, reservationQuantity } from './utils/rentalGear';
+import { armoryPeople, changeEquipment, gearRows, isArmoryReady, reservationQuantity } from './utils/rentalGear';
 import { appendRentalRow, previewGroupClaim, importRentalParticipants, changeOpenRental, renameRentalParticipant, rentalIdentity, rentalParticipants, rentalRows } from './utils/openRental';
 
 import '../../../App.css';
@@ -1631,7 +1631,7 @@ class EditSelectedForm extends Component {
                 </p>}
 
                 {this.props.canImportGroup && (needsRentalIntake(this.props.form) || canUpgradeRental(this.props.form)
-                    ? <RentalIntakeEditor form={this.props.form} firebase={this.props.firebase} uid={this.props.uid}/>
+                    ? <RentalIntakeEditor form={this.props.intakeForm || this.props.form} firebase={this.props.firebase} uid={this.props.uid}/>
                     : <RentalPaymentSummary form={this.props.form}/>)}
                 <div className="edit-form-actions">
                     <MUIButton variant="contained" color="primary" startIcon={<Add />} disabled={!this.props.canImportGroup}
@@ -1661,7 +1661,8 @@ class EditSelectedForm extends Component {
                             equipment={equipment[index]}
                             fromCheckIn={selected}
                             returnToCheckIn={this.props.returnToCheckIn}
-                            canIssue={Boolean(this.props.form.complete && !participant.armoryIssuedAt && (this.props.form.armoryVersion!==1 || participant.waiverProof))}
+                            canIssue={Boolean(this.props.form.complete && !participant.armoryIssuedAt &&
+                                (this.props.form.armoryVersion !== 1 || isArmoryReady(this.props.form, index)))}
                             index={index}
                             onDelete={this.handleDeleteParticipant}
                             onRename={this.props.canImportGroup ? this.handleRenameParticipant : null}

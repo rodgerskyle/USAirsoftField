@@ -432,7 +432,15 @@ test('hosted entry starts after saving and only for the exact live rental until 
     expect(screen.queryByText(/Card entry for/)).toBeNull();
     expect(screen.getByText('Saved · pickup pending')).toBeVisible();
     const pickup = jest.fn();
-    refresh({...verified,complete:true}, pickup);
+    const now = Date.now();
+    const waiverProof = {status:'signed',ref:'signed-waiver',signedAt:now - 1000,expiresAt:now + 86400000};
+    const mask = {id:'mask-1',value:'mask'};
+    refresh({...verified,complete:true,participants:[
+        {...row.participants[0],waiverProof,rentals:[mask]},
+        {...row.participants[1],name:'Lee',rentals:[{...mask,id:'mask-2'}]}
+    ]}, pickup);
+    expect(screen.getByRole('heading',{name:'Pickup open for verified renters'})).toBeVisible();
+    expect(screen.getByText(/Lee still needs a verified waiver. Their gear stays reserved on this rental/)).toBeVisible();
     fireEvent.click(screen.getByRole('button',{name:'Open pickup'}));
     expect(pickup).toHaveBeenCalledWith(0,row.createRequestId);
     for (const closed of [{...verified,cardCleanupRequested:true}, {...row,cardCleanupStatus:'removed'}]) {

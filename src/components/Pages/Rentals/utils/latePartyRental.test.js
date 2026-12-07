@@ -45,7 +45,7 @@ beforeEach(() => {
         depositHold: { reference: 'Receipt-22', confirmedBy: 'staff', confirmedAt: now - 80000 },
         participants: { first, waiting }, gearHistory: { 'prior-handoff': firstHistory }, available: [reserved] };
     reviewed = { ...form, key: '9' };
-    desk = { group: { 9: form, 10: other }, options: { mask: { value: 'mask', id: 'catalog-mask', label: 'Mask', max: 7, stock: 3 } } };
+    desk = { group: { 9: form, 10: { ...other } }, options: { mask: { value: 'mask', id: 'catalog-mask', label: 'Mask', max: 7, stock: 3 } } };
     requestStaffFieldTool.mockResolvedValue({ proofs: [proof] });
     runTransaction.mockImplementation(async (ref, transform) => {
         expect(ref).toBe('rentals');
@@ -206,6 +206,15 @@ describe('party created manually at the rental desk', () => {
         change();
         const before = JSON.stringify(desk);
         await expect(assign({ player: manual })).rejects.toThrow();
+        expect(JSON.stringify(desk)).toBe(before);
+    });
+
+    test('a typed guest added by another desk must be matched explicitly before allocating stock', async () => {
+        const current = desk.group[9];
+        current.participants = { ...current.participants, 8: { name: '  rIlEy ', renterKey: 'late-guest' } };
+        current.size = 2;
+        const before = JSON.stringify(desk);
+        await expect(assign({ player: manual })).rejects.toThrow(/Match a signed waiver for rIlEy/);
         expect(JSON.stringify(desk)).toBe(before);
     });
 });

@@ -10,7 +10,8 @@ import GroupRentalPicker from './GroupRentalPicker';
 import StaffWaiverPicker from '../StaffWaiverPicker';
 import { searchRentalWaivers } from './utils/rentalWaiverProof';
 import RenterGearChoices from './RenterGearChoices';
-import { approveGearRequest, activateVerifiedRental, validReceiptReference, readRentalProofs, rentalFieldDay, rentalDraftProblem, pendingRentalMessage } from './utils/rentalActivation';
+import { approveGearRequest, activateVerifiedRental, validReceiptReference, readRentalProofs, rentalFieldDay, rentalDraftProblem, rentalPickupProgress, pendingRentalMessage } from './utils/rentalActivation';
+import partialPickupMessage from './utils/partialPickupMessage';
 import { availableRentalUnits, heldCount, rentalInventoryCount } from './utils/rentalGear';
 import { readBirthdayGroupProof, verifyBirthdayGroup } from './utils/birthdayGroupVerification';
 import { applyBirthdayRentalChange, availableDeskUnits, futureBirthdayHold } from './utils/birthdayHolds';
@@ -123,10 +124,12 @@ async function saveRentalForm(firebase, form, reservations, player, proofReview,
             return undefined;
         }
     }, { applyLocally: false });
-    if (result.committed && key !== undefined && result.snapshot.child('group/' + key + '/createRequestId').val() === form.createRequestId) {
-        return { key, pendingMessage, active:result.snapshot.child('group/' + key + '/complete').val() === true };
+    const saved = result.committed && key !== undefined && result.snapshot.child('group/' + key).val();
+    if (saved && saved.createRequestId === form.createRequestId) {
+        return { key, pendingMessage, active: rentalPickupProgress(saved).ready > 0, partialMessage: partialPickupMessage(saved) };
     }
-    if (existing) return { key: existing[0], duplicate: existing[1].createRequestId !== form.createRequestId, active:existing[1].complete === true };
+    if (existing) return { key: existing[0], duplicate: existing[1].createRequestId !== form.createRequestId,
+        active: rentalPickupProgress(existing[1]).ready > 0, partialMessage: partialPickupMessage(existing[1]) };
     throw new RentalReservationError(problem || 'The form could not be saved. Try again.');
 }
 
@@ -363,7 +366,8 @@ class CreateRentalForm extends Component {
                 ...INITIAL_STATE, ready: result.active, savedName: rentalName.trim(),
                 success: true, createdIndex: result.key, checkInGroup,
                 savedGear: selected.map(([value, amount]) => amount + ' × ' + (labels.get(String(value)) || value)).join(' · '),
-                successMessage: result.active ? 'Ready for pickup. Enter the gear numbers when you hand it out.' :  (result.pendingMessage || 'Open the form to finish verification for armory pickup.'),
+                partialMessage: result.partialMessage,
+                successMessage: result.pendingMessage || 'Open the form to finish verification for armory pickup.',
             });
         } catch (error) {
             this.setState({ rentalsError: error instanceof RentalReservationError ? error.message :
@@ -558,21 +562,21 @@ class CreateRentalForm extends Component {
         if (success) {
             // A numeric key can be reused after a return. Never attach a provider
             // session to a row until both the live key and reservation ID match.
-            const live = hosted && staff && this.props.rentalForms?.find(row =>
-                row && !row.returned && row.hostedCardVersion === 1 &&
+            const live = staff && this.props.rentalForms?.find(row =>
+                row && !row.returned && (!hosted || row.hostedCardVersion === 1) &&
                 String(row.key) === String(createdIndex) && row.createRequestId === this.createRequestId);
             const cleanup = live && cardCleanupMessage(live);
             const verified = Boolean(live && !cleanup && hasVerifiedCard(live));
-            const ready = hosted ? verified && live.complete === true : this.state.ready;
-            const enterCard = live && !cleanup && validReceiptReference(live.transaction) && !verified;
-            let message = this.state.successMessage;
+            const ready = live ? rentalPickupProgress(live).ready > 0 && (!hosted || verified) : !hosted && this.state.ready;
+            const partial = ready && (live ? partialPickupMessage(live) : this.state.partialMessage);
+            const enterCard = hosted && live && !cleanup && validReceiptReference(live.transaction) && !verified;
+            let message = ready ? partial || 'Enter the gear numbers when you hand them out.' : this.state.successMessage;
             if (hosted && staff) {
                 if (!live) message = 'Checking the saved rental. If it does not appear, find it in Rentals before continuing.';
                 else if (cleanup) message = cleanup;
-                else if (ready) message = 'Enter the gear numbers when you hand it out.';
-                else if (verified) message = rentalDraftProblem(live) || 'Card verified. Check renter waivers if pickup stays pending.';
+                else if (verified && !ready) message = rentalDraftProblem(live) || 'Card verified. Check renter waivers if pickup stays pending.';
                 else if (enterCard) message = 'Gear reserved. Verify the card to continue.';
-                else message = 'Open the saved rental to enter a receipt and add a card.';
+                else if (!verified) message = 'Open the saved rental to enter a receipt and add a card.';
             }
             const sourceId = this.state.checkInGroup?.id || checkedInPlayer?.playerId;
             const pickup = ready && onOpenPickup;
@@ -583,7 +587,7 @@ class CreateRentalForm extends Component {
                 </div>}
                 <section className={'ra-card ra-success' + (enterCard ? ' ra-card-payment' : '')} aria-live="polite">
                 {enterCard && <h2><span>3</span> Confirm rental</h2>}
-                {!enterCard && <h2>{cleanup ? 'Gear returned' : ready ? 'Ready for pickup' : 'Saved · pickup pending'}</h2>}
+                {!enterCard && <h2>{cleanup ? 'Gear returned' : partial ? 'Pickup open for verified renters' : ready ? 'Ready for pickup' : 'Saved · pickup pending'}</h2>}
                 {!enterCard && <strong>{savedName}</strong>}
                 <p>{canImportGroup ? message : 'See a staff member to finish pickup.'}</p>
                 {enterCard && <RentalCardEntry firebase={this.props.firebase} form={live} />}
@@ -648,9 +652,8 @@ class CreateRentalForm extends Component {
                             (!staff ? 'See staff after saving to finish pickup.' :
                               hosted ? 'Save now. A receipt and verified card are required before pickup.' :
                               !this.state.holdConfirmed ? 'You can save now. Confirm the deposit hold before pickup.' :
-                              count !== Number(numParticipants) || this.includedRenters().some(person => !person.requestedItems.length)
-                              ? 'Pickup stays pending until each renter has gear and a verified waiver.'
-                              : 'We’ll check each renter’s waiver before pickup.')}</p>
+                              count !== Number(numParticipants) ? 'Add a name for each renter to prepare this reservation for pickup.' :
+                              'Checked-in renters with assigned gear and a verified waiver can pick up while others are still pending.')}</p>
                     </div>
                     <button type="submit" className="btn btn-primary" disabled={submitting || this.props.catalogPending || total === 0 || Boolean(problem)}>
                         {submitting ? 'Saving…' : 'Create Rental ($' + total.toFixed(2) + ')'}

@@ -6,9 +6,12 @@ import CreateRentalForm from './CreateRentalForm';
 import ReturnForm from './ReturnForm';
 import RentalPickupQueue from './RentalPickupQueue';
 import RentalActivationMonitor from './RentalActivationMonitor';
-import { rentalFieldDay } from './utils/rentalActivation';
+import RentalIntakeEditor from './RentalIntakeEditor';
+import { approveGearRequest, rentalFieldDay } from './utils/rentalActivation';
+import { assignLatePartyRental } from './utils/latePartyRental';
 import { MemoryRouter } from 'react-router-dom';
 import { changeEquipment, gearRows, issueRentalGear } from './utils/rentalGear';
+import { armoryQueue } from './utils/armoryQueue';
 
 jest.mock('../../Firebase', () => ({ withFirebase: component => component }));
 jest.mock('../../constants/fieldStaffApi');
@@ -214,6 +217,48 @@ test.each(['missing','expired'])('%s waiver status holds pickup until the curren
     expect(desk.read().options[0].stock).toBe(1);
 });
 
+test('reopening a saved party clears ready renters and lets staff match and equip a gearless typed guest in their original slot', async () => {
+    const desk = rentalDesk();
+    const unit = { id: 'reserved-mask', value: 'mask', label: 'Mask' };
+    desk.read().options[0] = { ...catalog, stock: 1 };
+    const first = { name: 'Amy Clark', isDigital: true, waiverRef: 'amy-waiver', requestedItems: [{ value: 'mask', quantity: 1 }] };
+    const typed = { name: 'Lee Smith', renterKey: 'typed-guest' };
+    desk.read().group[0] = {
+        name: 'Saved party', size: 2, complete: false, armoryVersion: 1, createRequestId: 'saved-party',
+        transaction: 'T-77', depositHold: { reference: 'T-77', confirmedBy: 'staff-identifier', confirmedAt: Date.now() },
+        playDate: rentalFieldDay(), participants: { 3: approveGearRequest(first), 8: typed }, available: [unit],
+    };
+    const lateWaiver = { displayName: typed.name, isDigital: true, waiverRef: 'lee-waiver' };
+    requestStaffFieldTool.mockImplementation(async (_firebase, _uid, path, { body }) => {
+        expect(path).toBe('/api/rental-waivers');
+        if (body.name) return { matches: [{ name: typed.name, ref: lateWaiver.waiverRef, signedAt: Date.now() - 1000 }] };
+        return { proofs: body.renters.map(row => ({ ...confirmedWaiver(), ref: row.ref })) };
+    });
+    const monitor = render(<RentalActivationMonitor firebase={desk.firebase} uid="staff-identifier" forms={[desk.form()]} />);
+    await waitFor(() => expect(desk.form().complete).toBe(true), { timeout: 3500 });
+    monitor.unmount();
+    const cleared = desk.form().participants[3];
+    expect(cleared.waiverProof.ref).toBe(first.waiverRef);
+    expect(desk.form().participants[8]).toEqual(typed);
+    const assign = () => assignLatePartyRental({ firebase: desk.firebase, uid: 'staff-identifier', form: desk.form(),
+        player: lateWaiver, selections: [{ value: 'mask', quantity: 1 }] });
+    await expect(assign()).rejects.toThrow('Match a signed waiver for Lee Smith');
+
+    const editor = render(<RentalIntakeEditor form={desk.form()} firebase={desk.firebase} uid="staff-identifier" />);
+    fireEvent.click(screen.getByText('Match a signed waiver for Lee Smith'));
+    fireEvent.click(screen.getByRole('button', { name: 'Find a signed waiver' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Lee Smith/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save rental details' }));
+    await waitFor(() => expect(desk.form().participants[8].waiverRef).toBe(lateWaiver.waiverRef));
+    editor.unmount();
+    await assign();
+    expect(Object.keys(desk.form().participants)).toEqual(['3', '8']);
+    expect(desk.form().participants[3]).toEqual(cleared);
+    expect(desk.form().participants[8]).toMatchObject({ ...typed, waiverProof: { ref: lateWaiver.waiverRef } });
+    expect(gearRows(desk.form()).map(row => row.name)).toEqual([first.name, typed.name]);
+    expect(desk.read().options[0].stock).toBe(2);
+});
+
 test('two renters selected from existing waivers keep their own planned equipment at pickup', async () => {
     const desk = rentalDesk();
     const renters = [
@@ -271,4 +316,65 @@ test('a waiver expiring after activation can be renewed before handing over the 
         expect(gearRows(desk.form())[0].number).toBe('M-03');
         expect(desk.read().options[0].stock).toBe(1);
     } finally { clock.mockRestore(); }
+});
+
+test('a party can pick up and return gear while a late guest waits for their waiver on the same form', async () => {
+    const desk = rentalDesk();
+    const entries = [
+        { id: '00000000-0000-4000-8000-000000000001', displayName: 'Avery Cole' },
+        { id: '00000000-0000-4000-8000-000000000002', displayName: 'Jordan Lee' },
+    ];
+    const group = {
+        id: '00000000-0000-4000-8000-000000000000', kind: 'party', name: 'Birthday party', date: rentalFieldDay(),
+        entries: entries.map(entry => ({ ...entry, rentalIntent: 'requested' })),
+    };
+    const admissions = entries.map((entry, index) => ({
+        groupId: group.id, groupEntryId: entry.id, displayName: entry.displayName,
+        playerId: 'member-fixture-' + index, date: group.date, checkedInAt: new Date().toISOString(),
+    }));
+    const proofs = [confirmedWaiver(), { status: 'missing' }];
+    const verifiedEntries = [];
+    requestStaffFieldTool.mockImplementation(async (_firebase, _uid, path, { body }) => {
+        if (path === '/api/rental-groups?id=' + group.id) return { group };
+        expect(path).toBe('/api/rental-waivers');
+        verifiedEntries.push(body.renters.map(row => row.entryId));
+        return { proofs: body.renters.map(row => proofs[entries.findIndex(entry => entry.id === row.entryId)]) };
+    });
+    const create = render(<CreateRentalForm firebase={desk.firebase} uid="staff-identifier" canImportGroup
+        initialGroupId={group.id} rentalOptions={[catalog]} rentalForms={[]} />);
+    expect(await screen.findByLabelText('Renter 2 name')).toHaveValue(entries[1].displayName);
+    fireEvent.click(screen.getByRole('checkbox', { name: /Mask/ }));
+    fireEvent.change(screen.getByLabelText('Receipt / transaction number'), { target: { value: 'PARTY-12' } });
+    confirmHold();
+    fireEvent.click(screen.getByRole('button', { name: /Create Rental \(/i }));
+    await waitFor(() => expect(desk.read().group[0]).toBeDefined());
+    create.unmount();
+
+    const original = desk.form();
+    const [first, late] = gearRows(original);
+    expect(original.complete).toBe(true);
+    expect(verifiedEntries).toEqual([entries.map(entry => entry.id)]);
+    expect([first.name, late.name]).toEqual(entries.map(entry => entry.displayName));
+    expect(desk.read().options[0].stock).toBe(2);
+    const pickup = players => armoryQueue([desk.form()], { date: group.date, players }).cards;
+    expect(pickup([admissions[0]]).find(card => card.name === first.name).stage).toBe('waiting');
+    await expect(issueRentalGear(desk.firebase, original, late.personKey, { [late.unitKey]: 'M-22' }))
+        .rejects.toThrow(/waiver/i);
+    await issueRentalGear(desk.firebase, original, first.personKey, { [first.unitKey]: 'M-11' }, 'first-pickup', admissions[0]);
+    await changeEquipment(desk.firebase, desk.form(), [gearRows(desk.form())[0]], 'return');
+    const returnedGuest = desk.form().participants[first.personKey];
+    expect(gearRows(desk.form())[0]).toMatchObject({ number: 'M-11', checked: true });
+    expect(desk.read().options[0].stock).toBe(1);
+
+    proofs[1] = { ...confirmedWaiver(), ref: 'late-guest-waiver' };
+    render(<RentalActivationMonitor forms={[desk.form()]} uid="staff-identifier" firebase={desk.firebase} />);
+    await waitFor(() => expect(desk.form().participants[late.personKey].waiverProof).toMatchObject(proofs[1]), { timeout: 3500 });
+    expect(verifiedEntries.slice(1)).toEqual([[entries[1].id]]);
+    expect(pickup([]).find(card => card.name === late.name).stage).toBe('arrival');
+    expect(pickup([admissions[1]]).find(card => card.name === late.name).stage).toBe('waiting');
+    await issueRentalGear(desk.firebase, desk.form(), late.personKey, { [late.unitKey]: 'M-22' }, 'late-pickup', admissions[1]);
+    expect(desk.form().createRequestId).toBe(original.createRequestId);
+    expect(desk.form().participants[first.personKey]).toEqual(returnedGuest);
+    expect(gearRows(desk.form()).map(row => [row.id, row.number])).toEqual([[first.id, 'M-11'], [late.id, 'M-22']]);
+    expect(desk.read().options[0].stock).toBe(1);
 });

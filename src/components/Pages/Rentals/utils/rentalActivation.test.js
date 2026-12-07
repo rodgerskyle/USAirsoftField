@@ -2,7 +2,7 @@ import { changeOpenRental } from './openRental';
 import { cardCleanupMessage, hasVerifiedCard, needsHoldReview } from './rentalHold';
 import { runTransaction } from 'firebase/database';
 import { verifyRentalWaivers } from './rentalWaiverProof';
-import { needsRentalIntake, activateReadyRental, activateVerifiedRental, approveGearRequest, hasConfirmedHold, validReceiptReference, previouslyVerifiedRental, readRentalProofs, rentalDraftProblem, rentalFieldDay, canUpgradeRental } from './rentalActivation';
+import { needsRentalIntake, activateReadyRental, activateVerifiedRental, approveGearRequest, hasConfirmedHold, validReceiptReference, previouslyVerifiedRental, readRentalProofs, intakeEntries, rentalPickupProgress, rentalDraftProblem, rentalFieldDay, canUpgradeRental } from './rentalActivation';
 
 jest.mock('firebase/database',()=>({runTransaction:jest.fn()}));
 jest.mock('./rentalWaiverProof',()=>({verifyRentalWaivers:jest.fn()}));
@@ -43,16 +43,100 @@ test('one payment and distinct current waivers activate all exact reserved units
     expect(activateVerifiedRental({...form,participants:{...form.participants,9:player('Changed','three')}},review,now).complete).toBe(false);
 });
 
-test('missing, duplicate, expired and premature proofs cannot activate a form or alter stock',async()=>{
-    for (const bad of [{status:'missing'},{status:'unavailable'},proof('one'),{...proof('two'),expiresAt:now},{...proof('two'),signedAt:now+10000}]) {
-        const form=base(); verifyRentalWaivers.mockResolvedValueOnce([proof('one'),bad]);
-        const review=await readRentalProofs({},'staff',form);
-        expect(activateVerifiedRental(form,review,now)).toBe(form);
-    }
+test.each([
+    {status:'missing'}, {status:'unavailable'}, {...proof('two'),expiresAt:now}, {...proof('two'),signedAt:now+10000},
+])('a renter with proof %p waits while a teammate gets cleared',async bad=>{
     const form=base();
-    verifyRentalWaivers.mockResolvedValue([proof('one'),proof('one')]);
+    verifyRentalWaivers.mockResolvedValueOnce([bad,proof('two')]);
+    const review=await readRentalProofs({},'staff',form);
+    const active=activateVerifiedRental(form,review,now);
+    expect(active.complete).toBe(true);
+    expect(active.available).toEqual([]);
+    expect(active.participants[2].rentals[0].id).toBe('m-1');
+    expect(active.participants[2].waiverProof).toBeUndefined();
+    expect(active.participants[9].waiverProof.ref).toBe('two');
+    expect(rentalPickupProgress(active, now)).toEqual({ready:1,pending:1});
+    expect(intakeEntries(active, now).map(([key])=>key)).toEqual(['2']);
+    expect(activateVerifiedRental(active,review,now)).toBe(active);
+    verifyRentalWaivers.mockResolvedValueOnce([bad]);
+    expect(activateVerifiedRental(active,await readRentalProofs({},'staff',active),now)).toBe(active);
+    verifyRentalWaivers.mockResolvedValueOnce([proof('one')]);
+    const finished=activateVerifiedRental(active,await readRentalProofs({},'staff',active),now+1);
+    expect(finished.participants[2].waiverProof.ref).toBe('one');
+    expect(finished.participants[2].rentals).toEqual(active.participants[2].rentals);
+    expect(finished.participants[9]).toBe(active.participants[9]);
+    expect(rentalPickupProgress(finished, now+1)).toEqual({ready:2,pending:0});
+    expect(finished.activatedAt).toBe(active.activatedAt);
+});
+
+test('duplicate proofs cannot be claimed by either waiting renter, including a waiver already in use',async()=>{
+    const form=base();
+    verifyRentalWaivers.mockResolvedValueOnce([proof('one'),proof('one')]);
     expect(await activateReadyRental({rentalGroup:()=>1},'staff',form)).toMatch(/own signed waiver/);
     expect(runTransaction).not.toHaveBeenCalled();
+
+    form.participants[12]=player('Jo','three');
+    form.available.push({id:'m-3',value:'mask',label:'Mask',number:'',checked:false});
+    form.size=3;
+    verifyRentalWaivers.mockResolvedValueOnce([proof('one'),proof('one'),proof('three')]);
+    const active=activateVerifiedRental(form,await readRentalProofs({},'staff',form),now);
+    expect(rentalPickupProgress(active,now)).toEqual({ready:1,pending:2});
+    expect(active.participants[12].waiverProof.ref).toBe('three');
+    verifyRentalWaivers.mockResolvedValueOnce([proof('three'),{status:'missing'}]);
+    expect(activateVerifiedRental(active,await readRentalProofs({},'staff',active),now)).toBe(active);
+});
+
+test('a stale reviewed subset cannot attach a proof to another waiting row',async()=>{
+    const form=base();
+    verifyRentalWaivers.mockResolvedValueOnce([proof('one'),{status:'missing'}]);
+    const active=activateVerifiedRental(form,await readRentalProofs({},'staff',form),now);
+    verifyRentalWaivers.mockResolvedValueOnce([proof('two')]);
+    const review=await readRentalProofs({},'staff',active);
+    const changed={...active, participants:{
+        2:{...active.participants[2],waiverProof:null},
+        9:{...active.participants[9],waiverProof:proof('two')},
+    }};
+    expect(activateVerifiedRental(changed,review,now)).toBe(changed);
+});
+
+test('a guest without a gear selection stays pending until their own gear and waiver are ready',async()=>{
+    const form=base();
+    delete form.participants[9].requestedItems;
+    form.participants[9].waiverProof=proof('two');
+    verifyRentalWaivers.mockResolvedValueOnce([proof('one'),proof('two')]);
+    const active=activateVerifiedRental(form,await readRentalProofs({},'staff',form),now);
+    expect(active.participants[9].waiverProof).toBeUndefined();
+    expect(active.available).toEqual([form.available[1]]);
+    expect(rentalPickupProgress(active,now)).toEqual({ready:1,pending:1});
+    expect(rentalDraftProblem(active)).toMatch(/gear for Alex/);
+    const edited={...active, participants:{...active.participants,9:player('Alex','two')}};
+    verifyRentalWaivers.mockResolvedValueOnce([proof('two')]);
+    const ready=activateVerifiedRental(edited,await readRentalProofs({},'staff',edited),now);
+    expect(ready.participants[9].rentals[0].id).toBe('m-2');
+    expect(rentalPickupProgress(ready,now)).toEqual({ready:2,pending:0});
+});
+
+test('a failed verification on a draft cannot inherit a previously saved current proof',async()=>{
+    const form=base();
+    form.participants[9].waiverProof=proof('two');
+    verifyRentalWaivers.mockResolvedValueOnce([proof('one'),{status:'missing'}]);
+    const active=activateVerifiedRental(form,await readRentalProofs({},'staff',form),now);
+    expect(active.participants[9].waiverProof).toBeUndefined();
+    expect(intakeEntries(active,now).map(([key])=>key)).toEqual(['9']);
+});
+
+test('a mixed desk save returns the remaining guest and retries do not rewrite the form',async()=>{
+    let current=base();
+    runTransaction.mockImplementationOnce(async (_,apply)=>{
+        current=apply(current);
+        return {committed:true,snapshot:{val:()=>current}};
+    });
+    verifyRentalWaivers.mockResolvedValueOnce([proof('one'),{status:'missing'}]);
+    expect(await activateReadyRental({rentalGroup:()=>1},'staff',current)).toMatch(/waiver needed for Alex/);
+    expect(rentalPickupProgress(current)).toEqual({ready:1,pending:1});
+    verifyRentalWaivers.mockResolvedValueOnce([{status:'missing'}]);
+    expect(await activateReadyRental({rentalGroup:()=>1},'staff',current)).toMatch(/waiver needed for Alex/);
+    expect(runTransaction).toHaveBeenCalledTimes(1);
 });
 
 test('prebooked events require proof through the visit; incomplete receipt, hold, roster, or allocation stay pending',async()=>{
