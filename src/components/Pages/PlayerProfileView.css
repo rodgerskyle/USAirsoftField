@@ -309,6 +309,14 @@
   gap: 15px;
 }
 
+.player-profile__skirmesh {
+  grid-column: 1 / -1;
+}
+
+.player-profile__skirmesh p {
+  margin: 12px 0;
+}
+
 .player-profile__panels {
   display: grid;
   gap: 15px;

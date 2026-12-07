@@ -23,6 +23,7 @@ import BattleBadgeShowcase from './BattleBadgeShowcase';
 import PlayerPrestige, { PrestigeEmblem } from './PlayerPrestige';
 import PlayerMilestones from './PlayerMilestones';
 import PlayerGameHistory from './PlayerGameHistory';
+import PlayerSkirmeshStats from './PlayerSkirmeshStats';
 import './PlayerProfileView.css';
 
 const sections = [
@@ -500,6 +501,7 @@ export default function PlayerProfileView({ firebase, user, playerId, account = 
               </dl>
             </section>
             <RankProgress points={points} rank={rank} completedPrestiges={completedPrestiges} unavailable={rankProgressUnavailable} />
+            {badgeEligible && !user.accountRemovedAt && <PlayerSkirmeshStats key={playerId} playerId={playerId} />}
           </div>
         )}
         <div className="player-profile__panels" hidden={section !== 'progression'}>
