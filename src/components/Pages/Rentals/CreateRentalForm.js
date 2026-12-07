@@ -99,6 +99,7 @@ async function saveRentalForm(firebase, form, reservations, player, proofReview,
             // Service holds describe the catalog, not an individual reservation.
             const unit = { ...option };
             delete unit.repairHolds;
+            delete unit.trialHolds;
             available.push(...itemIds.map(id => ({ ...unit, id, number:'', checked:false })));
         }
         const indexes = Object.keys(groups).filter(id => /^(0|[1-9]\d*)$/.test(id)).map(Number);

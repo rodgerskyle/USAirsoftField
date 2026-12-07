@@ -163,3 +163,27 @@ it('shows only masked card details when handing over gear', async()=>{
     fireEvent.click(within(player).getByRole('button',{name:'Hide numbers'}));
     expect(screen.queryByText(/0136/)).toBeNull();
 });
+
+it('opens only the selected late party guest on a focused rental and rechecks the arrival before assigning gear', async () => {
+    const groupId = 'af8d070a-0f91-4d23-810e-379831eef722';
+    const guest = {...row, groupId, groupEntryId:'entry-late', groupName:'Bell birthday'};
+    const other = {...guest, groupId:'other-party', playerId:'other-member', displayName:'Other party guest'};
+    const active = {...form, walkOnCheckIn:undefined, checkInGroup:{id:groupId, date, name:'Bell birthday'},
+        participants:[{...person,ref:'first-member',name:'Earlier guest',groupId,groupEntryId:'entry-first',armoryIssuedAt:Date.now()}]};
+    const desk = fieldDesk({players:[guest, other]});
+    const focused = instance => <MemoryRouter><RentalPickupQueue {...props} rentalForms={[active]}
+        rentalOptions={[{value:'mask', label:'Mask', max:6, stock:1}]} birthdayHolds={{}}
+        initialFormKey={active.key} initialInstance={instance} /></MemoryRouter>;
+    const view = render(focused('retired-booking'));
+    await screen.findByText(/No pickup for this rental/);
+    expect(screen.queryByRole('button',{name:'Assign party gear'})).toBeNull();
+    view.rerender(focused(active.createRequestId));
+    fireEvent.click(await screen.findByRole('button',{name:'Assign party gear'}));
+    const panel = within(screen.getByRole('form',{name:'Assign party gear to Riley Bell'}));
+    expect(screen.queryByText(other.displayName)).toBeNull();
+    fireEvent.click(panel.getByRole('checkbox',{name:'Mask'}));
+    desk.players = [{...guest, groupEntryId:'replacement-entry'}, other];
+    fireEvent.click(panel.getByRole('button',{name:'Assign to Riley Bell'}));
+    expect(await panel.findByRole('alert')).toHaveTextContent('check-in');
+    expect(issueRentalGear).not.toHaveBeenCalled();
+});

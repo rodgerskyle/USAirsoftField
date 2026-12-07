@@ -1,0 +1,27 @@
+.rental-trial-desk {
+  max-width: 56rem;
+  margin: auto;
+  text-align: left;
+  color: var(--admin-text, inherit);
+}
+.rental-trial-desk h2 { font-size: 1.45rem; font-weight: 700; }
+.rental-trial-desk h3, .rental-trial-desk legend { font-size: 1.18rem; font-weight: 700; }
+.rental-trial-desk h4 { font-size: 1.07rem; font-weight: 700; }
+.rental-trial-panel {
+  padding: 1rem; margin: .8rem 0;
+  border: 1px solid var(--admin-border, #8795a5); border-radius: .65rem;
+  background: var(--admin-surface, transparent);
+}
+.rental-trial-panel fieldset { min-width: 0; }
+.rental-trial-panel label { display: grid; gap: .25rem; margin: .35rem 0; }
+.rental-trial-panel .form-control, .rental-trial-panel .form-select, .rental-trial-panel button { min-height: 44px; }
+.rental-trial-item { display: flex; flex-wrap: wrap; align-items: end; gap: .4rem .75rem; margin-block: .6rem; }
+.rental-trial-item label { flex: 1 1 11rem; min-width: 0; margin: 0; }
+.rental-trial-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
+.rental-trial-record {
+  margin-top: .8rem; padding-top: .8rem; border-top: 1px solid var(--admin-border, #8795a5);
+  overflow-wrap: anywhere;
+}
+.rental-trial-record p { color: var(--admin-subtext, inherit); margin: .25rem 0; }
+.rental-trial-record ul { list-style: none; padding: 0; margin: .4rem 0; }
+.rental-trial-record li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem .8rem; padding-block: .18rem; }

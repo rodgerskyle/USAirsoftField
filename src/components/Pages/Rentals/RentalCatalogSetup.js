@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { v4 as uuid } from 'uuid';
 import { historicalRentalCatalog } from './utils/historicalRentalCatalog';
 import { rentalCatalogHistory, restoreRentalCatalog } from './utils/restoreRentalCatalog';
@@ -7,8 +7,8 @@ import './rental-catalog-setup.css';
 const labelKey = label => String(label || '').trim().toLowerCase();
 const draftKey = value => typeof value + ':' + value;
 
-function catalogSuggestions(forms) {
-    const history = rentalCatalogHistory(forms, historicalRentalCatalog);
+function catalogSuggestions(forms, loans) {
+    const history = rentalCatalogHistory(forms, historicalRentalCatalog, loans);
     const seenValues = new Set(history.map(item => String(item.value)));
     const seenNames = new Set(history.map(item => labelKey(item.label)));
     const remaining = historicalRentalCatalog.filter(item =>
@@ -40,7 +40,7 @@ function prepareEntries(items) {
 
 const money = new Intl.NumberFormat('en-US', {style:'currency', currency:'USD'});
 
-export default function RentalCatalogSetup({ firebase, rentalForms, onRestored }) {
+export default function RentalCatalogSetup({ firebase, rentalForms, onRestored, watchLoans }) {
     const [open, setOpen] = useState(false);
     const [drafts, setDrafts] = useState({});
     const [custom, setCustom] = useState([]);
@@ -49,7 +49,15 @@ export default function RentalCatalogSetup({ firebase, rentalForms, onRestored }
     const [saving, setSaving] = useState(false);
     const [saved, setSaved] = useState(false);
     const lock = useRef(false);
-    const items = [...catalogSuggestions(rentalForms), ...custom].map(item => ({
+    const [loans, setLoans] = useState(null);
+    useEffect(() => {
+        if (!open || !watchLoans) return;
+        return watchLoans(next => setLoans(next || {}), () => {
+            setError('Could not load the gear currently on loan. Close and reopen inventory setup to retry.');
+            setLoans(null);
+        });
+    }, [open, watchLoans]);
+    const items = [...catalogSuggestions(rentalForms, loans), ...custom].map(item => ({
         ...item, max: '', ...drafts[draftKey(item.value)]
     }));
 
@@ -128,7 +136,7 @@ export default function RentalCatalogSetup({ firebase, rentalForms, onRestored }
                     setCustom(previous => [...previous, { value: 'custom-' + uuid(), label: '', cost: '', custom: true }]);
                     setError('');
                 }}>Add custom equipment</button>
-                <button type="submit" className="btn btn-primary">Review inventory</button>
+                <button type="submit" disabled={Boolean(watchLoans && !loans)} className="btn btn-primary">Review inventory</button>
                 <button type="button" className="btn btn-link" onClick={() => {setOpen(false); setError('');}}>Close</button>
             </div>
         </form>}

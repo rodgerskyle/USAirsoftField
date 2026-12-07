@@ -103,7 +103,7 @@ async function closeRental(firebase, key, expected, discard, review) {
                 const stock = Number(option.stock) || 0;
                 // Historical inventory can be undercounted. Never release units
                 // held by another form or inflate stock while closing this one.
-                const heldElsewhere = (otherHolds.get(option.value) || 0) + rentalRows(option.repairHolds).length;
+                const heldElsewhere = (otherHolds.get(option.value) || 0) + rentalRows(option.repairHolds).length + rentalRows(option.trialHolds).length;
                 const released = Math.min(count, Math.max(0, stock - heldElsewhere));
                 if (released) options[index] = { ...option, stock: stock - released };
             }
