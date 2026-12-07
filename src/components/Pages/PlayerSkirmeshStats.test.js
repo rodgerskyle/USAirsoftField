@@ -8,7 +8,8 @@ const secondId = 'second-player-456';
 const pending = { fieldId: 530, status: 'pending', stats: null, updatedAt: null };
 const ready = {
   fieldId: 530, status: 'ready', updatedAt: '2026-03-01T01:30:00.000Z',
-  stats: { gamesPlayed: 3, points: 1200, interactions: null, captures: 0, loot: 2, bombDefuses: 1, propRecoveries: null },
+  stats: { gamesPlayed: 3, points: 1200, interactions: null, captures: 0, loot: 2, bombDefuses: 1,
+    propRecoveries: null, respawns: 4, bombPlants: 5, bombDetonations: 6 },
 };
 const response = (data, status = 200) => ({ ok: status === 200, status, json: async () => data });
 const originalFetch = global.fetch;
@@ -24,6 +25,9 @@ test('loads only the public field summary, keeps zeroes and omits unknown metric
   expect(within(card.getByText('Captures').parentElement).getByText('0')).toBeVisible();
   expect(card.queryByText('Interactions')).not.toBeInTheDocument();
   expect(card.queryByText('Prop recoveries')).not.toBeInTheDocument();
+  for (const [label, value] of [['Respawns', '4'], ['Bomb plants', '5'], ['Bomb detonations', '6']]) {
+    expect(within(card.getByText(label).parentElement).getByText(value)).toBeVisible();
+  }
   expect(card.getByText('Feb 28, 2026')).toHaveAttribute('datetime', ready.updatedAt);
   expect(card.getByRole('link')).toHaveAttribute('href', 'https://play.skirmesh.net/public/past-games?field=530');
   expect(global.fetch).toHaveBeenCalledWith(`https://app.usairsoftfield.com/api/skirmesh/player-stats?playerId=${firstId}`, {

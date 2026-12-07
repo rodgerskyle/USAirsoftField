@@ -4,7 +4,8 @@ import { playerIdPattern } from '../constants/playerExperience';
 
 const metrics = [
   ['gamesPlayed', 'Games played'], ['points', 'Skirmesh points'], ['interactions', 'Interactions'],
-  ['captures', 'Captures'], ['loot', 'Loot'], ['bombDefuses', 'Bomb defuses'], ['propRecoveries', 'Prop recoveries'],
+  ['captures', 'Captures'], ['respawns', 'Respawns'], ['loot', 'Loot'], ['propRecoveries', 'Prop recoveries'],
+  ['bombPlants', 'Bomb plants'], ['bombDefuses', 'Bomb defuses'], ['bombDetonations', 'Bomb detonations'],
 ];
 const fieldResults = 'https://play.skirmesh.net/public/past-games?field=530';
 const updatedDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'America/Los_Angeles' });
