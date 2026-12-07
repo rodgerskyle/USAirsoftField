@@ -465,6 +465,9 @@ export async function changeEquipment(firebase, form, rows, action, replacement 
             const row = resolveReviewedRow(currentRows, review);
             if (!row || !sameIssue(row, review) || row.checked || (action !== 'assign' && !row.physicallyIssued) ||
                 touched.has(JSON.stringify([row.personKey, row.unitKey]))) throw new Error('The selected equipment was returned or changed. Refresh the outstanding list.');
+            if (action === 'assign' && current.armoryVersion === 1 && !isArmoryReady(current, row.personKey)) {
+                throw new Error('Verify this renter’s current signed waiver before assigning equipment numbers.');
+            }
             touched.add(JSON.stringify([row.personKey, row.unitKey]));
             const [catalogKey, option] = catalogOption(options, row.value);
             if (row.missing && action !== 'return') throw new Error('This item is already missing. Record its return if found.');

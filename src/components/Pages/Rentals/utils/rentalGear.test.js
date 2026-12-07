@@ -183,6 +183,7 @@ test('expired/changed waiver, stock limit, repair holds or duplicated same-type 
     const selected=form();
     db.group[0].participants.alpha.waiverProof={...proof(),expiresAt:Date.now()-1};
     await expect(issueRentalGear(firebase,selected,'alpha',numbers)).rejects.toThrow(/waiver/);
+    await expect(changeEquipment(firebase,selected,[gearRows(selected)[0]],'assign','M-012')).rejects.toThrow(/waiver/);
     db.group[0].participants.alpha.waiverProof=proof();
     db.options.m.max=0;
     await expect(issueRentalGear(firebase,selected,'alpha',numbers)).rejects.toThrow(/inventory/);

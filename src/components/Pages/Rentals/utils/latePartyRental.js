@@ -62,6 +62,16 @@ function validateVisit(form, player) {
 function currentPlayer(form, player) {
     const matches = Object.entries(form.participants || {}).filter(([, person]) => matchesPlayer(person, player));
     const [key, person] = matches[0] || [];
+    if (!person && manualSelection(player)) {
+        const normalize = name => String(name || '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
+        const typed = rentalRows(form.participants).find(row => !row.groupEntryId && !row.isMember && !row.isDigital &&
+            !row.waiverRef && !row.waiverProof?.ref && !row.armoryIssuedAt &&
+            (!row.ref || normalize(row.ref) === normalize(row.name)) && normalize(row.name) === normalize(player.displayName));
+        if (typed) {
+            throw new Error('This name is already on the rental. Open “Match a signed waiver for ' + typed.name.trim() +
+                '” on the existing renter, choose their waiver, and save rental details before assigning gear.');
+        }
+    }
     if (matches.length > 1 || (person?.groupEntryId && (person.groupEntryId !== player.groupEntryId || person.groupId !== player.groupId))) {
         throw new Error('This player matches conflicting rental entries. Review the party roster.');
     }
