@@ -40,7 +40,23 @@ async function getStats(playerId, signal) {
   throw new Error('Invalid Skirmesh results');
 }
 
-export default function PlayerSkirmeshStats({ playerId }) {
+function SkirmeshAccountLink() {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <div className="player-profile__skirmesh-link">
+      <button type="button" className="player-profile__link" aria-expanded={expanded}
+        aria-controls="skirmesh-link-details" onClick={() => setExpanded(open => !open)}>
+        Link my Skirmesh account
+      </button>
+      <div id="skirmesh-link-details" hidden={!expanded}>
+        <p>Account linking is coming soon. When it opens, sign in to Skirmesh to find your player ID or callsign, then return here to connect it.</p>
+        <a className="player-profile__link" href="https://play.skirmesh.net/" target="_blank" rel="noopener noreferrer">Open Skirmesh</a>
+      </div>
+    </div>
+  );
+}
+
+export default function PlayerSkirmeshStats({ playerId, isOwner = false }) {
   const [record, setRecord] = useState(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -76,6 +92,7 @@ export default function PlayerSkirmeshStats({ playerId }) {
         </dl>
         <p className="player-profile__muted">Updated <time dateTime={record.updatedAt}>{updatedDate.format(new Date(record.updatedAt))}</time></p>
       </>}
+      {isOwner && <SkirmeshAccountLink key={playerId} />}
       {(status === 'pending' || status === 'ready') && <a className="player-profile__link" href={fieldResults}>View USAW game results on Skirmesh</a>}
     </section>
   );

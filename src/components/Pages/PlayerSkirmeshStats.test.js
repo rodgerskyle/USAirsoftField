@@ -44,6 +44,28 @@ test('keeps a missing verified result distinct from a failed request and allows 
   expect(global.fetch).toHaveBeenCalledTimes(2);
 });
 
+test('opens and closes the owner’s linking instructions without collecting or sending an ID', async () => {
+  global.fetch.mockResolvedValue(response(pending));
+  const view = render(<PlayerSkirmeshStats playerId={firstId} isOwner />);
+  await screen.findByText(/once a USAW Skirmesh game result is verified/);
+  const toggle = screen.getByRole('button', { name: 'Link my Skirmesh account' });
+  const details = document.getElementById(toggle.getAttribute('aria-controls'));
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(details).not.toBeVisible();
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  expect(within(details).getByText(/account linking is coming soon/i)).toBeVisible();
+  expect(within(details).getByRole('link', { name: 'Open Skirmesh' })).toHaveAttribute('href', 'https://play.skirmesh.net/');
+  expect(within(details).queryByRole('textbox')).not.toBeInTheDocument();
+  fireEvent.click(toggle);
+  expect(details).not.toBeVisible();
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+  fireEvent.click(toggle);
+  view.rerender(<PlayerSkirmeshStats playerId={firstId} />);
+  expect(screen.queryByRole('button', { name: 'Link my Skirmesh account' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Open Skirmesh' })).not.toBeInTheDocument();
+});
+
 test('shows only reported metrics when the field provides a partial summary', async () => {
   global.fetch.mockResolvedValue(response({ ...ready, stats: { points: -13.62575, survivalPoints: -2.5 } }));
   render(<PlayerSkirmeshStats playerId={firstId} />);
