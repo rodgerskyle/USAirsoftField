@@ -19,4 +19,5 @@ test('headlines the branded app install link and QR before a signed-in player ca
   expect(screen.getByText(/iPhone · Add to Home Screen/)).toBeInTheDocument();
   expect(screen.getByRole('link', { name: /Compare players/ })).toHaveAttribute('href', '/player-comparison');
   expect(screen.getByRole('link', { name: /Group check-in/ })).toHaveAttribute('href', '/group-check-in');
+  expect(screen.getByRole('link', { name: /Skirmesh player portal/ })).toHaveAttribute('href', 'https://play.skirmesh.net/');
 });

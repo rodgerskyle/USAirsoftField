@@ -22,6 +22,7 @@ const FIELD_LINKS = [
   { to: '/knife-kill-leaderboard', icon: 'patch', title: 'Knife kill leaderboard', copy: 'See referee-recorded totals and member patch milestones.' },
   { to: '/player-comparison', icon: 'trophy', title: 'Compare players', copy: 'Compare points, results, patches, and Prestige.' },
   { to: '/group-check-in', icon: 'team', title: 'Group check-in', copy: 'Prepare your family or friends for arrival together.' },
+  { to: 'https://play.skirmesh.net/', icon: 'flag', title: 'Skirmesh player portal', copy: 'Open Skirmesh to sign in to your player account.' },
   { to: '/teams', icon: 'team', title: 'Teams', copy: 'Explore the USAW team directory.' },
   { to: '/virtual-patches', icon: 'patch', title: 'Virtual Patches', copy: 'Explore earnable patches and their all-time standings.' },
   { to: '/suggestions', icon: 'flag', title: 'Suggestion box', copy: 'Share an anonymous idea with the field crew.' },
