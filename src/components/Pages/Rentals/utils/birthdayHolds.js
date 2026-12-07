@@ -51,7 +51,9 @@ function freeCapacity(desk, option, start, end, excludeBookingId, now) {
     }
     const today = dateFormat.format(now);
     const [todayStart, todayEnd] = dayWindow(today);
-    let accounted = repair;
+    const loans = rentalRows(option.trialHolds).length;
+    occupy(todayStart, todayEnd, loans);
+    let accounted = repair + loans;
     for (const form of rentalRows(desk?.group)) {
         const count = formCount(form, option);
         if (!count) continue;
@@ -133,7 +135,7 @@ export function futureBirthdayHold(desk, groupId, date, now = Date.now()) {
 export function availableDeskUnits(desk, option, { groupId, date, now = Date.now() } = {}) {
     const maximum = rentalInventoryCount(option?.max), recorded = rentalInventoryCount(option?.stock ?? 0);
     if (maximum === null || recorded === null) return 0;
-    const tracked = rentalRows(desk?.group).reduce((sum, form) => sum + formCount(form, option), rentalRows(option.repairHolds).length);
+    const tracked = rentalRows(desk?.group).reduce((sum, form) => sum + formCount(form, option), rentalRows(option.repairHolds).length + rentalRows(option.trialHolds).length);
     const physical = Math.max(0, maximum - Math.max(recorded, tracked));
     const today = dateFormat.format(now);
     const day = isoDay.test(date) && date >= today ? date : today;

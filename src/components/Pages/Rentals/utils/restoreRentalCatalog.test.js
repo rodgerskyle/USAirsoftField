@@ -126,3 +126,12 @@ test('rejects manual setup when the already-reserved quantity changed after revi
     await expect(restoreRentalCatalog(firebase,[{...mask,stock:0}])).rejects.toThrow(/quantities changed/i);
     expect(server.options).toBeUndefined();
 });
+
+test('manual catalog restore includes open loans alongside paid rentals and excludes returned items', async () => {
+    server={trialLoans:{trial:{items:[{value:'mask',label:'Mask',number:'10'}, {value:'mask',number:'11',returnedAt:1}]}},
+        group:{a:{available:[{value:'mask'}]}}};
+    expect(rentalCatalogHistory(server.group, [mask], server.trialLoans)).toMatchObject([{value:'mask',stock:2}]);
+    await expect(restoreRentalCatalog(firebase,[{value:'radio',label:'Radio',max:5,cost:10}])).rejects.toThrow(/gear loan/);
+    await restoreRentalCatalog(firebase, [{...mask, stock:2}]);
+    expect(server.options[0]).toMatchObject({ value:'mask', stock:2, trialHolds:{trial_0:{number:'10'}} });
+});

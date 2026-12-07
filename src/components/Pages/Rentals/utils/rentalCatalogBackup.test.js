@@ -108,3 +108,17 @@ test('requires new confirmation if current reservations would change the restore
     expect(confirm).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({value:'Mask',stock:'3'})]));
     expect(saved).toBeUndefined();
 });
+
+test('restores only current loan serials and counts, including partial returns since the backup', async () => {
+    const selected = await read({ oldMask:{...mask, stock:3, trialHolds:{stale_0:{number:'M9'}, stale_1:{number:'M8'}}} });
+    const active = { day:'2030-06-05', items:[{value:'Mask', number:'M1'}, {value:'Mask', number:'M2', returnedAt:1000}] };
+    const server = { trialLoans:{today:active} };
+    let saved;
+    runTransaction.mockImplementationOnce(async (_, update) => {
+        saved = update(server);
+        return {committed:saved !== undefined};
+    });
+    await restoreRentalCatalogBackup(firebase, selected);
+    expect(saved.options.oldMask).toEqual({...mask, stock:2, trialHolds:{today_0:{number:'M1'}}});
+    expect(saved.trialLoans.today).toBe(active);
+});

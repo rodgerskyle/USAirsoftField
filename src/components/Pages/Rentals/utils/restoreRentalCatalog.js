@@ -1,7 +1,7 @@
 import { assertBirthdayCapacity } from './birthdayHolds';
 import { runTransaction } from 'firebase/database';
 import { rentalParticipants, rentalRows } from './openRental';
-import { rentalInventoryCount, reservationCounts, reservationQuantity } from './rentalGear';
+import { rentalInventoryCount, reservationCounts, reservationQuantity, validGearTag } from './rentalGear';
 
 function identifier(value) {
     if (typeof value === 'number') return Number.isSafeInteger(value) && value >= 0;
@@ -21,6 +21,34 @@ function visitEquipment(form, visit) {
     rentalParticipants(form.participants).forEach(person => person.rentals.forEach(item => visit(item, false)));
 }
 
+function openTrialItems(loans) {
+    return Object.entries(loans || {}).flatMap(([id, loan]) => Object.entries(loan?.items || {})
+        .filter(([, item]) => item && !item.returnedAt)
+        .map(([key, item]) => ({ holdKey: id + '_' + key, item })));
+}
+
+// The open loan is authoritative. Rebuild the serial holds so restoring a
+// catalog neither releases a current loan nor revives a returned item.
+export function withCurrentTrialHolds(options, loans) {
+    const restored = Array.isArray(options) ? [...options] : { ...options };
+    const index = new Map();
+    for (const [key, option] of Object.entries(restored)) {
+        if (!option) continue;
+        const catalogRow = { ...option };
+        delete catalogRow.trialHolds;
+        restored[key] = catalogRow;
+        index.set(option.value, catalogRow);
+    }
+    for (const { holdKey, item } of openTrialItems(loans)) {
+        const option = index.get(item.value);
+        if (!option) throw new Error('Include the original equipment type for ' + (item.label || item.value) + ' out on a gear loan.');
+        if (!validGearTag(item.number)) throw new Error('Review the equipment number on the open gear loan before restoring inventory.');
+        option.trialHolds ??= {};
+        option.trialHolds[holdKey] = { number: item.number };
+    }
+    return restored;
+}
+
 export function assertEmptyRentalCatalog(desk) {
     if (desk == null) return;
     if (typeof desk !== 'object' || Array.isArray(desk)) throw new Error('The rental desk data needs review before restoring inventory.');
@@ -30,7 +58,7 @@ export function assertEmptyRentalCatalog(desk) {
 
 // Return only equipment metadata to the setup screen. Never carry a customer or
 // payment field from an old form into a catalog row.
-export function rentalCatalogHistory(groups, knownOptions = []) {
+export function rentalCatalogHistory(groups, knownOptions = [], loans) {
     const history = new Map();
     const known = new Map(rentalRows(knownOptions).map(option => [option.value, option]));
     for (const form of rentalRows(groups)) {
@@ -52,6 +80,14 @@ export function rentalCatalogHistory(groups, knownOptions = []) {
                 entry.legacyIds.add(item.id);
             }
         });
+    }
+    for (const { item } of openTrialItems(loans)) {
+        if (!history.has(item.value)) {
+            const knownItem = known.get(item.value);
+            history.set(item.value, { value: item.value, label: item.label || String(item.value),
+                costs: new Set(knownItem?.cost != null ? [knownItem.cost] : []), legacyIds: new Set(), held: [] });
+        }
+        history.get(item.value).held.push({ item, unassigned: false });
     }
     return Array.from(history.values(), entry => {
         const knownId = known.get(entry.value)?.id;
@@ -75,7 +111,7 @@ export function openRentalStock(groups, options) {
         if (!identifier(option.value) || keys.has(String(option.value))) throw new Error('Each equipment type must have a unique catalog value.');
         keys.add(String(option.value));
         byValue.set(option.value, option);
-        counts.set(option.value, rentalRows(option.repairHolds).length);
+        counts.set(option.value, rentalRows(option.repairHolds).length + rentalRows(option.trialHolds).length);
     }
     for (const form of rentalRows(groups)) {
         if (form.returned) continue;
@@ -107,11 +143,11 @@ function rebuildCatalog(desk, reviewed) {
     assertEmptyRentalCatalog(desk);
     const groups = desk?.group;
     const history = new Map(rentalCatalogHistory(groups, reviewed).map(row => [row.value, row]));
-    const options = reviewed.map(row => {
+    const options = withCurrentTrialHolds(reviewed.map(row => {
         const prior = history.get(row.value);
         if (prior?.ambiguousId) throw new Error('Confirm the original catalog ID for ' + row.label + ' from a backup before restoring its outstanding quantities.');
         return { ...row, id: row.id ?? prior?.id ?? row.value };
-    });
+    }), desk?.trialLoans);
     if (new Set(options.map(row => String(row.id))).size !== options.length) throw new Error('Review the repeated catalog IDs before restoring equipment.');
     const stock = openRentalStock(groups, options);
     for (const option of options) {
