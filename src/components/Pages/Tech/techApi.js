@@ -46,3 +46,10 @@ export async function listTechOrders(firebase) {
 export function updateTechOrder(firebase, update) {
     return requestStaffFieldTool(firebase, firebase.auth.currentUser?.uid, '/api/tech-work', { method: 'POST', body: update });
 }
+
+export function createExistingTechOrder(firebase, intake) {
+    return requestStaffFieldTool(firebase, firebase.auth.currentUser?.uid, '/api/tech-work', {
+        method: 'POST',
+        body: { ...intake, action: 'createExisting' },
+    });
+}
