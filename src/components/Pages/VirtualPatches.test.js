@@ -82,6 +82,7 @@ const originalFetch = global.fetch;
 const companionTeam = { id: '1ba1b987-74ae-4373-8b44-d484c1d10d50', name: 'Rebels', hasLogo: false };
 
 const teamResponse = team => ({ ok: true, json: async () => ({ team }) });
+const mockTeamLookup = jest.fn();
 
 function respondToPrestigeBatch(url, records = {}) {
   const ids = new URL(url).searchParams.get('ids').split(',');
@@ -104,9 +105,15 @@ function renderPage(page, { path = '/virtual-patches', authUser = null } = {}) {
 beforeEach(() => {
   jest.clearAllMocks();
   mockKnifeLookup.mockResolvedValue({ playerId, total: 0 });
-  global.fetch = jest.fn(url => new URL(url).pathname === '/api/player-team'
-    ? Promise.resolve(teamResponse(null))
-    : respondToPrestigeBatch(url));
+  mockTeamLookup.mockResolvedValue(teamResponse(null));
+  global.fetch = jest.fn((url, options) => {
+    const path = new URL(url).pathname;
+    if (path === '/api/player-team') return mockTeamLookup(url, options);
+    if (path === '/api/skirmesh/player-stats') return Promise.resolve({
+      ok: true, json: async () => ({ fieldId: 530, status: 'pending', stats: null, updatedAt: null }),
+    });
+    return respondToPrestigeBatch(url);
+  });
   get.mockResolvedValue({ val: () => user.username });
   getAllPlayerDisplayNames.mockResolvedValue({});
   getPlayerDisplayNames.mockResolvedValue({});
@@ -577,6 +584,18 @@ test('waiver-only profiles do not show or request a knife kill stat', async () =
   await screen.findByText('Unaffiliated');
   expect(screen.queryByText('Knife kills')).toBeNull();
   expect(mockKnifeLookup).not.toHaveBeenCalled();
+  expect(screen.queryByRole('heading', { name: 'Skirmesh stats' })).not.toBeInTheDocument();
+  expect(global.fetch.mock.calls.some(([url]) => new URL(url).pathname === '/api/skirmesh/player-stats')).toBe(false);
+});
+
+test.each([false, true])('keeps USAW game stats and pending Skirmesh stats together on profile overview, account=%s', async account => {
+  renderPage(<PlayerProfileView firebase={firebase} user={{ ...user, points: 44 }} playerId={playerId} account={account} />, {
+    path: account ? '/account' : `/profilelookup/${playerId}`, authUser: account ? user : null,
+  });
+  const card = within(screen.getByRole('region', { name: 'Skirmesh stats' }));
+  expect(await card.findByText(/once a USAW Skirmesh game result is verified/)).toBeVisible();
+  expect(within(screen.getByText('Points').parentElement).getByText('44')).toBeVisible();
+  expect(card.queryByText('44')).not.toBeInTheDocument();
 });
 
 test.each([false, true])('shows the registered name beneath the display name on a profile with account=%s', async account => {
@@ -618,7 +637,7 @@ test('keeps the registered name beneath the legacy username if the display-name 
 
 test.each([false, true])('shows the Companion team on a profile with account=%s', async account => {
   let resolveTeam;
-  global.fetch.mockImplementationOnce(() => new Promise(resolve => { resolveTeam = resolve; }));
+  mockTeamLookup.mockImplementationOnce(() => new Promise(resolve => { resolveTeam = resolve; }));
   renderPage(<PlayerProfileView firebase={firebase} user={{ ...user, team: '  ' }} playerId={playerId} account={account} />, {
     path: account ? '/account' : `/profilelookup/${playerId}`,
     authUser: account ? user : null,
@@ -626,8 +645,8 @@ test.each([false, true])('shows the Companion team on a profile with account=%s'
 
   expect(screen.getByText('Checking team…')).toBeVisible();
   expect(screen.queryByText('Unaffiliated')).not.toBeInTheDocument();
-  expect(global.fetch).toHaveBeenCalledTimes(1);
-  const [url, options] = global.fetch.mock.calls[0];
+  expect(mockTeamLookup).toHaveBeenCalledTimes(1);
+  const [url, options] = mockTeamLookup.mock.calls[0];
   expect(new URL(url).href).toBe(`https://usaw-field-companion.pink-bud-3735.chatgpt.site/api/player-team?id=${playerId}`);
   expect(options?.credentials).toBe('omit');
   expect(options?.headers?.Authorization).toBeUndefined();
@@ -643,7 +662,7 @@ test('shows an unaffiliated profile only after confirming no Companion team', as
 });
 
 test('reports an unavailable team lookup without labeling the player unaffiliated', async () => {
-  global.fetch.mockRejectedValueOnce(new Error('Connection unavailable'));
+  mockTeamLookup.mockRejectedValueOnce(new Error('Connection unavailable'));
   renderPage(<PlayerProfileView firebase={firebase} user={user} playerId={playerId} />);
   expect(await screen.findByText(/team unavailable/i)).toBeVisible();
   expect(screen.queryByText('Unaffiliated')).not.toBeInTheDocument();
@@ -659,7 +678,7 @@ test('keeps the existing website team and link without a Companion lookup', asyn
 
   expect(await screen.findByRole('link', { name: /Legacy Team/ })).toHaveAttribute('href', '/teams/legacy-team');
   expect(onValue).toHaveBeenCalledWith('teams/legacy-team', expect.any(Function), expect.any(Function));
-  expect(global.fetch).not.toHaveBeenCalled();
+  expect(mockTeamLookup).not.toHaveBeenCalled();
 });
 
 test('uses the public display name in patch standings', async () => {
