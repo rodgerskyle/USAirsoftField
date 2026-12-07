@@ -72,6 +72,53 @@ test('a named standalone digital renter can link their renewal on the same activ
     expect(current.activatedAt).toBe(now-90000);
 });
 
+test('a saved party identifies who is waiting while the other rentals proceed', () => {
+    const now = Date.now();
+    const kit = {id:'ready-kit',value:'kit',label:'Rental kit'};
+    const form = {key:'4',name:'Party',size:3,complete:true,armoryVersion:1,transaction:'T123',activatedAt:now,participants:{
+        a:{name:'Jo',rentals:[kit],waiverProof:{status:'signed',ref:'waiver-a',signedAt:now-1000,expiresAt:now+86400000}},
+        b:{name:'Alex',rentals:[{...kit,id:'reserved-kit'}]},
+        c:{name:'Terry'}
+    }};
+    render(<RentalIntakeEditor firebase={{}} uid="staff" form={form}/>);
+    expect(screen.getByText(/Alex still needs a verified waiver.*Terry still needs a gear assignment/)).toBeVisible();
+    expect(screen.queryByRole('spinbutton',{name:/for Jo$/})).toBeNull();
+});
+
+test.each([false, true])('a verified gearless renter can request their first unit while their waiver identity stays locked (relink %s)', async relink => {
+    const now = Date.now();
+    const proof = {status:'signed',ref:'verified-lee',signedAt:now-1000,expiresAt:now+86400000};
+    const person = {name:'Lee Smith',isDigital:true,waiverRef:proof.ref,waiverProof:proof};
+    const unit = {id:'reserved-mask',value:'mask',label:'Mask'};
+    let current = {key:'4',createRequestId:'party',name:'Party',size:1,complete:true,armoryVersion:1,
+        activatedAt:now,transaction:'T-9',participants:{8:person},available:[unit]};
+    const confirm = jest.spyOn(window,'confirm').mockReturnValue(true);
+    try {
+        runTransaction.mockImplementation(async (_,apply) => {
+            const next = apply(current);
+            if (next) current = next;
+            return {committed:!!next,snapshot:{val:()=>current}};
+        });
+        verifyRentalWaivers.mockResolvedValue([proof]);
+        render(<RentalIntakeEditor form={current} firebase={{rentalGroup:()=> 'rental-4'}} uid="staff"/>);
+        fireEvent.change(screen.getByRole('spinbutton',{name:'Quantity of Mask for Lee Smith'}),{target:{value:'1'}});
+        if (relink) {
+            fireEvent.click(screen.getByText('Match a signed waiver for Lee Smith'));
+            fireEvent.click(screen.getByRole('button',{name:'Choose renewed waiver'}));
+        }
+        fireEvent.click(screen.getByRole('button',{name:'Save rental details'}));
+        if (relink) {
+            expect(await screen.findByText(/rental form changed or was returned/)).toBeVisible();
+            expect(current.participants[8]).toEqual(person);
+            expect(current.available).toEqual([unit]);
+        } else {
+            await waitFor(()=>expect(current.participants[8].rentals).toEqual([unit]));
+            expect(current.participants[8].waiverProof.ref).toBe(proof.ref);
+            expect(current.available).toEqual([]);
+        }
+    } finally { confirm.mockRestore(); }
+});
+
 function setupHoldEditor(fields={}) {
     jest.clearAllMocks();
     const db = {form:{key:'4',createRequestId:'party',name:'Party',size:1,complete:false,

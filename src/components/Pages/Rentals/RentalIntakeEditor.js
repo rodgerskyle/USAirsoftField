@@ -5,6 +5,7 @@ import RenterGearChoices, { selectedGear } from './RenterGearChoices';
 import { confirmInventoryChange } from './utils/confirmInventoryChange';
 import { changeOpenRental, rentalIdentity, rentalRows } from './utils/openRental';
 import { activateReadyRental, approveGearRequest, canUpgradeRental, currentRentalProof, gearOptions, intakeEntries, needsGearApproval, participantKey, rentalDraftProblem } from './utils/rentalActivation';
+import partialPickupMessage from './utils/partialPickupMessage';
 import RentalCardEntry from './RentalCardEntry';
 import { cardCleanupMessage, hasConfirmedHold, hasVerifiedCard, needsHoldReview, usesHostedCard, validReceiptReference } from './utils/rentalHold';
 
@@ -58,6 +59,8 @@ export default function RentalIntakeEditor({form, firebase, uid}) {
     const busy=useRef(false);
     const upgrade=canUpgradeRental(form);
     const draft=upgrade ? {...form,complete:false} : form;
+    const pickupMessage=partialPickupMessage(draft);
+    const draftProblem=rentalDraftProblem(draft);
     const entries=intakeEntries(draft);
     const people=entries.map(([,person])=>({...person,...changes[participantKey(person)]?.fields}));
     const options=gearOptions(draft);
@@ -113,7 +116,9 @@ export default function RentalIntakeEditor({form, firebase, uid}) {
                         const matches=Object.entries(participants).filter(([,person])=>person && participantKey(person)===participantKey(original));
                         if (matches.length!==1) return undefined;
                         const [key,person]=matches[0];
-                        if (person.armoryIssuedAt || (Object.keys(fields).length && currentRentalProof(person.waiverProof)) || !same(person.waiverProof,original.waiverProof) ||
+                        const edited = Object.keys(fields);
+                        const firstGearRequest = !rentalRows(person.rentals).length && edited.length === 1 && edited[0] === 'requestedItems';
+                        if (person.armoryIssuedAt || (edited.length && !firstGearRequest && currentRentalProof(person.waiverProof)) || !same(person.waiverProof,original.waiverProof) ||
                             !same(rentalRows(person.requestedItems),rentalRows(original.requestedItems)) ||
                             !same(rentalRows(person.rentals),rentalRows(original.rentals))) return undefined;
                         const updated = {...person,...fields};
@@ -146,7 +151,9 @@ export default function RentalIntakeEditor({form, firebase, uid}) {
     if (cardCleanupMessage(form)) return <RentalPaymentSummary form={form}/>;
     return <section className="rental-roster-review rental-intake-editor" aria-label="Armory readiness">
         <h3>{upgrade ? 'Verify for armory pickup' : 'Prepare for armory pickup'}</h3>
-        <p>{rentalDraftProblem(draft) || 'Select Save rental details to check signed waivers and finish preparing this rental for pickup.'}</p>
+        {pickupMessage && <p>{pickupMessage}</p>}
+        {(draftProblem || !pickupMessage) && <p>{draftProblem ||
+            'Save rental details to check waivers. Checked-in renters can pick up their gear as soon as their own waiver is verified.'}</p>}
         {recorded ? <RentalPaymentSummary form={form}/> : <>
             <label>Receipt / transaction number
                 <input className="form-control" autoComplete="off" maxLength={120} value={reference} disabled={saving || !uid}

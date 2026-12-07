@@ -71,6 +71,7 @@ class EditForm extends Component {
                         </div>
                         {form && !form.returned ? <EditSelectedForm pickupOnly={this.props.pickupOnly} key={form.key} index={form.key}
                             form={{ ...form, participants: rentalParticipants(form.participants), available: rentalRows(form.available) }}
+                            intakeForm={form}
                             rentalOptions={this.props.rentalOptions} catalogPending={this.props.catalogPending}
                             rentalForms={this.props.rentalForms} birthdayHolds={this.props.birthdayHolds} availabilityTime={this.props.availabilityTime}
                             equipmentByParticipant={armoryPeople(form).map(person => person.rows)}
