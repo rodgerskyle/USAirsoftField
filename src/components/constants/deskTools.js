@@ -43,6 +43,7 @@ export const adminToolGroups = [
     actions: [
       { title: 'Field Game Days', path: '/schedule', icon: faCalendarDays },
       { title: 'Rotation & Briefings', path: fieldStaffPaths.missionTools, icon: faClipboardList },
+      { title: 'Skirmesh Equipment', path: 'https://app.usairsoftfield.com/index.html#staff-skirmesh', icon: faBoxOpen },
       { title: 'Live Field Monitor', path: fieldStaffPaths.liveMap, icon: faMapMarkedAlt },
       { title: 'Barracks Game Day TV', path: fieldStaffPaths.tv, icon: faTv },
       { title: 'Team Reports', path: fieldStaffPaths.reports, icon: faComments },

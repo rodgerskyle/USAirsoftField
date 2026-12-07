@@ -67,6 +67,7 @@ test('links each native field tool once and keeps website scoring, scheduling, w
     ['Verify Membership', '/admin/field/membership'],
     ['Team Reports', '/admin/field/reports'],
     ['Live Field Monitor', '/admin/field/live-map'],
+    ['Skirmesh Equipment', 'https://app.usairsoftfield.com/index.html#staff-skirmesh'],
     ['Barracks Game Day TV', '/barracks-tv'],
   ];
   for (const [name, path] of fieldTools) {
@@ -122,6 +123,7 @@ test('keeps staff tools behind the website administrator guard', () => {
   openAdmin(member)();
   expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
   expect(screen.queryByRole('link', { name: /Player Check-In/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Skirmesh Equipment' })).not.toBeInTheDocument();
   expect(onValue).not.toHaveBeenCalled();
 });
 
