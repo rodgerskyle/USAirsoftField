@@ -1,6 +1,6 @@
 import React from 'react';
 import { webcrypto } from 'crypto';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { onValue } from 'firebase/database';
 import { HelmetProvider } from 'react-helmet-async';
 import { FirebaseContext } from './components/Firebase';
@@ -85,5 +85,44 @@ test.each([
     expect(screen.getByRole('link', { name: title })).toHaveAttribute('href', path);
   } finally {
     window.history.replaceState(null, '', '/');
+  }
+});
+
+test.each(['/tech-work', '/tech-work/ipad'])('a customer can open the tech intake at %s without signing in', async path => {
+  window.history.replaceState(null, '', path);
+  const firebase = { auth: { currentUser: null }, onAuthUserListener: () => () => {}, emailOptMenu: () => jest.fn() };
+  try {
+    render(<FirebaseContext.Provider value={firebase}><HelmetProvider><App /></HelmetProvider></FirebaseContext.Provider>);
+    expect(await screen.findByRole('form', { name: 'Tech work request' })).toBeVisible();
+    const navigation = screen.queryByRole('navigation', { name: 'Main navigation' });
+    if (path === '/tech-work') {
+      fireEvent.click(within(navigation).getByRole('button', { name: 'Plan your visit' }));
+      expect(within(navigation).getByRole('link', { name: 'Tech work & repairs' })).toHaveAttribute('href', '/tech-work');
+    } else {
+      expect(navigation).not.toBeInTheDocument();
+      expect(screen.queryByRole('navigation', { name: 'Desk shortcuts' })).not.toBeInTheDocument();
+    }
+  } finally {
+    window.history.replaceState(null, '', '/');
+  }
+});
+
+test('the authenticated Tech Work route opens the admin tools and loads the work orders', async () => {
+  const staff = { uid: 'test-tech-admin', roles: { ADMIN: true }, getIdToken: async () => 'test-token' };
+  const firebase = { auth: { currentUser: staff }, onAuthUserListener: notify => { notify(staff); return () => {}; } };
+  const originalFetch = global.fetch;
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ orders: [], nextCursor: null }) }));
+  window.history.replaceState(null, '', '/admin/tech-work');
+  try {
+    render(<FirebaseContext.Provider value={firebase}><HelmetProvider><App /></HelmetProvider></FirebaseContext.Provider>);
+    expect(await screen.findByRole('heading', { name: 'Tech work' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Work orders' })).toBeVisible();
+    expect(global.fetch).toHaveBeenCalledWith('https://app.usairsoftfield.com/api/tech-work', expect.objectContaining({
+      headers: expect.objectContaining({ Authorization: 'Bearer test-token' }),
+    }));
+  } finally {
+    global.fetch = originalFetch;
+    window.history.replaceState(null, '', '/');
+    localStorage.removeItem('authUser');
   }
 });
