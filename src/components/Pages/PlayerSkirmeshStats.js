@@ -4,7 +4,9 @@ import { playerIdPattern } from '../constants/playerExperience';
 
 const metrics = [
   ['gamesPlayed', 'Games played'], ['points', 'Skirmesh points'], ['interactions', 'Interactions'],
-  ['captures', 'Captures'], ['respawns', 'Respawns'], ['loot', 'Loot'], ['propRecoveries', 'Prop recoveries'],
+  ['deaths', 'Deaths'], ['respawns', 'Respawns'], ['survivalPoints', 'Survival points'],
+  ['captureAttempts', 'Capture attempts'], ['captures', 'Captures'], ['stabilizations', 'Stabilizations'], ['assists', 'Assists'],
+  ['medicCheckIns', 'Medic check-ins'], ['medicCheckOuts', 'Medic check-outs'], ['loot', 'Loot'], ['propRecoveries', 'Prop recoveries'],
   ['bombPlants', 'Bomb plants'], ['bombDefuses', 'Bomb defuses'], ['bombDetonations', 'Bomb detonations'],
 ];
 const fieldResults = 'https://play.skirmesh.net/public/past-games?field=530';
@@ -26,7 +28,8 @@ async function getStats(playerId, signal) {
       for (const [key, label] of metrics) {
         const value = data.stats[key];
         if (value == null) continue;
-        const valid = key === 'points' ? Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER
+        const isScore = key === 'points' || key === 'survivalPoints';
+        const valid = isScore ? Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER
           : Number.isSafeInteger(value) && value >= 0;
         if (!valid) throw new Error('Invalid Skirmesh stat');
         rows.push([label, value]);

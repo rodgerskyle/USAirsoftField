@@ -9,7 +9,7 @@ const pending = { fieldId: 530, status: 'pending', stats: null, updatedAt: null 
 const ready = {
   fieldId: 530, status: 'ready', updatedAt: '2026-03-01T01:30:00.000Z',
   stats: { gamesPlayed: 3, points: 1200, interactions: null, captures: 0, loot: 2, bombDefuses: 1,
-    propRecoveries: null, respawns: 4, bombPlants: 5, bombDetonations: 6 },
+    propRecoveries: null, respawns: 4, bombPlants: 5, bombDetonations: 6, deaths: 7 },
 };
 const response = (data, status = 200) => ({ ok: status === 200, status, json: async () => data });
 const originalFetch = global.fetch;
@@ -25,7 +25,7 @@ test('loads only the public field summary, keeps zeroes and omits unknown metric
   expect(within(card.getByText('Captures').parentElement).getByText('0')).toBeVisible();
   expect(card.queryByText('Interactions')).not.toBeInTheDocument();
   expect(card.queryByText('Prop recoveries')).not.toBeInTheDocument();
-  for (const [label, value] of [['Respawns', '4'], ['Bomb plants', '5'], ['Bomb detonations', '6']]) {
+  for (const [label, value] of [['Respawns', '4'], ['Bomb plants', '5'], ['Bomb detonations', '6'], ['Deaths', '7']]) {
     expect(within(card.getByText(label).parentElement).getByText(value)).toBeVisible();
   }
   expect(card.getByText('Feb 28, 2026')).toHaveAttribute('datetime', ready.updatedAt);
@@ -45,10 +45,11 @@ test('keeps a missing verified result distinct from a failed request and allows 
 });
 
 test('shows only reported metrics when the field provides a partial summary', async () => {
-  global.fetch.mockResolvedValue(response({ ...ready, stats: { points: -13.62575 } }));
+  global.fetch.mockResolvedValue(response({ ...ready, stats: { points: -13.62575, survivalPoints: -2.5 } }));
   render(<PlayerSkirmeshStats playerId={firstId} />);
   expect(await screen.findByText('-13.62575')).toBeVisible();
-  expect(screen.getAllByRole('term')).toHaveLength(1);
+  expect(within(screen.getByText('Survival points').parentElement).getByText('-2.5')).toBeVisible();
+  expect(screen.getAllByRole('term')).toHaveLength(2);
 });
 
 test.each([
