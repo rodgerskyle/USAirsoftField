@@ -1,4 +1,4 @@
-import { listTechOrders, submitTechOrder, updateTechOrder } from './techApi';
+import { createExistingTechOrder, listTechOrders, submitTechOrder, updateTechOrder } from './techApi';
 
 const originalFetch = global.fetch;
 const intake = { requestId: 'idempotent-test', customerName: 'Test customer', replica: 'Sample replica' };
@@ -10,6 +10,19 @@ function reply(data, status = 200) {
 beforeEach(() => {
     global.fetch = jest.fn();
     admin.getIdToken.mockResolvedValue('test-token');
+});
+
+test('adding an existing job sends the received replica and tote to the admin endpoint', async () => {
+    const payload = { ...intake, receivedDate: '2026-11-30', status: 'in_progress', binNumber: 17, note: 'Customer left a case.' };
+    const order = { id: 'TW-TEST', ...payload };
+    global.fetch.mockResolvedValue(reply({ order }));
+    await expect(createExistingTechOrder({ auth: { currentUser: admin } }, payload)).resolves.toEqual({ order });
+    expect(global.fetch).toHaveBeenCalledWith('https://app.usairsoftfield.com/api/tech-work', expect.objectContaining({
+        method: 'POST', headers: expect.objectContaining({ Authorization: 'Bearer test-token' }),
+        body: JSON.stringify({ ...payload, action: 'createExisting' }),
+    }));
+    await expect(createExistingTechOrder({ auth: { currentUser: null } }, payload)).rejects.toThrow(/sign in/i);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
 });
 afterEach(() => {
     global.fetch = originalFetch;

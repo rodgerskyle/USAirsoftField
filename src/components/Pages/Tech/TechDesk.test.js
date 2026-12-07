@@ -2,10 +2,10 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { TechDesk } from './TechDesk';
-import { listTechOrders, updateTechOrder } from './techApi';
+import { createExistingTechOrder, listTechOrders, updateTechOrder } from './techApi';
 
 jest.mock('./techApi', () => ({
-    ...jest.requireActual('./techApi'), listTechOrders: jest.fn(), updateTechOrder: jest.fn(),
+    ...jest.requireActual('./techApi'), createExistingTechOrder: jest.fn(), listTechOrders: jest.fn(), updateTechOrder: jest.fn(),
 }));
 
 const stamp = new Date('2026-12-06T22:00:00.000Z').getTime();
@@ -23,6 +23,7 @@ function openDesk() {
 function button(name) { return screen.getByRole('button', {name}); }
 const choose = (name, value) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
 beforeEach(() => {
+    createExistingTechOrder.mockReset();
     listTechOrders.mockReset().mockResolvedValue({ orders: [first, second, archived] });
     updateTechOrder.mockReset();
 });
@@ -137,4 +138,118 @@ test('focuses the opened order and copies the public website address from the st
         if (previous) Object.defineProperty(navigator, 'clipboard', previous);
         else delete navigator.clipboard;
     }
+});
+
+const existingJob = {
+    ...first, id: 'TW-SHOP-42', customerName: 'Alex Kim', email: '', replica: 'Loaner AEG',
+    request: 'Replace the broken selector.', serviceType: 'repair', status: 'received', binNumber: 42, accessories: '',
+};
+
+async function enterExistingJob(binNumber = existingJob.binNumber) {
+    fireEvent.click(await screen.findByRole('button', { name: 'Add existing job' }));
+    choose(/^Customer name/i, existingJob.customerName);
+    choose(/^Replica make and model/i, existingJob.replica);
+    choose(/^Work requested/i, existingJob.request);
+    choose(/^Tote number/i, String(binNumber));
+}
+
+test('enters an existing repair and upgrade from the tote board and opens it with its original drop-off date', async () => {
+    openDesk();
+    await screen.findByRole('button', { name: /Outdoor replica/ });
+    fireEvent.click(button('Tote board'));
+    await enterExistingJob();
+    expect(within(screen.getByLabelText(/^Tote number/i)).queryByRole('option', { name: 'Tote 24' })).toBeNull();
+    choose(/^Service type/i, 'both');
+    choose(/^Current status/i, 'in_progress');
+    choose(/^Accessories/i, 'Soft case');
+    choose(/^Original drop-off date/i, '2026-11-24');
+    choose(/^Staff note/i, 'Paper ticket 117');
+    const saved = { ...existingJob, serviceType: 'both', status: 'in_progress', receivedDate: '2026-11-24',
+        accessories: 'Soft case', notes: [{ text: 'Paper ticket 117', at: stamp }] };
+    createExistingTechOrder.mockResolvedValue({ order: saved });
+    listTechOrders.mockResolvedValue({ orders: [first, second, archived, saved] });
+    fireEvent.click(button('Save existing job'));
+    expect(await screen.findByRole('heading', { name: saved.replica })).toBeVisible();
+    expect(createExistingTechOrder).toHaveBeenCalledWith(firebase, {
+        requestId: expect.any(String), customerName: existingJob.customerName, phone: '', email: '',
+        replica: existingJob.replica, serviceType: 'both', request: existingJob.request, accessories: 'Soft case',
+        receivedDate: '2026-11-24', status: 'in_progress', binNumber: 42, note: 'Paper ticket 117',
+    });
+    expect(screen.getByText('Paper ticket 117')).toBeVisible();
+    expect(screen.getByText(/Nov(?:ember)? 24, 2026|11\/24\/2026|2026-11-24/)).toBeVisible();
+    expect(screen.getByRole('status')).toHaveTextContent('Added Loaner AEG to Tote 42.');
+    fireEvent.click(button('Add another job'));
+    expect(screen.getByLabelText(/^Customer name/i)).toHaveValue('');
+    expect(screen.getByLabelText(/^Staff note/i)).toHaveValue('');
+    expect(within(screen.getByLabelText(/^Tote number/i)).queryByRole('option', { name: 'Tote 42' })).toBeNull();
+});
+
+test('keeps the existing job draft when another staff member claims the selected tote', async () => {
+    openDesk();
+    await screen.findByRole('button', { name: /Outdoor replica/ });
+    await enterExistingJob(89);
+    choose(/^Phone/i, '555-010-0123');
+    const otherOwner = { ...second, id: 'TW-OTHER', binNumber: 89 };
+    listTechOrders.mockResolvedValue({ orders: [first, second, otherOwner] });
+    createExistingTechOrder.mockRejectedValueOnce(Object.assign(new Error('Tote 89 is in use.'), { status: 409 }));
+    fireEvent.click(button('Save existing job'));
+    await waitFor(() => expect(listTechOrders).toHaveBeenCalledTimes(2));
+    expect(screen.getByLabelText(/^Phone/i)).toHaveValue('555-010-0123');
+    expect(screen.getByLabelText(/^Work requested/i)).toHaveValue(existingJob.request);
+    await waitFor(() => expect(within(screen.getByLabelText(/^Tote number/i)).queryByRole('option', { name: 'Tote 89' })).toBeNull());
+    choose(/^Tote number/i, '90');
+    const saved = { ...existingJob, phone: '555-010-0123', binNumber: 90 };
+    createExistingTechOrder.mockResolvedValueOnce({ order: saved });
+    listTechOrders.mockResolvedValue({ orders: [first, second, otherOwner, saved] });
+    fireEvent.click(button('Save existing job'));
+    expect(await screen.findByRole('heading', { name: existingJob.replica })).toBeVisible();
+    expect(createExistingTechOrder.mock.calls[1][1]).toMatchObject({ status: 'received', binNumber: 90, phone: saved.phone });
+    fireEvent.click(button('Back to work orders'));
+    fireEvent.click(button('Tote board'));
+    expect(button('Tote 90 · Alex Kim · Loaner AEG')).toBeVisible();
+    expect(button('Tote 89 · Kai Watts · Outdoor replica')).toBeVisible();
+});
+
+test('retrying an unconfirmed save reuses the request ID and blocks duplicate submissions', async () => {
+    openDesk();
+    await screen.findByRole('button', { name: /Outdoor replica/ });
+    await enterExistingJob();
+    let resolveRetry;
+    createExistingTechOrder.mockRejectedValueOnce(new Error('Connection lost.'))
+        .mockImplementationOnce(() => new Promise(resolve => { resolveRetry = resolve; }));
+    fireEvent.click(button('Save existing job'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Connection lost.');
+    const save = button('Save existing job');
+    fireEvent.click(save);
+    fireEvent.click(save);
+    expect(createExistingTechOrder).toHaveBeenCalledTimes(2);
+    const initial = createExistingTechOrder.mock.calls[0][1];
+    expect(initial).toMatchObject({ requestId: expect.any(String), status: 'received', serviceType: 'repair', receivedDate: '' });
+    expect(createExistingTechOrder.mock.calls[1][1]).toEqual(initial);
+    listTechOrders.mockResolvedValue({ orders: [first, second, existingJob] });
+    resolveRetry({ order: existingJob });
+    expect(await screen.findByRole('heading', { name: existingJob.replica })).toBeVisible();
+});
+
+test('starting from a free tote preselects that tote and cancel leaves it available', async () => {
+    openDesk();
+    await screen.findByRole('button', { name: /Outdoor replica/ });
+    fireEvent.click(button('Tote board'));
+    fireEvent.click(button('Add existing job to Tote 12'));
+    expect(screen.getByLabelText(/^Tote number/i)).toHaveValue('12');
+    fireEvent.click(button('Cancel'));
+    expect(button('Add existing job to Tote 12')).toBeVisible();
+    expect(createExistingTechOrder).not.toHaveBeenCalled();
+});
+
+test('a full tote board explains why an existing job cannot be saved', async () => {
+    const orders = Array.from({ length: 90 }, (_, index) => ({ ...second, id: 'TW-FULL-' + index, binNumber: index + 1 }));
+    listTechOrders.mockResolvedValue({ orders });
+    openDesk();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add existing job' }));
+    expect(screen.getByRole('status')).toHaveTextContent('All totes are in use.');
+    expect(within(screen.getByLabelText(/^Tote number/i)).getAllByRole('option')).toHaveLength(1);
+    expect(button('Save existing job')).toBeDisabled();
+    fireEvent.click(button('Save existing job'));
+    expect(createExistingTechOrder).not.toHaveBeenCalled();
 });

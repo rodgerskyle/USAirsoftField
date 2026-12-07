@@ -4,7 +4,8 @@ import { v4 as uuid } from 'uuid';
 import { withFirebase } from '../../Firebase';
 import { AuthUserContext, withAuthorization } from '../../session';
 import { ADMIN } from '../../constants/roles';
-import { listTechOrders, updateTechOrder, TECH_STATUSES, TECH_TOTE_COUNT } from './techApi';
+import ExistingTechJob from './ExistingTechJob';
+import { createExistingTechOrder, listTechOrders, updateTechOrder, TECH_STATUSES, TECH_TOTE_COUNT } from './techApi';
 import '../../constants/admin.css';
 import './TechDesk.css';
 
@@ -12,6 +13,7 @@ const serviceLabels = { repair: 'Repair', upgrade: 'Upgrade', both: 'Repair and 
 const totes = Array.from({ length: TECH_TOTE_COUNT }, (_, index) => index + 1);
 const toteLabel = number => 'Tote ' + String(number).padStart(2, '0');
 const stamp = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+const dropOffDate = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' });
 const formatTime = time => time ? stamp.format(new Date(time)) : '';
 const errorText = (failure, fallback) => failure?.message || fallback;
 const lastTote = order => order.binNumber || [...(order.history || [])].reverse().find(entry => entry.binNumber)?.binNumber;
@@ -53,7 +55,7 @@ function ShareIntake() {
     </div>;
 }
 
-function ToteBoard({ occupied, onOpen }) {
+function ToteBoard({ occupied, onOpen, onAdd }) {
     return <section className="tech-desk__panel" aria-labelledby="tech-totes">
         <div className="tech-desk__section-head">
             <h2 id="tech-totes">Tote board</h2>
@@ -65,7 +67,8 @@ function ToteBoard({ occupied, onOpen }) {
                 return <li key={number}>{order
                     ? <button type="button" aria-label={toteLabel(number) + ' · ' + order.customerName + ' · ' + order.replica}
                         onClick={() => onOpen(order.id)}><b>{String(number).padStart(2, '0')}</b><small>In use</small></button>
-                    : <span aria-label={toteLabel(number) + ' available'}><b>{String(number).padStart(2, '0')}</b><small>Free</small></span>}</li>;
+                    : <button type="button" className="tech-desk__tote-free" aria-label={'Add existing job to ' + toteLabel(number)}
+                        onClick={() => onAdd(number)}><b>{String(number).padStart(2, '0')}</b><small>Free</small></button>}</li>;
             })}
         </ul>
     </section>;
@@ -169,9 +172,10 @@ function OrderDetails({ order, occupied, onSave, refresh }) {
         <section className="tech-desk__panel" aria-labelledby="tech-replica">
             <div className="tech-desk__section-head"><h2 id="tech-replica" tabIndex="-1" ref={heading}>{order.replica}</h2>
                 <span className="tech-desk__status" data-state={order.status}>{TECH_STATUSES[order.status]}</span></div>
-            <p>{order.id} · {serviceLabels[order.serviceType]} · {formatTime(order.createdAt)}</p>
+            <p>{order.id} · {serviceLabels[order.serviceType]} · {order.source === 'staff' ? 'Recorded ' : ''}{formatTime(order.createdAt)}</p>
             <dl className="tech-desk__facts">
                 <div><dt>Customer</dt><dd>{order.customerName}</dd></div>
+                {order.receivedDate && <div><dt>Original drop-off date</dt><dd><time dateTime={order.receivedDate}>{dropOffDate.format(new Date(order.receivedDate + 'T00:00:00Z'))}</time></dd></div>}
                 {order.phone && <div><dt>Phone</dt><dd><a href={'tel:' + order.phone}>{order.phone}</a></dd></div>}
                 {order.email && <div><dt>Email</dt><dd><a href={'mailto:' + order.email}>{order.email}</a></dd></div>}
                 <div><dt>{closed ? 'Last tote' : 'Assigned tote'}</dt><dd>{lastTote(order) ? toteLabel(lastTote(order)) : 'Unassigned'}</dd></div>
@@ -230,6 +234,8 @@ export function TechDesk({ firebase }) {
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
     const [section, setSection] = useState('orders');
+    const [entry, setEntry] = useState(null);
+    const [lastAdded, setLastAdded] = useState(null);
     const [selected, setSelected] = useState(null);
     const [search, setSearch] = useState('');
     const [filter, setFilter] = useState('open');
@@ -252,6 +258,8 @@ export function TechDesk({ firebase }) {
                 if ([401, 403].includes(failure.status) || /permission-denied|unauthenticated/.test(failure.code || '')) {
                     setOrders(null);
                     setSelected(null);
+                    setEntry(null);
+                    setLastAdded(null);
                 }
             }
         } finally {
@@ -278,7 +286,30 @@ export function TechDesk({ firebase }) {
         revision.current++;
         setLoading(false);
         setError('');
+        setLastAdded(null);
         setOrders(current => current && current.map(old => old.id === order.id && order.revision >= old.revision ? order : old));
+    }
+
+    function startEntry(binNumber = '') {
+        setSelected(null);
+        setLastAdded(null);
+        setEntry({ binNumber });
+    }
+    async function create(payload) {
+        const { order } = await createExistingTechOrder(firebase, payload);
+        if (!order?.id) throw new Error('Could not confirm the save. Try saving this job again.');
+        if (!mounted.current) return;
+        revision.current++;
+        setLoading(false);
+        setError('');
+        setOrders(current => {
+            if (!current) return current;
+            if (!current.some(old => old.id === order.id)) return [...current, order];
+            return current.map(old => old.id === order.id && order.revision >= old.revision ? order : old);
+        });
+        setEntry(null);
+        setSelected(order.id);
+        setLastAdded(order.id);
     }
 
     const occupied = new Map((orders || []).filter(order => order.binNumber && order.status !== 'picked_up')
@@ -291,18 +322,27 @@ export function TechDesk({ firebase }) {
                 <ShareIntake />
             </header>
             <div className="tech-desk__toolbar">
-                {current ? <button type="button" onClick={() => setSelected(null)}>Back to {section === 'totes' ? 'tote board' : 'work orders'}</button> :
-                    <div className="tech-desk__tabs" role="group" aria-label="Tech desk view">
+                {current ? <button type="button" onClick={() => { setSelected(null); setLastAdded(null); }}>Back to {section === 'totes' ? 'tote board' : 'work orders'}</button> :
+                    !entry && <div className="tech-desk__tabs" role="group" aria-label="Tech desk view">
                         <button type="button" aria-pressed={section === 'orders'} onClick={() => setSection('orders')}>Work orders</button>
                         <button type="button" aria-pressed={section === 'totes'} onClick={() => setSection('totes')}>Tote board</button>
                     </div>}
-                <button type="button" disabled={loading} onClick={refresh}>{loading ? 'Refreshing…' : 'Refresh'}</button>
+                <div className="tech-desk__actions">
+                    {orders && !current && !entry && <button type="button" className="tech-desk__primary" onClick={() => startEntry()}>Add existing job</button>}
+                    <button type="button" disabled={loading} onClick={refresh}>{loading ? 'Refreshing…' : 'Refresh'}</button>
+                </div>
             </div>
             {error && <p className="tech-desk__notice" role="alert">{error}</p>}
             {orders === null && loading && <p role="status">Loading work orders…</p>}
-            {orders !== null && (current
+            {current && lastAdded === current.id && <div className="tech-desk__notice tech-desk__receipt">
+                <span role="status">Added {current.replica}{current.binNumber ? ' to ' + toteLabel(current.binNumber) : ''}.</span>
+                <button type="button" onClick={() => startEntry()}>Add another job</button>
+            </div>}
+            {orders !== null && entry && <ExistingTechJob initialBin={entry.binNumber} availableTotes={totes.filter(number => !occupied.has(number))}
+                toteLabel={toteLabel} serviceLabels={serviceLabels} onCreate={create} onCancel={() => setEntry(null)} refresh={refresh}/>}
+            {orders !== null && !entry && (current
                 ? <OrderDetails key={current.id} order={current} occupied={occupied} onSave={save} refresh={refresh}/>
-                : section === 'totes' ? <ToteBoard occupied={occupied} onOpen={setSelected}/>
+                : section === 'totes' ? <ToteBoard occupied={occupied} onOpen={setSelected} onAdd={startEntry}/>
                     : <OrderList orders={orders} search={search} setSearch={setSearch} filter={filter} setFilter={setFilter} onOpen={setSelected}/>)}
         </div>
     </main>;
