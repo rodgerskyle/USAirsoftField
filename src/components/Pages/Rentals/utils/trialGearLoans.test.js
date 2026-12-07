@@ -146,3 +146,16 @@ test('an expired staff session cannot issue or accept a return', async () => {
     expect(desk.trialLoans[loanId]).toEqual(loan);
     expect(desk.options.mask.stock).toBe(1);
 });
+
+test('rejects repeated tags in one handout and leaves the other item open on a stale return-all', async () => {
+    await expect(issue([mask,{...mask, number:'m-010'}])).rejects.toThrow();
+    expect(desk.options.mask.stock).toBe(0);
+    expect(desk.trialLoans).toBeUndefined();
+    await issue();
+    const loan = desk.trialLoans[loanId];
+    const [first, second] = Object.keys(loan.items);
+    await takeBack(loan, [first], 'first-tablet');
+    await expect(takeBack(loan, [first, second], 'second-tablet')).rejects.toThrow();
+    expect(desk.options.vest.stock).toBe(1);
+    expect(desk.trialLoans[loanId].items[second].returnedAt).toBeFalsy();
+});
