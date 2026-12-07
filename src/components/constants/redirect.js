@@ -32,6 +32,11 @@ const Redirect = ({ firebase }) => {
     useEffect(() => {
         if (user && user.roles[ROLES.WAIVER]) {
             const { pathname, search } = location;
+            if (matchPath('/tech-work/ipad', pathname)) return;
+            if (matchPath('/tech-work', pathname)) {
+                if (user.roles[ROLES.STATIC]) navigate('/tech-work/ipad', { replace: true });
+                return;
+            }
             const canBrowsePatches = matchPath('/virtual-patches', pathname);
             const canBrowsePolls = matchPath('/live-polls', pathname);
             const canSendSuggestions = matchPath('/suggestions', pathname);

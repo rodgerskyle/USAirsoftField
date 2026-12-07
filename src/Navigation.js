@@ -17,6 +17,7 @@ const VISIT_LINKS = [
     ['/pricing', 'Pricing & parties'],
     ['/schedule', 'Schedule'],
     ['/map', 'Field map'],
+    ['/tech-work', 'Tech work & repairs'],
     ['/contact', 'Contact & directions'],
     ['/suggestions', 'Suggestion box'],
 ];

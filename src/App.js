@@ -70,6 +70,8 @@ import Schedule from './components/Pages/Schedule';
 import PartiesAndEvents from './components/Pages/PartiesAndEvents';
 // import EmailDashboard from './components/Pages/EmailDashboard';
 import RentalsManagement from './components/Pages/RentalsManagement';
+import TechIntake from './components/Pages/Tech/TechIntake';
+import TechDesk from './components/Pages/Tech/TechDesk';
 
 const App = () => (
   <Router>
@@ -91,6 +93,8 @@ const App = () => (
       <Route exact path="/schedule" element={<Schedule />} />
       <Route path="/live-polls" element={<LivePolls />} />
       <Route path="/suggestions" element={<AnonymousSuggestions />} />
+      <Route path="/tech-work" element={<TechIntake />} />
+      <Route path="/tech-work/ipad" element={<TechIntake kiosk />} />
       <Route path="/player-hub" element={<PlayerHub />} />
       <Route path="/player-comparison" element={<PlayerComparison />} />
       <Route path="/player-milestones/:id" element={<PlayerMilestones />} />
@@ -118,6 +122,7 @@ const App = () => (
       <Route exact path="/profilesettings" element={<ProfileSettings />} />
       <Route path="/admin" element={<AdminLayout />}>
         <Route index element={<Admin />} />
+        <Route path="tech-work" element={<TechDesk />} />
         <Route path="field/:tool" element={<AdminFieldTools />} />
         <Route path="signup" element={<SignUpForm />} />
         <Route path="waiverform" element={<WaiverForm />} />
@@ -178,18 +183,19 @@ function LoginRoute() {
   return <div><Login /></div>
 }
 
-function useTvDisplay() {
+function useStandaloneDisplay() {
   const legacy = useMatch(LEGACY_LEADERBOARD_TV_PATH);
   const leaderboard = useMatch('/leaderboard/:view?');
   const barracks = useMatch(fieldStaffPaths.tv);
+  const techKiosk = useMatch('/tech-work/ipad');
   const { search } = useLocation();
-  return Boolean(barracks || legacy || (leaderboard && new URLSearchParams(search).get('display') === 'tv'));
+  return Boolean(techKiosk || barracks || legacy || (leaderboard && new URLSearchParams(search).get('display') === 'tv'));
 }
 
 function CookieConsentRoute() {
-  const tvDisplay = useTvDisplay();
+  const standalone = useStandaloneDisplay();
   const light = useAppearance()?.theme === 'light';
-  return tvDisplay ? null : (
+  return standalone ? null : (
     <CookieConsent
       style={light ? { background: 'var(--usaw-raised)', color: 'var(--usaw-light-ink)', borderTop: '1px solid var(--usaw-line)' } : undefined}
       buttonStyle={light ? { color: 'var(--usaw-light-ink)' } : undefined}
@@ -200,15 +206,15 @@ function CookieConsentRoute() {
 }
 
 function NavigationRoute() {
-  const tvDisplay = useTvDisplay();
+  const standalone = useStandaloneDisplay();
   const admin = useMatch('/admin/*');
-  return tvDisplay || admin ? null : <><Navigation /><MvpNominationNotice /><DailyBattleBadgeNotice /></>;
+  return standalone || admin ? null : <><Navigation /><MvpNominationNotice /><DailyBattleBadgeNotice /></>;
 }
 
 function FooterRoute() {
-  const tvDisplay = useTvDisplay();
+  const standalone = useStandaloneDisplay();
   const admin = useMatch('/admin/*');
-  return tvDisplay || admin ? null : <Footer />;
+  return standalone || admin ? null : <Footer />;
 }
 
 export default withAuthentication(App);
