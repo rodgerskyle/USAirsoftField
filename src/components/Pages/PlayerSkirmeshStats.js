@@ -76,7 +76,7 @@ export default function PlayerSkirmeshStats({ playerId, isOwner = false }) {
   }, [playerId, attempt]);
 
   const status = record?.playerId === playerId && record.attempt === attempt ? record.status : 'loading';
-  if (!playerIdPattern.test(playerId) || status === 'hidden') return null;
+  if (!playerIdPattern.test(playerId) || (status === 'hidden' && !isOwner)) return null;
   return (
     <section className="player-profile__panel player-profile__skirmesh" aria-labelledby="skirmesh-stats-title">
       <h2 id="skirmesh-stats-title">Skirmesh stats</h2>

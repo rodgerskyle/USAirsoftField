@@ -74,6 +74,18 @@ test('shows only reported metrics when the field provides a partial summary', as
   expect(screen.getAllByRole('term')).toHaveLength(2);
 });
 
+test('an owner can open linking instructions before they have a public game record', async () => {
+  global.fetch.mockResolvedValue(response(null, 404));
+  const view = render(<PlayerSkirmeshStats isOwner playerId={firstId} />);
+  await act(async () => {});
+  const card = within(screen.getByRole('region', { name: 'Skirmesh stats' }));
+  fireEvent.click(card.getByRole('button', { name: 'Link my Skirmesh account' }));
+  expect(card.getByText(/account linking is coming soon/i)).toBeVisible();
+  expect(card.queryByRole('definition')).not.toBeInTheDocument();
+  view.rerender(<PlayerSkirmeshStats playerId={firstId} />);
+  expect(screen.queryByRole('region', { name: 'Skirmesh stats' })).not.toBeInTheDocument();
+});
+
 test.each([
   { ...ready, fieldId: 531 }, { ...ready, stats: { ...ready.stats, captures: -1 } },
   { ...ready, updatedAt: null }, { ...ready, stats: {} }, { ...pending, stats: ready.stats },
