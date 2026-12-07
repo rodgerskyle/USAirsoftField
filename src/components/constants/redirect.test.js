@@ -34,6 +34,11 @@ test('the shared waiver kiosk retains its restricted route', async () => {
   expect(await screen.findByLabelText('Current page')).toHaveTextContent('/dashboard/waiverform');
 });
 
+test.each(['/tech-work', '/tech-work/ipad'])('a shared waiver iPad opens the customer-only tech intake from %s', pathname => {
+  visit(pathname, { WAIVER: true, STATIC: true });
+  expect(screen.getByLabelText('Current page').textContent).toBe('/tech-work/ipad');
+});
+
 test('a Companion rental link opens the waiver desk with the same group preselected', () => {
   const query = '?view=new&group=d66f62ef-6dc1-455a-81f3-cefe92f0307a';
   visit('/admin/rentalform' + query, { WAIVER: true });

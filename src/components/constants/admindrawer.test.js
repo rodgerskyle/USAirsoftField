@@ -115,6 +115,7 @@ test('opens the grouped switcher, marks the current tool, and returns focus on E
   const current = within(menu).getByRole('link', { name: 'Renew member' });
   expect(current).toHaveAttribute('aria-current', 'page');
   expect(within(menu).getByRole('link', { name: 'Award badges' })).toHaveAttribute('href', '/admin#admin-badges-title');
+  expect(within(menu).getByRole('link', { name: 'Tech Work' })).toHaveAttribute('href', '/admin/tech-work');
   expect(within(menu).getByRole('link', { name: 'Find a player' })).toHaveAttribute('href', '/admin#staff-directory');
   current.focus();
   fireEvent.keyDown(current, { key: 'Escape' });

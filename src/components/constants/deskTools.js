@@ -1,7 +1,7 @@
 import {
   faBoxOpen, faCalendar, faCalendarDays, faClipboardList, faComments, faGift, faIdCard,
   faMapMarkedAlt, faPeopleGroup, faQrcode, faSearch, faStopwatch, faTrophy, faTv, faUserCheck,
-  faUserGear, faUserPen, faUserPlus,
+  faUserGear, faUserPen, faUserPlus, faScrewdriverWrench,
 } from '@fortawesome/free-solid-svg-icons';
 import { fieldStaffPaths } from './fieldStaffApi';
 
@@ -47,6 +47,13 @@ export const adminToolGroups = [
       { title: 'Barracks Game Day TV', path: fieldStaffPaths.tv, icon: faTv },
       { title: 'Team Reports', path: fieldStaffPaths.reports, icon: faComments },
       { title: 'Player Feedback', path: fieldStaffPaths.feedback, icon: faComments },
+    ],
+  },
+  {
+    id: 'tech-shop',
+    title: 'Tech shop',
+    actions: [
+      { title: 'Tech Work', description: 'Receive replicas, assign totes and track repairs through pickup.', path: '/admin/tech-work', icon: faScrewdriverWrench },
     ],
   },
 ];
