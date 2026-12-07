@@ -501,7 +501,9 @@ export default function PlayerProfileView({ firebase, user, playerId, account = 
               </dl>
             </section>
             <RankProgress points={points} rank={rank} completedPrestiges={completedPrestiges} unavailable={rankProgressUnavailable} />
-            {badgeEligible && !user.accountRemovedAt && <PlayerSkirmeshStats key={playerId} playerId={playerId} />}
+            {badgeEligible && !user.accountRemovedAt && (
+              <PlayerSkirmeshStats key={playerId} playerId={playerId} isOwner={authUser?.uid === playerId} />
+            )}
           </div>
         )}
         <div className="player-profile__panels" hidden={section !== 'progression'}>

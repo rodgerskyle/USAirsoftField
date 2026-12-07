@@ -596,7 +596,19 @@ test.each([false, true])('keeps USAW game stats and pending Skirmesh stats toget
   expect(await card.findByText(/once a USAW Skirmesh game result is verified/)).toBeVisible();
   expect(within(screen.getByText('Points').parentElement).getByText('44')).toBeVisible();
   expect(card.queryByText('44')).not.toBeInTheDocument();
+  expect(Boolean(card.queryByRole('button', { name: 'Link my Skirmesh account' }))).toBe(account);
 });
+
+test.each([['the player', user, true], ['another member', { ...user, uid: 'another-uid-123' }, false]])(
+  'shows the Skirmesh link button only to the owner on a public profile viewed by %s', async (_, viewer, isOwner) => {
+    renderPage(<PlayerProfileView firebase={firebase} user={user} playerId={playerId} />, {
+      path: `/profilelookup/${playerId}`, authUser: viewer,
+    });
+    const card = within(screen.getByRole('region', { name: 'Skirmesh stats' }));
+    await card.findByText(/once a USAW Skirmesh game result is verified/);
+    expect(Boolean(card.queryByRole('button', { name: 'Link my Skirmesh account' }))).toBe(isOwner);
+  },
+);
 
 test.each([false, true])('shows the registered name beneath the display name on a profile with account=%s', async account => {
   getPlayerDisplayNames.mockResolvedValue({ [playerId]: 'Field Scout' });

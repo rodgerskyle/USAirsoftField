@@ -317,6 +317,10 @@
   margin: 12px 0;
 }
 
+.player-profile__skirmesh-link {
+  margin: 12px 0;
+}
+
 .player-profile__panels {
   display: grid;
   gap: 15px;
