@@ -22,7 +22,6 @@ const FIELD_LINKS = [
   { to: '/knife-kill-leaderboard', icon: 'patch', title: 'Knife kill leaderboard', copy: 'See referee-recorded totals and member patch milestones.' },
   { to: '/player-comparison', icon: 'trophy', title: 'Compare players', copy: 'Compare points, results, patches, and Prestige.' },
   { to: '/group-check-in', icon: 'team', title: 'Group check-in', copy: 'Prepare your family or friends for arrival together.' },
-  { to: 'https://play.skirmesh.net/', icon: 'flag', title: 'Skirmesh player portal', copy: 'Open Skirmesh to sign in to your player account.' },
   { to: '/teams', icon: 'team', title: 'Teams', copy: 'Explore the USAW team directory.' },
   { to: '/virtual-patches', icon: 'patch', title: 'Virtual Patches', copy: 'Explore earnable patches and their all-time standings.' },
   { to: '/suggestions', icon: 'flag', title: 'Suggestion box', copy: 'Share an anonymous idea with the field crew.' },
@@ -47,6 +46,52 @@ function Icon({ name, size = 22 }) {
       strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={ICONS[name]} />
     </svg>
+  );
+}
+
+const skirmeshResults = 'https://play.skirmesh.net/public/past-games';
+const usawFieldId = '530';
+
+function isUsawGame(url) {
+  if (typeof url !== 'string' || url.length > 512 || !url.startsWith(skirmeshResults + '?')) return false;
+  const query = url.slice(skirmeshResults.length + 1);
+  if (/[^A-Za-z0-9=&]/.test(query)) return false;
+  const params = new URLSearchParams(query);
+  const gameId = /^[1-9][0-9]{0,14}$/;
+  return Array.from(params).length === 3 && params.get('field') === usawFieldId
+    && gameId.test(params.get('gameMode') || '') && gameId.test(params.get('gameID') || '');
+}
+
+function SkirmeshLinks() {
+  const [gameUrl, setGameUrl] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    async function loadGame() {
+      try {
+        const response = await fetch('https://app.usairsoftfield.com/api/skirmesh/scoreboard', {
+          signal: controller.signal, credentials: 'omit', cache: 'no-store', redirect: 'error',
+        });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!controller.signal.aborted && isUsawGame(data?.url)) setGameUrl(data.url);
+      } catch {
+        // The field archive stays available if the optional featured game cannot load.
+      }
+    }
+    loadGame();
+    return () => controller.abort();
+  }, []);
+  return (
+    <div className="ph-link-card ph-skirmesh-card" role="group" aria-label="Skirmesh">
+      <span className="ph-icon"><Icon name="flag" /></span>
+      <div className="ph-link-copy">
+        <strong><a href={skirmeshResults + '?field=' + usawFieldId}>USAW Skirmesh results</a></strong>
+        <div className="ph-skirmesh-actions">
+          {gameUrl && <a href={gameUrl}>Featured USAW game</a>}
+          <a href="https://play.skirmesh.net/">Skirmesh player sign-in</a>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -326,6 +371,7 @@ export default function PlayerHub() {
             <h2 id="player-field-links">Game-day essentials</h2>
           </div>
           <div className="ph-links">
+            <SkirmeshLinks />
             {FIELD_LINKS.map(link => (
               <Link className="ph-link-card" to={link.to} key={link.to}>
                 <span className="ph-icon"><Icon name={link.icon} /></span>
