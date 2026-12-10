@@ -70,10 +70,20 @@ function experienceOptions(current = 'unrated') {
     `<option value="${band}"${band === current ? ' selected' : ''}>${label}</option>`).join('');
 }
 
-function guestPreparation(prep) {
-  if (!prep) return '';
-  const rental = prep.rentalIntent === 'requested' ? 'Rental gear requested' : prep.rentalIntent === 'bringing' ? 'Bringing own gear' : 'Rental choice needed';
-  return `<small>${prep.ready ? 'Ready for arrival' : 'Needs attention'} · ${rental}</small>`;
+const gearChoices = { unknown: 'Not set', requested: 'Needs rental gear', bringing: 'Using own gear' };
+
+function rentalIntentFor(entry) {
+  const value = entry.rentalIntent ?? entry.preparation?.rentalIntent;
+  return value === 'requested' || value === 'bringing' ? value : 'unknown';
+}
+
+function rosterGearChoice(entry) {
+  const current = rentalIntentFor(entry);
+  const options = Object.entries(gearChoices).map(([value, label]) =>
+    `<option value="${value}"${value === current ? ' selected' : ''}>${label}</option>`).join('');
+  return `<div class="group-desk__gear"><label>Gear<span class="visually-hidden"> for ${escape(entry.displayName)}</span>
+    <select data-gear-entry="${escape(entry.id)}"${entry.rentalIssued ? ' disabled' : ''}>${options}</select></label>
+    ${entry.rentalIssued ? '<small>Rental gear already issued</small>' : ''}</div>`;
 }
 
 function arrivalSummary(group) {
@@ -92,7 +102,8 @@ function arrivalSummary(group) {
 function rosterRow(entry) {
   const kind = entry.kind === 'guest' ? 'Guest player' : 'USAW player';
   const guestUrl = websiteInvitationLink('guest', entry.preparation?.guestToken);
-  return `<li><div><strong>${escape(entry.displayName)}</strong><small>${kind}${entry.isOrganizer ? ' · Organizer' : ''} · ${groupExperienceLabels[entry.experienceBand] || groupExperienceLabels.unrated}</small>${waiverStatusMarkup(entry.waiverStatus)}${guestPreparation(entry.preparation)}</div>
+  return `<li><div class="group-desk__player"><div><strong>${escape(entry.displayName)}</strong><small>${kind}${entry.isOrganizer ? ' · Organizer' : ''} · ${groupExperienceLabels[entry.experienceBand] || groupExperienceLabels.unrated}</small>${waiverStatusMarkup(entry.waiverStatus)}${entry.preparation ? `<small>${entry.preparation.ready ? 'Ready for arrival' : 'Needs attention'}</small>` : ''}</div>
+    ${rosterGearChoice(entry)}</div>
     ${guestUrl ? `<button type="button" class="btn btn-secondary" data-copy-link="${escape(guestUrl)}">Copy guest checklist<span class="visually-hidden"> for ${escape(entry.displayName)}</span></button>` : ''}
     ${entry.waiverStatus !== 'signed' ? `<details data-waiver-entry="${escape(entry.id)}"><summary>Link signed waiver<span class="visually-hidden"> for ${escape(entry.displayName)}</span></summary>${waiverPickerMarkup({ name: entry.displayName })}</details>` : ''}
     ${entry.playerId ? `<a href="${escape(memberProfileHref(entry.playerId))}" target="_blank" rel="noopener noreferrer" aria-label="View profile for ${escape(entry.displayName)}">View profile</a>` : ''}
@@ -180,6 +191,25 @@ export function bindGroupDesk(root, { request, signal, initialId }) {
   root.addEventListener('input', event => {
     const form = event.target.closest('[data-add]');
     if (form && event.target.matches('[data-waiver-name]')) delete form.dataset.waiverRef;
+  }, { signal });
+
+  root.addEventListener('change', event => {
+    const select = event.target.closest('select[data-gear-entry]');
+    if (!select || !selected) return;
+    const entryId = select.dataset.gearEntry;
+    const entry = selected.entries.find(person => person.id === entryId);
+    if (!entry) return;
+    const previousRentalIntent = rentalIntentFor(entry);
+    const rentalIntent = select.value;
+    select.value = previousRentalIntent;
+    if (busy || entry.rentalIssued || rentalIntent === previousRentalIntent || !Object.keys(gearChoices).includes(rentalIntent)) return;
+    const hadFocus = document.activeElement === select;
+    void run(() => change('setRentalIntent', { entryId, rentalIntent, previousRentalIntent }, 'Gear choice saved for ' + entry.displayName + '.'))
+      .then(() => {
+        if (hadFocus && !signal.aborted && document.activeElement === document.body) {
+          Array.from(detail.querySelectorAll('[data-gear-entry]')).find(control => control.dataset.gearEntry === entryId)?.focus();
+        }
+      });
   }, { signal });
 
   async function loadList() {

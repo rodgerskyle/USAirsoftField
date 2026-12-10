@@ -27,9 +27,9 @@ it('searches by invite code, distinguishes same-name events, and adds just the r
     const match = await screen.findByRole('button', { name: /Rebels Birthday \/ private event.*2026-11-21/ });
     expect(screen.getByRole('button', { name: /Rebels Check-in group.*2026-11-20/ })).toBeTruthy();
     fireEvent.click(match);
-    const member = await screen.findByLabelText('Raven');
+    const member = await screen.findByLabelText(/Raven/);
     expect(member).toBeChecked();
-    expect(screen.getByLabelText('Gray Wolf')).toBeChecked();
+    expect(screen.getByLabelText(/Gray Wolf/)).toBeChecked();
     fireEvent.click(member);
     fireEvent.click(screen.getByRole('button', { name: 'Add selected players (1)' }));
     await screen.findByText('1 player added to the rental form.');
@@ -56,9 +56,9 @@ it('opens a linked roster, excludes players already on the form, and can refresh
     render(<ExistingRental />);
     await screen.findByText('All players are already on this form.');
     expect(screen.queryByRole('button', {name:'Find groups'})).toBeNull();
-    expect(screen.getByLabelText(/Raven Already on form/)).toBeDisabled();
+    expect(screen.getByLabelText(/Raven.*Already on form/)).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name:'Refresh roster' }));
-    expect(await screen.findByLabelText('Night Owl')).toBeChecked();
+    expect(await screen.findByLabelText(/Night Owl/)).toBeChecked();
     fireEvent.click(screen.getByRole('button', {name:'Add selected players (1)'}));
     await screen.findByText('All players are already on this form.');
     expect(add).toHaveBeenCalledWith([later]);
@@ -87,7 +87,7 @@ it('keeps the roster available when importing fails, and prevents double submiss
     expect(add).toHaveBeenCalledTimes(1);
     fail(new Error('Rental form changed.'));
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Rental form changed.'));
-    expect(within(screen.getByRole('group', {name:'Players to add'})).getByLabelText('Raven')).toBeChecked();
+    expect(within(screen.getByRole('group', {name:'Players to add'})).getByLabelText(/Raven/)).toBeChecked();
     expect(screen.getByRole('button', {name:'Add selected players (2)'})).toBeEnabled();
 });
 
@@ -134,4 +134,35 @@ it('lets staff choose a party once and review its players in the rental draft', 
     fireEvent.click(await screen.findByRole('button',{name:/Rebels Birthday/}));
     await waitFor(() => expect(prefill).toHaveBeenCalledWith(party, party.entries));
     expect(add).not.toHaveBeenCalled();
+});
+
+it('defaults to renters and unanswered guests, accepts overrides, and refreshes from the latest gear choices', async () => {
+    const group = { ...team, entries: [
+        { id: 'wren', displayName: 'Wren', rentalIntent: 'requested' },
+        { id: 'hawk', displayName: 'Hawk', rentalIntent: 'bringing' },
+        { id: 'kite', displayName: 'Kite', rentalIntent: 'unknown' },
+        { id: 'owl', displayName: 'Owl', rentalIntent: null },
+    ] };
+    const updatedGroup = { ...group, entries: group.entries.map(entry =>
+        entry.id === 'wren' ? { ...entry, rentalIntent: 'bringing' } : entry) };
+    const add = jest.fn();
+    requestStaffFieldTool.mockResolvedValueOnce({ groups: [group], page: 1, totalPages: 1 })
+        .mockResolvedValueOnce({ group }).mockResolvedValueOnce({ group: updatedGroup });
+    render(<GroupRentalPicker {...props} onAdd={add} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Find groups' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Rebels Check-in group/ }));
+    expect(await screen.findByLabelText(/Wren.*Rental requested/)).toBeChecked();
+    expect(screen.getByLabelText(/Hawk.*Bringing own gear/)).not.toBeChecked();
+    expect(screen.getByLabelText(/Kite.*Gear choice not set/)).toBeChecked();
+    expect(screen.getByLabelText(/Owl.*Gear choice not set/)).toBeChecked();
+
+    fireEvent.click(screen.getByLabelText(/Hawk/));
+    fireEvent.click(screen.getByRole('button', { name: 'Add selected players (4)' }));
+    await screen.findByText('4 players added to the rental form.');
+    expect(add).toHaveBeenCalledWith(group, group.entries);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh roster' }));
+    expect(await screen.findByLabelText(/Wren.*Bringing own gear/)).not.toBeChecked();
+    expect(screen.getByLabelText(/Hawk/)).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Add selected players (2)' })).toBeEnabled();
 });
