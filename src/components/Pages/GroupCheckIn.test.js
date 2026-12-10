@@ -229,6 +229,74 @@ test('retries an uncertain group creation with the original request ID', async (
 const boardFor = (version, entries) => ({ date: group.date, rosterVersion: 'roster-one', groupAssignments: { version, entries } });
 const emptyAssignments = boardFor('initial', []);
 
+test('previews the ready wave with its checked-in group, leaves staff the final choice, and hides stale advice', async () => {
+  const entries = [
+    {id: 'earlier', displayName: 'Earlier guest'}, {id: 'late', displayName: 'Late guest'},
+    {id: 'waiting', displayName: 'Waiting for waiver'}, {id: 'elsewhere', displayName: 'Different party'},
+  ];
+  const positions = [
+    {entryId: 'earlier', side: 'solid', waiverStatus: 'signed'},
+    {entryId: 'late', side: null, waiverStatus: 'signed', balanceScore: 100},
+    {entryId: 'waiting', side: null, waiverStatus: 'missing'},
+    {entryId: 'elsewhere', side: 'camo', otherGroup: true, waiverStatus: 'signed'},
+  ];
+  const party = {...group, entries};
+  const board = {date: group.date, counts: {camo: 9, solid: 12, total: 21},
+    balance: {camo: {strength: 900}, solid: {strength: 1200}}, rosterVersion: 'roster-one'};
+  const request = jest.fn().mockResolvedValueOnce({groups: [party], totalPages: 1})
+    .mockResolvedValueOnce({group: party, today: group.date}).mockResolvedValueOnce(boardFor('before', positions));
+  const view = render(<StaffGroupLookup request={request} board={board} rosterVersion={board.rosterVersion} />);
+  fireEvent.click(screen.getByRole('button', {name: 'Show today’s groups'}));
+  fireEvent.click(await screen.findByRole('checkbox', {name: /Here now · Waiting for waiver/}));
+  expect(screen.queryByText(/Suggested side/)).toBeNull();
+  fireEvent.click(screen.getByRole('checkbox', {name: /Here now · Late guest/}));
+  const suggestion = screen.getByText(/Suggested side · Solid/);
+  expect(suggestion).toBeVisible();
+  expect(screen.getByText('After check-in · Camo 9 · Solid 13')).toBeVisible();
+  expect(screen.getByRole('button', {name: 'Check in 1 ready to Solid'})).toHaveAccessibleDescription(/Suggested side · Solid.*Camo 9 · Solid 13/);
+  expect(screen.getByRole('button', {name: 'Check in 1 ready to Camo'})).toBeEnabled();
+  expect(request).toHaveBeenCalledTimes(3);
+  const updatedBoard = {...board, counts: {camo: 1, solid: 1, total: 2}, players: [
+    {playerId: 'early-player', groupEntryId: 'earlier', side: 'solid'},
+    {playerId: 'just-admitted', groupEntryId: 'late', side: 'camo'},
+  ]};
+  view.rerender(<StaffGroupLookup request={request} board={updatedBoard} rosterVersion={board.rosterVersion} />);
+  expect(screen.queryByText(/Suggested side/)).toBeNull();
+  expect(screen.getByText('Refresh the group to see current teams.')).toBeVisible();
+  view.rerender(<StaffGroupLookup request={request} board={{...board, rosterVersion: 'new'}} rosterVersion="new" />);
+  expect(screen.queryByText(/Suggested side/)).toBeNull();
+  expect(screen.queryByRole('button', {name: /Check in 1 ready/})).toBeNull();
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+test('uses the active roster for a new party and leaves a split group for staff to place', async () => {
+  const players = [{id: 'late', displayName: 'New guest'}, {id: 'one', displayName: 'Guest one'}, {id: 'two', displayName: 'Guest two'}];
+  const positions = players.map(row => ({entryId: row.id, side: null, waiverStatus: 'signed', balanceScore: 100}));
+  const party = {...group, entries: players};
+  const board = {date: group.date, rosterVersion: 'roster-one', counts: {camo: 12, solid: 12, total: 24},
+    playingCounts: {camo: 12, solid: 8, total: 20}, playingBalance: {camo: {strength: 1200}, solid: {strength: 800}}};
+  const data = {group: party, today: group.date};
+  const split = [positions[0], {...positions[1], side: 'solid'}, {...positions[2], side: 'camo'}];
+  const request = jest.fn().mockResolvedValueOnce({groups: [party], totalPages: 1})
+    .mockResolvedValueOnce(data).mockResolvedValueOnce(boardFor('first', positions))
+    .mockResolvedValueOnce(data).mockResolvedValueOnce(boardFor('split', split));
+  render(<StaffGroupLookup request={request} board={board} rosterVersion={board.rosterVersion} />);
+  fireEvent.click(screen.getByRole('button', {name: 'Show today’s groups'}));
+  fireEvent.click(await screen.findByRole('checkbox', {name: /Here now · New guest/}));
+  expect(screen.getByText(/Suggested side · Solid/)).toBeVisible();
+  expect(screen.getByText('After check-in · Camo 12 · Solid 9')).toBeVisible();
+  fireEvent.click(screen.getByRole('checkbox', {name: /Here now · Guest one/}));
+  expect(screen.getByText('After check-in · Camo 12 · Solid 10')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', {name: 'Refresh group'}));
+  await waitFor(() => expect(screen.getByRole('button', {name: 'Refresh group'})).toBeEnabled());
+  fireEvent.click(screen.getByRole('checkbox', {name: /Here now · New guest/}));
+  expect(screen.queryByText(/Suggested side/)).toBeNull();
+  expect(screen.queryByText(/After check-in · Camo/)).toBeNull();
+  expect(screen.getByRole('button', {name: 'Check in 1 ready to Camo'})).toBeEnabled();
+  expect(screen.getByRole('button', {name: 'Check in 1 ready to Solid'})).toBeEnabled();
+  expect(request).toHaveBeenCalledTimes(5);
+});
+
 test('staff can find groups by name, confirm the right one, assign everyone and then switch one player', async () => {
   const entries = [{ id: 'mem', playerId: 'OfficialMemberID', displayName: 'Member', experienceBand: 'veteran', preparation: {rentalIntent:'requested',waiverStatus:'signed'} }, { id: 'guest', displayName: 'New player' }];
   const positions = side => entries.map(entry => ({ entryId: entry.id, side, waiverStatus: 'signed' }));

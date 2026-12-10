@@ -5,6 +5,8 @@ import FirebaseContext from '../Firebase/context';
 import { synchronizeBirthdayGroup } from './Rentals/utils/birthdayGroupVerification';
 import { isGroupCode } from '../constants/groupCode';
 import { groupExperienceLabels } from '../constants/groupExperience';
+import { recommendGroupPlacement, placementReasonLabels, projectedTeamCounts } from '../constants/game-day-balance';
+import { groupPlacementIsCurrent } from '../constants/group-placement-state';
 import { PartyReadinessSummary, PartyEntryReadiness } from './PartyReadiness';
 import WaiverStatus from './WaiverStatus';
 import PartyArrivalQueue from './PartyArrivalQueue';
@@ -60,7 +62,7 @@ function calendarHint() {
   return Number.isFinite(day.getTime()) && day.toISOString().startsWith(date) ? { date, key } : null;
 }
 
-export default function StaffGroupLookup({ request, onSelect, onAssigned, onBoardRead, disabled, rosterVersion, checkInRevision, onWorking }) {
+export default function StaffGroupLookup({ request, onSelect, onAssigned, onBoardRead, disabled, board, rosterVersion, checkInRevision, onWorking }) {
   const firebase = useContext(FirebaseContext);
   const [hint] = useState(calendarHint);
   const [incoming] = useState(incomingGroupId);
@@ -169,7 +171,8 @@ export default function StaffGroupLookup({ request, onSelect, onAssigned, onBoar
   const positions = new Map(assignments?.entries?.map(position => [position.entryId, position]));
   const fresh = assignments?.version && assignments.revision === checkInRevision
     && (!rosterVersion || assignments.rosterVersion === rosterVersion)
-    && group?.entries.length === positions.size && group.entries.every(entry => positions.has(entry.id));
+    && group?.entries.length === positions.size && group.entries.every(entry => positions.has(entry.id))
+    && groupPlacementIsCurrent({date: group.date, rosterVersion: assignments.rosterVersion, groupAssignments: assignments}, board);
 
   const cleared = position => position && !position.otherGroup && (position.side || position.waiverStatus === 'signed');
 
@@ -202,7 +205,11 @@ export default function StaffGroupLookup({ request, onSelect, onAssigned, onBoar
   const checkedIn = rosterRows.filter(row => row.side).length;
   const atDesk = rosterRows.filter(row => !row.side && row.arrivedAt).length;
   const stillExpected = rosterRows.length - checkedIn - atDesk + (group?.readiness?.unlisted || 0);
-  const readyCount = selectedHere.filter(id => positions.get(id).waiverStatus === 'signed').length;
+  const readyPlayers = selectedHere.map(id => positions.get(id)).filter(row => row.waiverStatus === 'signed');
+  const readyCount = readyPlayers.length;
+  const suggestion = readyCount && board?.date === group.date
+    ? recommendGroupPlacement(board, readyPlayers, rosterRows) : null;
+  const projectedCounts = suggestion && projectedTeamCounts(board, suggestion.side, readyCount);
   function arrive(side) {
     if (!fresh || !selectedHere.length) return;
     void run(async signal => {
@@ -315,9 +322,14 @@ export default function StaffGroupLookup({ request, onSelect, onAssigned, onBoar
         </dl>}
         {current && <>
           <p>Select the guests who are here. Guests still on the way stay on this roster.</p>
+          {readyCount > 0 && <p id="party-wave-suggestion" className="admin-checkin__suggestion" aria-live="polite">
+            {suggestion ? `Suggested side · ${teamLabels[suggestion.side]} · ${placementReasonLabels[suggestion.reason]}` : 'Choose a side with the group.'}
+            {projectedCounts && <><br /><small>After check-in · Camo {projectedCounts.camo} · Solid {projectedCounts.solid}</small></>}
+          </p>}
           <div id="party-wave-actions" tabIndex={-1} className="group-placement__actions party-wave-actions">
             {readyCount > 0 && Object.entries(teamLabels).map(([side,label]) =>
-              <button type="button" key={side} data-team={side} className="btn btn-primary" disabled={locked} onClick={() => arrive(side)}>
+              <button type="button" key={side} data-team={side} className="btn btn-primary" disabled={locked}
+                aria-describedby={suggestion?.side === side ? 'party-wave-suggestion' : undefined} onClick={() => arrive(side)}>
                 Check in {readyCount} ready to {label}
               </button>)}
             {selectedHere.length > 0 && <button type="button" className="btn btn-secondary" disabled={locked}
