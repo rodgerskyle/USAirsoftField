@@ -93,8 +93,56 @@ test('opening a member from the roster in walk-in mode returns to member intake 
   fireEvent.click(within(roster).getByRole('button', { name: /^Registered Member/ }));
   const member = await screen.findByRole('heading', { name: checkedInPlayer.displayName });
   expect(member).toHaveFocus();
+  expect(screen.queryByText(/Suggested side/)).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Preferred side')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Find a member', pressed: true })).toBeVisible();
   expect(screen.getByRole('searchbox', { name: 'Member name, ID or card link' })).toBeVisible();
+});
+
+test('honors a preference on an even field without saving or carrying it to the next player', async () => {
+  const roster = { ...clearedRoster, rosterVersion: 'one' };
+  const first = { ...guest, playerId: 'guest:first', displayName: 'First arrival' };
+  const second = { ...guest, playerId: 'guest:second', displayName: 'Next arrival' };
+  const request = jest.fn().mockResolvedValueOnce(roster)
+    .mockResolvedValueOnce({ ...roster, player: first })
+    .mockResolvedValueOnce({ ...roster, player: second });
+  render(<AdminFieldCheckIn request={request} />);
+  await screen.findByText('0 checked in');
+  fireEvent.click(screen.getByRole('button', { name: 'Create a walk-in' }));
+  fireEvent.change(screen.getByLabelText('Player name or callsign'), { target: { value: first.displayName } });
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  const preference = await screen.findByLabelText('Preferred side');
+  expect(preference).toHaveValue('');
+  fireEvent.change(preference, { target: { value: 'camo' } });
+  expect(screen.getByText('Suggested side · Camo · honors the requested side')).toBeVisible();
+  expect(screen.getByText('After check-in · Camo 1 · Solid 0')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Check in as Solid' })).toBeEnabled();
+  expect(request).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('button', { name: 'Back to search' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create a walk-in' }));
+  fireEvent.change(screen.getByLabelText('Player name or callsign'), { target: { value: second.displayName } });
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  expect(await screen.findByLabelText('Preferred side')).toHaveValue('');
+  expect(screen.getByText('Staff can choose either side.')).toBeVisible();
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+test('refreshing a pending arrival already admitted at another desk shows the saved side', async () => {
+  const admitted = { ...guest, side: 'solid', revision: 1 };
+  const request = jest.fn().mockResolvedValueOnce(clearedRoster)
+    .mockResolvedValueOnce({ ...clearedRoster, player: guest })
+    .mockResolvedValueOnce({ ...clearedRoster, counts: { camo: 0, solid: 1, total: 1 }, players: [admitted] });
+  render(<AdminFieldCheckIn request={request} />);
+  await screen.findByText('0 checked in');
+  fireEvent.click(screen.getByRole('button', { name: 'Create a walk-in' }));
+  fireEvent.change(screen.getByLabelText('Player name or callsign'), { target: { value: guest.displayName } });
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  await screen.findByLabelText('Preferred side');
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh', exact: true }));
+  expect(await screen.findByText('Checked in · Solid')).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Check in as/ })).not.toBeInTheDocument();
+  expect(screen.queryByText(/Suggested side/)).not.toBeInTheDocument();
+  expect(request).toHaveBeenCalledTimes(3);
 });
 
 test('shows the checked-in walk-on experience while keeping the separate logged-game tier', async () => {
@@ -128,7 +176,7 @@ test('shows the checked-in walk-on experience while keeping the separate logged-
   expect(request.mock.calls[1][1].body).toEqual({ action: 'guestPreview', displayName: 'Field Guest' });
   expect(screen.getByText('0 games logged')).toBeTruthy();
   fireEvent.change(assessment, { target: { value: 'veteran' } });
-  expect(screen.getByText('Suggested side · Solid · closer estimated strength')).toBeTruthy();
+  expect(screen.getByText('Suggested side · Camo · closer estimated team strength')).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: 'Check in as Solid' }));
   await screen.findByText('Field Guest checked in as Solid.');
@@ -212,7 +260,7 @@ test('opens staff check-in from a connected member ID, a legacy printed name or 
   const selection = (await screen.findByRole('heading', { name: 'Registered Member' })).closest('section');
   expect(within(selection).getByText('A Tier')).toBeTruthy();
   expect(within(selection).getByText('300 games logged')).toBeTruthy();
-  expect(within(selection).getByText('Suggested side · Solid · spreads A Tier players')).toBeTruthy();
+  expect(within(selection).getByText('Suggested side · Solid · closer estimated team strength')).toBeTruthy();
   expect(request.mock.calls[1][1].body).toEqual({ action: 'lookup', includeBalance: true, playerId });
 
   fireEvent.change(input, { target: { value: 'https://app.usairsoftfield.com/#verify/' + cardToken } });

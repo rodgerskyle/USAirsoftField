@@ -8,6 +8,7 @@ import { isLegacyCardName, readScannedMemberCard, readScannedPlayerProfile } fro
 import DeskWaiting from './DeskWaiting';
 import { StaffCardScanner } from './StaffCardScanner';
 import { groupExperienceLabels } from '../constants/groupExperience';
+import { placementReasonLabels, projectedTeamCounts, recommendCheckInPlacement } from '../constants/game-day-balance';
 import WaiverStatus from './WaiverStatus';
 import StaffWaiverPicker from './StaffWaiverPicker';
 import StaffGroupLookup from './StaffGroupLookup';
@@ -28,51 +29,11 @@ const memberships = {
   guest: 'Walk-on',
 };
 const classifications = { a: 'A Tier', b: 'B Tier', c: 'C Tier', d: 'D Tier', unrated: 'Unrated' };
-const reasons = {
-  buddy: 'keeps Battle Buddies together',
-  headcount: 'closer headcounts',
-  tierA: 'spreads A Tier players',
-  topTiers: 'spreads A and B Tier players',
-  strength: 'closer estimated strength',
-};
 const fieldDate = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' });
 const countFormat = new Intl.NumberFormat('en-US');
 
 function classificationLabel(player) {
   return classifications[player.classificationBand] || 'Classification unavailable';
-}
-
-function smallestGap(gap, contribution, reason) {
-  if (!Number.isFinite(gap) || !Number.isFinite(contribution)) return null;
-  const camo = Math.abs(gap + contribution);
-  const solid = Math.abs(gap - contribution);
-  return camo === solid ? null : { side: camo < solid ? 'camo' : 'solid', reason };
-}
-
-// Use the same order as the Companion check-in recommendation.
-function recommendPlacement(board, player) {
-  if (!board || !player) return null;
-  const row = board.players?.find(item => item.playerId === player.playerId);
-  if (sides[row?.buddySide]) return { side: row.buddySide, reason: 'buddy' };
-  if (row?.sittingOut) return null;
-  const currentSide = player.side === 'camo' ? 1 : player.side === 'solid' ? -1 : 0;
-  const counts = board.playingCounts || board.counts;
-  const classifications = board.playingClassifications || board.classifications;
-  const balance = board.playingBalance || board.balance;
-  const headcount = counts?.camo - counts?.solid - currentSide;
-  const camo = classifications?.camo;
-  const solid = classifications?.solid;
-  const tierA = camo?.a - solid?.a - (player.assignedClassificationBand === 'a' ? currentSide : 0);
-  const tierB = camo?.b - solid?.b - (player.assignedClassificationBand === 'b' ? currentSide : 0);
-  const strength = balance?.camo?.strength - balance?.solid?.strength
-    - currentSide * (player.assignedBalanceScore ?? 100);
-  const isTierA = player.classificationBand === 'a';
-  const isTopTier = isTierA || player.classificationBand === 'b';
-
-  return smallestGap(headcount, 1, 'headcount')
-    || (isTierA && smallestGap(tierA, 1, 'tierA'))
-    || (isTopTier && smallestGap(tierA + tierB, 1, 'topTiers'))
-    || smallestGap(strength, player.balanceScore ?? 100, 'strength');
 }
 
 function lookupInput(raw) {
@@ -169,8 +130,13 @@ function TeamTalent({ board }) {
           D Tier covers 1–99, C Tier 100–199, B Tier 200–299, and A Tier 300 or more.
         </p>
         <p>
-          Suggestions prioritize even headcounts, then spread A Tier and B Tier players and compare
-          estimated strength. Staff can enter a team balance estimate for Unrated players and choose the final side.
+          The strength estimate uses games played, lifetime and recent results, confirmed MVP awards and verified USAW Skirmesh
+          objective and support play when available. Short records carry less weight. Staff can estimate experience for new players.
+        </p>
+        <p>
+          The desk compares headcounts, estimated strength and the mix of experienced players on each side.
+          It keeps returning group members with their side when possible and uses a player’s preference when both teams are close.
+          Staff choose the final side. Players already checked in keep their assignment.
         </p>
       </details>
     </section>
@@ -225,7 +191,7 @@ function admissionTime(stamp) {
   }).format(value) : '';
 }
 
-function SelectedPlayer({ player, date, suggestion, working, rentalRequested, onRentalChange, onAssessment, onAssign, request, onWaiver, onRetry, onRename, onNext, onRound, onPause, rapid, nextStop }) {
+function SelectedPlayer({ player, date, suggestion, projectedCounts, working, rentalRequested, onRentalChange, onAssessment, onPreference, onAssign, request, onWaiver, onRetry, onRename, onNext, onRound, onPause, rapid, nextStop }) {
   const { side, membershipStatus, experienceBand, assignedExperienceBand, canSetExperience, gamesLogged } = player;
   const heading = useRef(null);
   useEffect(() => { heading.current?.focus(); }, [player.playerId]);
@@ -268,9 +234,19 @@ function SelectedPlayer({ player, date, suggestion, working, rentalRequested, on
           </select>
         </label>
       )}
-      <p className="admin-checkin__suggestion" aria-live="polite">
-        {player.sittingOut ? 'Sitting out this round. Today’s check-in is saved.' : suggestion ? `${suggestion.side === side ? 'Current side fits' : 'Suggested side'} · ${sides[suggestion.side]} · ${reasons[suggestion.reason]}` : 'Either side fits the current balance.'}
-      </p>
+      {!side && <label className="admin-checkin__rating">
+        Preferred side
+        <select value={player.preferredSide || ''} disabled={working} onChange={event => onPreference(event.target.value)}>
+          <option value="">Either side</option>
+          <option value="camo">Camo (yellow)</option>
+          <option value="solid">Solid (blue)</option>
+        </select>
+      </label>}
+      {(!side || player.sittingOut) && <p className="admin-checkin__suggestion" aria-live="polite">
+        {player.sittingOut ? 'Sitting out this round. Today’s check-in is saved.' : suggestion
+          ? `Suggested side · ${sides[suggestion.side]} · ${placementReasonLabels[suggestion.reason]}` : 'Staff can choose either side.'}
+        {projectedCounts && <small className="admin-checkin__projection">After check-in · Camo {projectedCounts.camo} · Solid {projectedCounts.solid}</small>}
+      </p>}
       {membershipStatus !== 'active' && <p className="admin-checkin__hint">Confirm admission at the desk. Check-in records attendance and team assignment only.</p>}
       {renewLink && !working && <p><a className="btn btn-outline-primary" href={renewLink}>Renew this membership</a></p>}
       {!side && <label className="admin-checkin__rental-option">
@@ -345,7 +321,18 @@ export default function AdminFieldCheckIn({ request }) {
     setRosterError('');
     try {
       const data = await request(path, { signal });
-      if (!signal.aborted && sequence === generation.current) setBoard(current => putResult(current, data));
+      if (!signal.aborted && sequence === generation.current) {
+        setBoard(current => putResult(current, data));
+        setSelected(current => {
+          if (!current || current.player.side || current.date !== data.date) return current;
+          const admitted = data.players?.find(row => row.playerId === current.player.playerId);
+          if (!sides[admitted?.side]) return current;
+          return {
+            ...current, admittedAtAnotherDesk: true, rosterVersion: data.rosterVersion,
+            player: { ...current.player, ...admitted, assignedExperienceBand: admitted.experienceBand },
+          };
+        });
+      }
     } catch (failure) {
       if (!signal.aborted && sequence === generation.current) setRosterError(failure.message || 'Roster could not be loaded.');
     } finally {
@@ -497,7 +484,7 @@ export default function AdminFieldCheckIn({ request }) {
         }
         if (data.player.membershipStatus !== 'active') arrival.current.rapid = false;
         setEntryMode(data.player.membershipStatus === 'guest' ? 'walk-in' : 'member');
-        setSelected({ date: data.date, rosterVersion: data.rosterVersion, player: data.player, experienceEdited: guest && input.experienceBand !== undefined });
+        setSelected({ date: data.date, rosterVersion: data.rosterVersion, player: data.player, preferredSide: arrival.current.preferredSide, experienceEdited: guest && input.experienceBand !== undefined });
         setStatus(data.player.side ? 'This player is already checked in.' : data.player.waiverStatus === 'signed' ? 'Choose a side to check in.' : 'Verify the player’s signed waiver below.');
       } else if (data.matches?.length) {
         setMatches(data.matches);
@@ -555,7 +542,7 @@ export default function AdminFieldCheckIn({ request }) {
       ...(isNewGuest ? { displayName: player.displayName } : { playerId: player.playerId }),
       ...(isNewGuest && selected.experienceEdited ? { experienceBand: player.experienceBand } : {}),
       ...(!player.side && proof ? { waiverRef: proof } : {}),
-    }, isNewGuest, undefined, rentalRequested, arrival.current);
+    }, isNewGuest, undefined, rentalRequested, { ...arrival.current, preferredSide: selected.preferredSide });
   }
 
   function pauseVisit() {
@@ -871,8 +858,15 @@ export default function AdminFieldCheckIn({ request }) {
   const canClear = Boolean(board?.rosterVersion && board.counts?.total > 0);
   const dateLabel = board?.date ? `${fieldDate.format(new Date(board.date + 'T00:00:00Z'))} · Pacific time` : 'Today at the field · Pacific time';
   const selectedRow = selected?.player.side && board?.players?.find(row => row.playerId === selected.player.playerId);
-  const visibleSelection = selectedRow ? { ...selected.player, buddyName: selectedRow.buddyName, sittingOut: selectedRow.sittingOut } : selected?.player;
-  const recommendation = selected?.date === board?.date ? recommendPlacement(board, visibleSelection) : null;
+  const visibleSelection = selected && {
+    ...selected.player,
+    preferredSide: selected.preferredSide ?? selected.player.preferredSide,
+    ...(selectedRow && {
+      buddyName: selectedRow.buddyName, buddySide: selectedRow.buddySide, sittingOut: selectedRow.sittingOut,
+    }),
+  };
+  const recommendation = selected?.date === board?.date && !visibleSelection?.side
+    ? recommendCheckInPlacement(board, visibleSelection) : null;
 
   return (
     <div className="admin-checkin">
@@ -935,11 +929,12 @@ export default function AdminFieldCheckIn({ request }) {
                 }
               }}>Find a waiver</button>}
           </div>
-          {status && <p className="admin-checkin__status" role="status">{status}</p>}
+          {status && <p className="admin-checkin__status" role="status">{selected?.admittedAtAnotherDesk ? selected.player.displayName + ' was checked in at another desk.' : status}</p>}
           {error && <p className="alert alert-danger" role="alert">{error}</p>}
           {matches.length > 0 && <><PlayerRows players={matches} onSelect={input => lookup({ ...input, ...(arrival.current.rapid && { deskScan: true }) })} disabled={checkInLocked} />
             <button className="btn btn-outline-secondary" type="button" disabled={checkInLocked} onClick={nextPlayer}>Back to search</button></>}
-          {selected && <SelectedPlayer player={visibleSelection} date={selected.date} rentalRequested={rentalRequested} onRentalChange={setRentalRequested} suggestion={recommendation} working={checkInLocked} request={request} onRound={event => openRound(selected.player, event.currentTarget)}
+          {selected && <SelectedPlayer player={visibleSelection} date={selected.date} rentalRequested={rentalRequested} onRentalChange={setRentalRequested} suggestion={recommendation} projectedCounts={recommendation && projectedTeamCounts(board, recommendation.side, 1)} working={checkInLocked} request={request} onRound={event => openRound(selected.player, event.currentTarget)}
+            onPreference={preferredSide => setSelected(current => current && { ...current, preferredSide })}
             onPause={pauseVisit} rapid={arrival.current.rapid} nextStop={selected.nextStop} onWaiver={match => verifySelected(match.ref)} onRetry={() => verifySelected()} onAssessment={updateAssessment} onAssign={assign} onRename={renameWalkOn} onNext={nextPlayer} />}
           {walkOnWaiverQuery !== null && !selected && <section id="admin-checkin-waiver-search" aria-labelledby="admin-checkin-waiver-title">
             <h3 id="admin-checkin-waiver-title">Check in a walk-on by waiver</h3>
@@ -949,7 +944,7 @@ export default function AdminFieldCheckIn({ request }) {
           </section>}
           <FieldSectionLinks label="Check-in sections" items={checkInSections} />
           <DeskWaiting request={request} ticket={pausedTicket} disabled={checkInLocked} onResume={resumeVisit} revision={checkInRevision} />
-          <StaffGroupLookup request={request} onSelect={lookup} disabled={working || Boolean(clearConfirmation || rosterEdit)}
+          <StaffGroupLookup request={request} board={board} onSelect={lookup} disabled={working || Boolean(clearConfirmation || rosterEdit)}
             rosterVersion={board?.rosterVersion} checkInRevision={checkInRevision} onWorking={setGroupWorking}
             onBoardRead={acceptGroupBoard} onAssigned={result => {
               acceptGroupBoard(result);

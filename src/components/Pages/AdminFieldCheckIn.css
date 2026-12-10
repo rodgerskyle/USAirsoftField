@@ -128,6 +128,7 @@
 .admin-checkin__selection { border-top: 1px solid var(--usaw-line, #ccd6e1); padding-top: .85rem; margin-top: .9rem; }
 .admin-checkin__selection h3 { font-size: 1.25rem; }
 .admin-checkin__id { overflow-wrap: anywhere; color: var(--usaw-muted, #48566a); margin: 0 0 .6rem; }
+.admin-checkin__projection { display: block; margin-top: .25rem; font-size: .9rem; font-weight: 400; }
 .admin-checkin__status, .admin-checkin__suggestion { font-weight: 700; margin: .75rem 0 .5rem; }
 
 .admin-checkin .admin-checkin__clear-button {
