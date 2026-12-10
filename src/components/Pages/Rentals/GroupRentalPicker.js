@@ -37,6 +37,7 @@ export default function GroupRentalPicker({ firebase, uid, initialGroupId, linke
             if (operation.signal.aborted) return;
             if (params.id) {
                 if (data.group?.id !== params.id || !Array.isArray(data.group.entries)) throw new Error('The group roster could not be loaded.');
+                setExcluded(data.group.entries.filter(entry => entry.rentalIntent === 'bringing').map(entry => entry.id));
                 setGroup(data.group);
                 if (prefill && data.group.entries.length) onPrefill?.(data.group, data.group.entries);
             } else {
@@ -141,7 +142,8 @@ export default function GroupRentalPicker({ firebase, uid, initialGroupId, linke
                                 onChange={() => setExcluded(current => current.includes(entry.id)
                                     ? current.filter(id => id !== entry.id) : [...current, entry.id])} />
                             <span>{entry.displayName}</span>{entry.requestedGear && <small>{entry.requestedGear}</small>}
-                            {entry.rentalIntent && <small>{entry.rentalIntent === 'requested' ? 'Rental requested' : 'Bringing own gear'}</small>}
+                            <small>{entry.rentalIntent === 'requested' ? 'Rental requested' :
+                                entry.rentalIntent === 'bringing' ? 'Bringing own gear' : 'Gear choice not set'}</small>
                             {present && <small> Already on form</small>}
                         </label>;
                     })}
