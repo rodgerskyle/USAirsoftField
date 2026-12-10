@@ -238,6 +238,50 @@ test('staff see expected guests, rental needs, waiver gaps and a private organiz
   expect(summary).toHaveTextContent('2 expected guests');
   expect(within(summary).getByRole('link',{name:'Open organizer readiness link'})).toHaveAttribute('href',
     'https://www.usairsoftfield.com/group-check-in#organizer/'+'a'.repeat(64));
-  expect(screen.getByText('Second Guest').closest('li')).toHaveTextContent('Rental choice needed');
-  expect(screen.getByText('Organizer').closest('li')).toHaveTextContent('Rental gear requested');
+  expect(screen.getByRole('combobox', { name: 'Gear for Second Guest' })).toHaveValue('unknown');
+  expect(screen.getByRole('combobox', { name: 'Gear for Organizer' })).toHaveValue('requested');
+});
+
+
+test('staff can assign gear individually in a regular group and change it without a waiver', async () => {
+  const walkOn = { id: 'walk-on', kind: 'guest', displayName: 'Walk-on', waiverStatus: 'missing' };
+  const original = { ...initial, kind: 'group', party: null, entries: [initial.entries[0], walkOn] };
+  const rental = { ...original, version: 'with-rental', entries: [original.entries[0], { ...walkOn, rentalIntent: 'requested' }] };
+  const own = { ...rental, version: 'with-own', entries: [original.entries[0], { ...walkOn, rentalIntent: 'bringing' }] };
+  const request = jest.fn().mockResolvedValueOnce({ group: original }).mockResolvedValueOnce(list(original))
+    .mockResolvedValueOnce({ group: rental }).mockResolvedValueOnce(list(rental))
+    .mockResolvedValueOnce({ group: own }).mockResolvedValueOnce(list(own));
+  open(request);
+  const gear = () => screen.getByRole('combobox', { name: 'Gear for Walk-on' });
+  await waitFor(() => expect(gear()).toBeEnabled());
+  expect(gear()).toHaveValue('unknown');
+  fireEvent.change(gear(), { target: { value: 'requested' } });
+  await waitFor(() => expect(gear()).toHaveValue('requested'));
+  expect(request.mock.calls[2][1].body).toEqual({ action: 'setRentalIntent', id, version: original.version,
+    entryId: walkOn.id, rentalIntent: 'requested', previousRentalIntent: 'unknown' });
+  await screen.findByText('Gear choice saved for Walk-on.');
+  fireEvent.change(gear(), { target: { value: 'bringing' } });
+  await waitFor(() => expect(gear()).toHaveValue('bringing'));
+  expect(request.mock.calls[4][1].body).toEqual({ action: 'setRentalIntent', id, version: rental.version,
+    entryId: walkOn.id, rentalIntent: 'bringing', previousRentalIntent: 'requested' });
+  expect(screen.getByRole('combobox', { name: 'Gear for Organizer' })).toHaveValue('unknown');
+});
+
+test('a conflicting check-in reloads the current choice and locks issued gear', async () => {
+  const entry = { ...initial.entries[0], rentalIntent: 'requested', preparation: { rentalIntent: 'unknown' } };
+  const original = { ...initial, entries: [entry] };
+  const issued = { ...original, version: 'issued', entries: [{ ...entry, rentalIssued: true }] };
+  const request = jest.fn().mockResolvedValueOnce({ group: original }).mockResolvedValueOnce(list(original))
+    .mockRejectedValueOnce(Object.assign(new Error('Gear was already issued.'), { status: 409 }))
+    .mockResolvedValueOnce({ group: issued });
+  open(request);
+  const gear = () => screen.getByRole('combobox', { name: 'Gear for Organizer' });
+  await waitFor(() => expect(gear()).toBeEnabled());
+  expect(gear()).toHaveValue('requested');
+  fireEvent.change(gear(), { target: { value: 'bringing' } });
+  expect(await screen.findByText('Gear was already issued.')).toBeVisible();
+  expect(gear()).toBeDisabled();
+  expect(gear()).toHaveValue('requested');
+  expect(screen.getByText('Rental gear already issued')).toBeVisible();
+  expect(request.mock.calls[3][0]).toBe('/api/staff-groups?id=' + id);
 });
