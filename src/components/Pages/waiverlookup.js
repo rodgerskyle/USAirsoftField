@@ -5,7 +5,7 @@ import './waiverlookup.css';
 import { withFirebase } from '../Firebase';
 import { AuthUserContext, withAuthorization } from '../session';
 
-import { archiveDateRanges, recentPaperWaivers, waiverArchiveStart } from '../utils/waiverArchive';
+import { archiveDateRanges, fieldDate, recentPaperWaivers, waiverArchiveStart, waiverNameMatcher } from '../utils/waiverArchive';
 import { loadWaiverSearchIndex } from '../utils/waiverArchiveSearch';
 import { Alert, Badge, Button, Form, Card, Breadcrumb, Spinner, Modal } from 'react-bootstrap/';
 import { LinkContainer } from 'react-router-bootstrap';
@@ -25,15 +25,7 @@ import { requestStaffFieldTool } from '../constants/fieldStaffApi';
 import { pdf } from '@react-pdf/renderer';
 import { findPotentialBans, normalizePersonName } from '../utils/banMatching';
 
-const formatDate = (date) => {
-    const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    const months = [
-        'January', 'February', 'March', 'April', 'May', 'June',
-        'July', 'August', 'September', 'October', 'November', 'December'
-    ];
-
-    return `${days[date.getDay()]}, ${date.getDate()} ${months[date.getMonth()]} ${date.getFullYear()}`;
-};
+const formatDate = date => fieldDate(date.getTime()).toFormat('ccc, d MMMM yyyy');
 
 class WaiverLookup extends Component {
     constructor(props) {
@@ -42,6 +34,9 @@ class WaiverLookup extends Component {
         this.state = {
             loading: true,
             waivers: [],
+            paperWaivers: [],
+            loadingPaper: true,
+            paperNotice: '',
             search: "",
             hasOlder: false,
             loadingOlder: false,
@@ -77,6 +72,9 @@ class WaiverLookup extends Component {
 
     componentWillUnmount() {
         this.stopArchive();
+        this.paperRequest = null;
+        clearTimeout(this.paperSearchTimer);
+        window.removeEventListener('focus', this.loadPaperWaivers);
         if (this.bannedNamesUnsubscribe) this.bannedNamesUnsubscribe();
         if (this.state.pdfUrl) URL.revokeObjectURL(this.state.pdfUrl);
     }
@@ -86,6 +84,40 @@ class WaiverLookup extends Component {
         this.setState({ loading: true });
         this.initializeDates();
         this.loadBannedNames();
+        this.loadPaperWaivers();
+        window.addEventListener('focus', this.loadPaperWaivers);
+    }
+
+    // Storage scans do not trigger the digital archive's realtime listener.
+    // List filenames once per visit and refresh when staff return from scanning.
+    loadPaperWaivers = async () => {
+        const request = {};
+        this.paperRequest = request;
+        this.lastPaperRead = Date.now();
+        this.setState({ loadingPaper: true, paperNotice: '' });
+        try {
+            const { items, prefixes = [] } = await listAll(this.props.firebase.waiversList());
+            if (this.paperRequest !== request) return;
+            const oldest = fieldDate(waiverArchiveStart()).toFormat('yyyy-MM');
+            const newest = fieldDate().toFormat('yyyy-MM');
+            const folders = prefixes.filter(({ name }) => /^\d{4}-(0[1-9]|1[0-2])$/.test(name) && name >= oldest && name <= newest);
+            const pages = await Promise.allSettled(folders.map(folder => listAll(folder)));
+            if (this.paperRequest !== request) return;
+            const files = items.concat(pages.flatMap(page => page.status === 'fulfilled' ? page.value.items : []));
+            this.setState({
+                paperWaivers: recentPaperWaivers(files), loadingPaper: false,
+                paperNotice: pages.some(page => page.status === 'rejected') ? 'Some months of scanned waivers could not be loaded. Refresh to retry.' : '',
+            });
+        } catch {
+            if (this.paperRequest !== request) return;
+            this.setState({ paperWaivers: [], loadingPaper: false, paperNotice: 'Scanned waivers could not be loaded. Refresh to retry.' });
+        }
+    }
+
+    refreshWaivers = () => {
+        this.searchIndex = null;
+        this.loadPaperWaivers();
+        this.loadWaivers();
     }
 
     loadBannedNames = () => {
@@ -171,18 +203,15 @@ class WaiverLookup extends Component {
     }
 
     initializeDates = () => {
-        let date = new Date();
+        const year = fieldDate().year;
         this.setState({
-            // activeMonth: date.getMonth() + 1,
-            // activeDay: date.getDate(),
-            // activeYear: date.getFullYear()
             activeMonth: 13,
             activeDay: 32,
-            activeYear: date.getFullYear() + 1
+            activeYear: year + 1
         });
 
         let years = [];
-        for (let i = new Date(waiverArchiveStart()).getFullYear(); i < date.getFullYear() + 1; i++) {
+        for (let i = fieldDate(waiverArchiveStart()).year; i <= year; i++) {
             years.push(i);
         }
 
@@ -240,13 +269,10 @@ class WaiverLookup extends Component {
         const generation = this.generation;
         this.setState({ loading: true, waivers: [], currentPage: 1, hasOlder: false, loadingOlder: false, loadError: '', searchIncomplete: false, memberWaiverNotice: '' });
         const failed = () => {
-            if (generation === this.generation) this.setState({ loading: false, loadError: 'Unable to load the waiver archive.' });
+            if (generation === this.generation) this.setState({ loading: false, loadError: 'Unable to load the digital waiver archive.' });
         };
         if (this.state.useLegacy) {
-            // The legacy bucket is flat and lists filenames only.
-            listAll(this.props.firebase.waiversList()).then(({ items }) => {
-                if (generation === this.generation) this.setState({ waivers: recentPaperWaivers(items), loading: false });
-            }).catch(failed);
+            this.setState({ loading: false });
             return;
         }
         const { search, activeYear, activeMonth, activeDay } = this.state;
@@ -282,7 +308,7 @@ class WaiverLookup extends Component {
         }
         this.searchIndex = null;
         this.ranges = archiveDateRanges(activeYear, activeMonth, activeDay);
-        this.unfiltered = activeYear === new Date().getFullYear() + 1 && activeMonth === 13 && activeDay === 32;
+        this.unfiltered = activeYear === fieldDate().year + 1 && activeMonth === 13 && activeDay === 32;
         if (!this.ranges.length) {
             this.setState({ loading: false });
             return;
@@ -314,30 +340,52 @@ class WaiverLookup extends Component {
         }
     }
 
-    matches = (waiver, cutoff, now) => {
-        const { search, activeMonth, activeDay, activeYear } = this.state;
-        if (!waiver.name || !(waiver.date > cutoff && waiver.date <= now)) return false;
-        const term = search.trim().toLowerCase();
-        return term ? (waiver.isRetainedMember || waiver.name.toLowerCase().includes(term)) : compareDate(activeMonth, activeDay, activeYear, waiver.date);
+    matchingRows = () => {
+        const { waivers, paperWaivers, search, useLegacy, hasOlder, loadError, activeMonth, activeDay, activeYear } = this.state;
+        const now = Date.now();
+        const cutoff = waiverArchiveStart(now);
+        const byName = search.trim() && waiverNameMatcher(search);
+        const allYears = fieldDate(now).year + 1;
+        const allDates = activeMonth === 13 && activeDay === 32 && activeYear === allYears;
+        // Don't expose older paper-only pages before the digital cursor reaches them.
+        const oldest = hasOlder && !loadError ? this.pageCursor?.date ?? this.ranges[this.pageRange - 1].start : cutoff;
+        const rows = useLegacy ? paperWaivers : waivers.concat(paperWaivers);
+        return rows.filter(waiver => {
+            if (!waiver.name || !(waiver.date > cutoff && waiver.date <= now)) return false;
+            if (byName) return waiver.isRetainedMember || byName(waiver.name);
+            if (waiver.date < oldest) return false;
+            if (allDates) return true;
+            const date = fieldDate(waiver.date.getTime());
+            return (activeMonth === 13 || date.month === activeMonth) && (activeDay === 32 || date.day === activeDay) &&
+                (activeYear === allYears || date.year === activeYear);
+        });
     }
 
     ensureMatches = () => {
-        const { waivers, currentPage, itemsPerPage, hasOlder } = this.state;
-        const now = Date.now();
-        const cutoff = waiverArchiveStart(now);
-        if (hasOlder && waivers.filter(waiver => this.matches(waiver, cutoff, now)).length < currentPage * itemsPerPage) {
+        const { currentPage, itemsPerPage, hasOlder } = this.state;
+        if (hasOlder && this.matchingRows().length < currentPage * itemsPerPage) {
             this.loadOlder();
         }
     }
 
     componentDidUpdate(prevProps, prevState) {
+        // A separate tablet can submit a scan while this desk stays focused.
+        // Recheck on a new search without listing the bucket on every keystroke.
+        if (prevState.search !== this.state.search) {
+            clearTimeout(this.paperSearchTimer);
+            if (this.state.search.trim().length >= 2) {
+                this.paperSearchTimer = setTimeout(() => {
+                    if (!this.state.loadingPaper && Date.now() - this.lastPaperRead >= 15000) this.loadPaperWaivers();
+                }, 250);
+            }
+        }
         const filters = ['search', 'activeMonth', 'activeDay', 'activeYear'];
         if (filters.some(key => prevState[key] !== this.state[key])) {
             if (this.state.useLegacy) {
                 if (this.state.currentPage !== 1) this.setState({ currentPage: 1 });
             } else {
                 this.stopArchive();
-                this.setState({ loading: true, hasOlder: false, loadError: '' });
+                this.setState({ loading: true, waivers: [], hasOlder: false, loadError: '', currentPage: 1 });
                 this.searchTimer = setTimeout(this.loadWaivers, this.state.search.trim() ? 250 : 0);
             }
         } else if (prevState.currentPage !== this.state.currentPage) {
@@ -420,14 +468,12 @@ class WaiverLookup extends Component {
     }
 
     render() {
-        const { loading, waivers, search, activeMonth, activeDay, activeYear, currentPage, itemsPerPage, bannedNames } = this.state;
+        const { loading, loadingPaper, paperNotice, search, activeMonth, activeDay, activeYear, currentPage, itemsPerPage, bannedNames } = this.state;
         let index = ((currentPage - 1) * itemsPerPage) + 1;
         const potentialBanMatches = findPotentialBans(search, bannedNames);
 
         // Get current waivers
-        const now = Date.now();
-        const cutoff = waiverArchiveStart(now);
-        const filteredWaivers = waivers.filter(waiver => this.matches(waiver, cutoff, now)).sort((a, b) => b.date - a.date);
+        const filteredWaivers = this.matchingRows().sort((a, b) => b.date - a.date);
 
         const indexOfLastItem = currentPage * itemsPerPage;
         const indexOfFirstItem = indexOfLastItem - itemsPerPage;
@@ -473,8 +519,8 @@ class WaiverLookup extends Component {
                                                 </Form.Select>
                                             </label>
                                             <label>Year
-                                                <Form.Select value={activeYear ?? new Date().getFullYear() + 1} onChange={e => this.setState({ activeYear: Number(e.target.value) })}>
-                                                    <option value={new Date().getFullYear() + 1}>All years</option>
+                                                <Form.Select value={activeYear ?? fieldDate().year + 1} onChange={e => this.setState({ activeYear: Number(e.target.value) })}>
+                                                    <option value={fieldDate().year + 1}>All years</option>
                                                     {this.state.years.map(year => <option key={year} value={year}>{year}</option>)}
                                                 </Form.Select>
                                             </label>
@@ -489,7 +535,7 @@ class WaiverLookup extends Component {
                                                 color="primary"
                                             />
                                         }
-                                        label="Use Legacy Waivers"
+                                        label="Scanned waivers only"
                                         className="usa-waiver-switch"
                                     />
                                     {!!authUser?.roles[ROLES.ADMIN] && (
@@ -544,19 +590,20 @@ class WaiverLookup extends Component {
                                 )}
 
                                 <Card.Body className="usa-waiver-body">
-                                    <p>Waivers created in the past year</p>
+                                    <p>{this.state.useLegacy ? 'Scanned waivers' : 'Digital and scanned waivers'} from the past year</p>
+                                    {paperNotice && <Alert variant="warning">{paperNotice}</Alert>}
                                     {this.state.memberWaiverNotice && <Alert variant="warning">{this.state.memberWaiverNotice}</Alert>}
                                     {this.state.searchIncomplete && <Alert variant="warning">Some months have no search index. Clear the name and browse by creation date to check the signed records.</Alert>}
-                                    {!this.state.useLegacy && !search.trim() && <Button size="sm" variant="outline-secondary" onClick={this.loadWaivers}>Refresh waivers</Button>}
-                                    {this.state.loadError && <Alert variant="danger">{this.state.loadError} <Button size="sm" onClick={this.loadWaivers}>Retry</Button></Alert>}
-                                    {loading ? (
+                                    <Button size="sm" variant="outline-secondary" onClick={this.refreshWaivers}>Refresh waivers</Button>
+                                    {this.state.loadError && <Alert variant="danger">{this.state.loadError} <Button size="sm" onClick={this.refreshWaivers}>Retry</Button></Alert>}
+                                    {(loading || loadingPaper) && (
                                         <div className="usa-waiver-loading">
                                             <Spinner animation="border" role="status">
                                                 <span className="visually-hidden">Loading...</span>
                                             </Spinner>
                                         </div>
-                                    ) : (
-                                        <>
+                                    )}
+                                    <>
                                             {filteredWaivers.length > 0 ? (
                                                 <>
                                                     <div className="usa-waiver-list">
@@ -573,6 +620,7 @@ class WaiverLookup extends Component {
                                                                         <div className="usa-waiver-info">
                                                                             <span className="usa-waiver-index">#{rowIndex}</span>
                                                                             <span className="usa-waiver-name">{waiverName}</span>
+                                                                            {!waiver.isDigital && !waiver.isRetainedMember && <Badge bg="secondary">Scanned PDF</Badge>}
                                                                             {waiver.isRetainedMember && <small className="ms-2">Retained member waiver</small>}
                                                                             {waiver.isDigital && <details className="ms-2">
                                                                                 <summary>Waiver reference</summary>
@@ -619,7 +667,8 @@ class WaiverLookup extends Component {
                                                         ))}
                                                     </nav>
                                                 </>
-                                            ) : (!this.state.hasOlder && !this.state.loadError && (
+                                            ) : (!loading && !loadingPaper && !paperNotice && !this.state.searchIncomplete &&
+                                                !this.state.memberWaiverNotice && !this.state.hasOlder && !this.state.loadError && (
                                                 <div className="usa-waiver-no-results">
                                                     <p>No waivers found matching your search criteria.</p>
                                                     <p>Try broadening your search or adjusting the date filters.</p>
@@ -632,8 +681,7 @@ class WaiverLookup extends Component {
                                                 <Button onClick={() => this.handlePageChange(currentPage + 1)}>Older waivers</Button>}
                                             {currentPage > 1 && !currentWaivers.length && !this.state.loadingOlder &&
                                                 <Button onClick={() => this.handlePageChange(currentPage - 1)}>Previous page</Button>}
-                                        </>
-                                    )}
+                                    </>
                                 </Card.Body>
                             </Card>
 
@@ -755,25 +803,6 @@ class WaiverLookup extends Component {
             </AuthUserContext.Consumer>
         );
     }
-}
-
-// Compares month, day and year
-function compareDate(month, day, year, date2) {
-    // month,date,year is selected, date2 is each object
-    let o_year = new Date().getFullYear() + 1
-
-    if (year === o_year)
-        year = date2.getFullYear()
-    if (month === 13)
-        month = date2.getMonth() + 1
-    if (day === 32)
-        day = date2.getDate()
-
-    if (year === date2.getFullYear()
-        && month === date2.getMonth() + 1
-        && day === date2.getDate())
-        return true;
-    return false;
 }
 
 const condition = authUser =>

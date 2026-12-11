@@ -27,7 +27,12 @@ export default function PaperWaiverReview({ firebase, uid, waiver }) {
         setBusy(true);
         try {
             const [url, metadata] = await Promise.all([getDownloadURL(waiver.ref), getMetadata(waiver.ref)]);
-            setFile({ url, generation: metadata.generation });
+            const { usawPartyLabel, usawPartyDate } = metadata.customMetadata || {};
+            setFile({
+                url, generation: metadata.generation,
+                party: typeof usawPartyLabel === 'string' ? usawPartyLabel.trim().slice(0, 160) : '',
+                partyDate: typeof usawPartyDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(usawPartyDate) ? usawPartyDate : '',
+            });
         } catch {
             setError('The scanned waiver could not be opened.');
         } finally { setBusy(false); }
@@ -55,6 +60,7 @@ export default function PaperWaiverReview({ firebase, uid, waiver }) {
             <Form onSubmit={save}>
                 <Modal.Header closeButton><Modal.Title>Review scanned waiver</Modal.Title></Modal.Header>
                 <Modal.Body>
+                    {file?.party && <p><strong>Party</strong> {file.party}{file.partyDate && ` (${file.partyDate})`}</p>}
                     {file && <p><a href={file.url} target="_blank" rel="noreferrer" onClick={() => setViewed(true)}>Open scanned PDF</a></p>}
                     {busy && <p role="status">Working…</p>}
                     {!file && error && <Alert variant="danger">{error}</Alert>}
