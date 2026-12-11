@@ -12,9 +12,9 @@ import { onValue } from "firebase/database";
 import { uploadBytes } from "firebase/storage";
 
 import Snackbar from '@mui/material/Snackbar';
-import Alert from '@mui/lab/Alert';
-import { appendWaiverParticipant, selectWaiverRental } from '../Pages/Rentals/utils/waiverRentalParticipant';
-import { normalizeRentalGroups } from './CameraModule.utils';
+import Alert from '@mui/material/Alert';
+import { appendWaiverParticipant } from '../Pages/Rentals/utils/waiverRentalParticipant';
+import { scanBookings, scanCheckInGroups, scanDay, scanFileStem, scanRentals } from './scanWaiverParties';
 
 const max_width = 595;
 const max_height = 842
@@ -70,11 +70,10 @@ class CameraModule extends Component {
     photo: null,
     fullname: "",
     selectedGroup: [],
-    selectedRental: null,
-    groupsObject: {},
-    groupIndex: {},
-    groups: [],
-    loading: true,
+    rentals: [],
+    bookings: [],
+    checkIns: [],
+    sources: {},
     uploading: false,
     error: null,
     success: null,
@@ -82,23 +81,73 @@ class CameraModule extends Component {
   }
 
   componentDidMount() {
-    this.unsubscribeRentalGroups = onValue(
-      this.props.firebase.rentalGroups(),
-      snapshot => {
-        const rentalGroups = normalizeRentalGroups(snapshot.val() || {});
-        this.setState({ ...rentalGroups, loading: false });
-      },
-      () => {
-        this.setState({
-          error: "Rental groups could not be loaded. You can still scan a waiver without selecting a group.",
-          loading: false,
-        });
-      }
-    );
+    this.loadParties();
+    window.addEventListener('focus', this.onFocus);
   }
 
   componentWillUnmount() {
-    if (this.unsubscribeRentalGroups) this.unsubscribeRentalGroups();
+    window.removeEventListener('focus', this.onFocus);
+    this.stopParties();
+  }
+
+  stopParties = () => {
+    this.checkInRequest?.abort();
+    this.unsubscribeRentalGroups?.();
+    this.unsubscribeCalendar?.();
+    this.bookingVersion = (this.bookingVersion || 0) + 1;
+  }
+
+  source = (key, rows, status) => {
+    this.setState(state => ({
+      [key]: rows,
+      sources: { ...state.sources, [key]: status },
+    }));
+  }
+
+  loadParties = () => {
+    this.stopParties();
+    this.day = scanDay();
+    this.source('rentals', [], 'loading');
+    this.source('bookings', [], 'loading');
+    this.unsubscribeRentalGroups = onValue(this.props.firebase.rentalGroups(),
+      snapshot => this.source('rentals', scanRentals(snapshot.val()), 'ready'),
+      () => this.source('rentals', [], 'unavailable'));
+    this.unsubscribeCalendar = onValue(this.props.firebase.calendar(), async snapshot => {
+      const version = ++this.bookingVersion;
+      try {
+        const bookings = await scanBookings(snapshot.val());
+        if (version === this.bookingVersion) this.source('bookings', bookings, 'ready');
+      } catch {
+        if (version === this.bookingVersion) this.source('bookings', [], 'unavailable');
+      }
+    }, () => {
+      this.bookingVersion++;
+      this.source('bookings', [], 'unavailable');
+    });
+    this.refreshCheckIns();
+  }
+
+  onFocus = () => {
+    if (this.day !== scanDay()) this.loadParties();
+    else this.refreshCheckIns();
+  }
+
+  refreshCheckIns = async () => {
+    this.checkInRequest?.abort();
+    const request = new AbortController();
+    this.checkInRequest = request;
+    this.source('checkIns', [], 'loading');
+    try {
+      const groups = await scanCheckInGroups(this.props.firebase, request.signal, this.day);
+      if (!request.signal.aborted) this.source('checkIns', groups, 'ready');
+    } catch {
+      if (!request.signal.aborted) this.source('checkIns', [], 'unavailable');
+    }
+  }
+
+  partyOptions = () => {
+    const { rentals, bookings, checkIns } = this.state;
+    return [...rentals, ...bookings, ...checkIns];
   }
 
   resizeMe(img) {
@@ -140,22 +189,31 @@ class CameraModule extends Component {
     })
   }
 
-  handleAcceptPhoto = async () => {
-    const { imgWidth, imgHeight, fullname, selectedRental, selectedGroup } = this.state
+  handleAcceptPhoto = async (unselectedText) => {
+    const { imgWidth, imgHeight, fullname, selectedGroup } = this.state
 
-    const trimmedFullname = fullname.trim();
+    const trimmedFullname = fullname.trim().replace(/\s+/g, ' ');
     if (trimmedFullname === "") {
       this.setState({ error: "Please enter the full name for this waiver." })
       return;
     }
 
-    if (this.state.uploading) return;
+    if (this.state.uploading || this.saving) return;
 
-    if (selectedGroup.length && !selectedRental) {
-      this.setState({ error: "Select a current rental group or clear the group selection." });
+    if (trimmedFullname.length < 2 || trimmedFullname.length > 120 || /[/\\]/.test(trimmedFullname)) {
+      this.setState({ error: "Enter a name between 2 and 120 characters without slashes." });
+      return;
+    }
+    const selected = selectedGroup[0];
+    const current = selected && this.partyOptions().find(option => option.id === selected.id);
+    // A rental key can be reused. Never retarget an old selection to a new form.
+    if (unselectedText || (selected && (!current || current.label !== selected.label ||
+        JSON.stringify(current.rental) !== JSON.stringify(selected.rental)))) {
+      this.setState({ error: "Select a current party or rental from the list, or clear the search." });
       return;
     }
 
+    this.saving = true;
     this.setState({ uploading: true, error: null });
     let waiverUploaded = false;
 
@@ -177,27 +235,27 @@ class CameraModule extends Component {
       )
       const waiverPdf = doc.output("blob");
 
-      const now = new Date();
-      const date = `${now.getMonth() + 1}-${now.getDate()}-${now.getFullYear()}:${now.getHours()}:${now.getMinutes()}:${now.getSeconds()}:${now.getMilliseconds()}`;
-      const waiverName = `${trimmedFullname}(${date})`;
-
-      await uploadBytes(this.props.firebase.nonmembersWaivers(`${waiverName}.pdf`), waiverPdf);
+      const waiverName = scanFileStem(trimmedFullname);
+      const metadata = { contentType: 'application/pdf' };
+      if (selected) metadata.customMetadata = selected.metadata;
+      await uploadBytes(this.props.firebase.nonmembersWaivers(waiverName + '.pdf'), waiverPdf, metadata);
       waiverUploaded = true;
 
-      if (selectedRental) {
-        await appendWaiverParticipant(this.props.firebase, selectedRental, { name: waiverName, gamepass: false });
+      // Calendar and check-in choices label the scan only. Staff must explicitly
+      // select an open rental to add a participant to its roster.
+      if (selected?.rental) {
+        await appendWaiverParticipant(this.props.firebase, selected.rental, { name: waiverName, gamepass: false });
       }
 
       this.setState({
-        success: "Waiver was successfully scanned in.",
+        success: "Scan saved. Search by name in Find Waiver to review it for check-in.",
         photo: null,
         fullname: "",
         selectedGroup: [],
-        selectedRental: null,
+        blob: null,
         uploading: false,
       });
-    } catch (error) {
-      console.error("Unable to scan waiver", error);
+    } catch {
       this.setState({
         error: waiverUploaded
           ? "The waiver was uploaded, but it could not be added to the rental group. Please update the group manually."
@@ -205,15 +263,17 @@ class CameraModule extends Component {
         photo: waiverUploaded ? null : this.state.photo,
         fullname: waiverUploaded ? "" : this.state.fullname,
         selectedGroup: waiverUploaded ? [] : this.state.selectedGroup,
-        selectedRental: waiverUploaded ? null : this.state.selectedRental,
+        blob: waiverUploaded ? null : this.state.blob,
         uploading: false,
       });
+    } finally {
+      this.saving = false;
     }
   }
 
   // Set group from typeahead
   setGroup = (val) => {
-    this.setState({ selectedGroup: val, selectedRental: selectWaiverRental(this.state.groupsObject, this.state.groupIndex?.[val[0]]) })
+    this.setState({ selectedGroup: val, error: null })
   }
 
   // Set full name for text field
@@ -223,18 +283,17 @@ class CameraModule extends Component {
 
   handleTakePhotoAnimationDone = (dataUri) => {
     const img = new Image();
-    img.src = dataUri
 
     img.onload = () => {
+      if (this.day !== scanDay()) this.loadParties();
       this.setState({
         imgWidth: img.naturalWidth,
         imgHeight: img.naturalHeight,
         blob: this.resizeMe(img),
-      })
-      this.setState({
         photo: dataUri
       })
     }
+    img.src = dataUri
   }
 
   handleCameraError = (error) => {
@@ -253,11 +312,13 @@ class CameraModule extends Component {
               dataUri={this.state.photo}
               handleRetakePhoto={this.handleRetakePhoto}
               handleAcceptPhoto={this.handleAcceptPhoto}
-              setGroup={this.setGroup.bind(this)}
-              setFullname={this.setFullname.bind(this)}
+              setGroup={this.setGroup}
+              setFullname={this.setFullname}
               fullname={this.state.fullname}
               selectedGroup={this.state.selectedGroup}
-              groups={this.state.groups}
+              groups={this.partyOptions()}
+              sources={this.state.sources}
+              refresh={this.loadParties}
               uploading={this.state.uploading}
             />
             : <Camera

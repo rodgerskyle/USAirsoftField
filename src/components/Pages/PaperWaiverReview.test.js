@@ -9,13 +9,15 @@ jest.mock('../constants/fieldStaffApi');
 
 it('requires the scan to be opened and the signatures confirmed before submitting the recorded details', async () => {
     getDownloadURL.mockResolvedValue('https://example.test/waiver.pdf');
-    getMetadata.mockResolvedValue({ generation: '1234' });
+    getMetadata.mockResolvedValue({ generation: '1234', customMetadata: { usawPartyLabel: 'Sample <party>', usawPartyDate: '2026-11-20' } });
     requestStaffFieldTool.mockResolvedValue({ reviewed: true });
     const ref = { name: 'Test.pdf', fullPath: 'waivers/non-members/Test.pdf' };
     render(<PaperWaiverReview firebase={{}} uid="staff" waiver={{ name: 'Alex Rivera', ref }} />);
     fireEvent.click(screen.getByRole('button', {name: 'Review for check-in'}));
     const link = await screen.findByRole('link', {name: 'Open scanned PDF'});
     const confirmation = screen.getByRole('checkbox');
+    expect(screen.getByText(/Sample <party> \(2026-11-20\)/)).toBeVisible();
+    expect(screen.getByLabelText('Date signed on paper')).toHaveValue('');
     expect(confirmation).toBeDisabled();
     fireEvent.click(link);
     fireEvent.change(screen.getByLabelText('Participant date of birth'), {target: {value: '2000-01-01'}});
