@@ -10,9 +10,14 @@ import MUIButton from '@mui/material/Button';
 import { Form } from 'react-bootstrap';
 
 import { Typeahead } from 'react-bootstrap-typeahead';
+import 'react-bootstrap-typeahead/css/Typeahead.css';
 
 
-export const ImagePreview = ({ dataUri, handleRetakePhoto, handleAcceptPhoto, setGroup, setFullname, fullname, groups, selectedGroup, uploading }) => {
+export const ImagePreview = ({ dataUri, handleRetakePhoto, handleAcceptPhoto, setGroup, setFullname, fullname, groups, selectedGroup, uploading, sources, refresh }) => {
+  const names = { bookings: 'Party Calendar', rentals: 'Open rentals', checkIns: 'Check-in groups' };
+  const missing = Object.keys(sources).filter(key => sources[key] === 'unavailable').map(key => names[key]);
+  const loading = Object.values(sources).includes('loading');
+  const selected = selectedGroup[0];
 
   return (
     <section className="scan-waiver-review" aria-labelledby="scan-waiver-review-title">
@@ -29,7 +34,8 @@ export const ImagePreview = ({ dataUri, handleRetakePhoto, handleAcceptPhoto, se
 
       <Form id="scan-waiver-details-form" className="scan-waiver-form" onSubmit={(event) => {
         event.preventDefault();
-        handleAcceptPhoto();
+        const search = event.currentTarget.elements.namedItem('scanParty')?.value.trim();
+        handleAcceptPhoto(Boolean(search && !selected));
       }}>
         <Form.Group controlId="scan-waiver-fullname">
           <Form.Label>Customer full name</Form.Label>
@@ -47,18 +53,29 @@ export const ImagePreview = ({ dataUri, handleRetakePhoto, handleAcceptPhoto, se
         </Form.Group>
 
         <Form.Group controlId="scan-waiver-group">
-          <Form.Label>Rental group <span>(optional)</span></Form.Label>
+          <div className="scan-party-label">
+            <Form.Label>Party or rental group <span>(optional)</span></Form.Label>
+            <button type="button" disabled={uploading} onClick={refresh}>Refresh</button>
+          </div>
           <Typeahead
-            labelKey="Groupname"
             id="scan-waiver-group-picker"
-            onChange={(val) => {
-              setGroup(val)
-            }}
-            options={groups || []}
+            inputProps={{ id: 'scan-waiver-group', name: 'scanParty', 'aria-describedby': 'scan-party-help' }}
+            onChange={setGroup}
+            options={groups}
             selected={selectedGroup}
+            clearButton
+            maxResults={Number.MAX_SAFE_INTEGER}
+            isLoading={loading}
+            emptyLabel={loading ? 'Loading parties…' : 'No matching parties or rentals'}
             disabled={uploading}
-            placeholder="Select a rental group"
+            placeholder="Search parties or rental groups"
           />
+          <small id="scan-party-help">
+            {selected?.rental ? 'This will add the player to the open rental.' :
+              selected ? 'The party will be saved with this scan. The rental roster stays unchanged.' :
+                'Choose an open rental to add a player, or a party to label the scan.'}
+          </small>
+          {missing.length > 0 && <small role="alert">{missing.join(', ')} unavailable. Refresh to retry or scan without a group.</small>}
         </Form.Group>
       </Form>
 
@@ -96,8 +113,10 @@ ImagePreview.propTypes = {
   setGroup: PropTypes.func.isRequired,
   setFullname: PropTypes.func.isRequired,
   fullname: PropTypes.string.isRequired,
-  groups: PropTypes.arrayOf(PropTypes.string),
-  selectedGroup: PropTypes.arrayOf(PropTypes.string),
+  sources: PropTypes.object.isRequired,
+  refresh: PropTypes.func.isRequired,
+  groups: PropTypes.arrayOf(PropTypes.object),
+  selectedGroup: PropTypes.arrayOf(PropTypes.object),
   uploading: PropTypes.bool,
 };
 

@@ -13,7 +13,6 @@
   color: #f4f7fb;
   margin: 0 auto;
   max-width: 900px;
-  overflow: hidden;
   width: 100%;
 }
 
@@ -69,6 +68,36 @@
 .scan-waiver-form .form-label span {
   color: #aab4c2;
   font-weight: 400;
+}
+
+.scan-party-label {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.scan-party-label button {
+  background: transparent;
+  border: 0;
+  color: #a5d4ff;
+  text-decoration: underline;
+}
+
+.scan-waiver-form .rbt-menu .dropdown-item {
+  padding: 0.65rem 1rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.scan-waiver-form small {
+  color: #c5cedc;
+  display: block;
+  margin-top: 0.4rem;
+}
+
+.scan-waiver-form small[role="alert"] {
+  color: #ffcf87;
 }
 
 .scan-waiver-actions {
