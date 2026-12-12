@@ -305,6 +305,7 @@ test('a scanned party member can join their open rental, find their gear card fi
     const verifyCheckedInPlayer = jest.fn().mockResolvedValue(player);
     const props = () => ({ ...formProps(), checkedInPlayer: player, verifyCheckedInPlayer, returnToCheckIn });
     const view = render(<EditForm {...props()} />);
+    expect(await screen.findByRole('link', { name: 'Go to Player Check-In' })).toHaveAttribute('href', returnToCheckIn);
     fireEvent.click(await screen.findByRole('button', { name: 'Add checked-in player to this rental' }));
     await waitFor(() => expect(current.participants).toHaveLength(2));
     expect(verifyCheckedInPlayer).toHaveBeenCalledTimes(1);

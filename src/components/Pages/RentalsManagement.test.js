@@ -22,12 +22,13 @@ jest.mock('./Rentals/RentalPickupQueue', () => ({ initialFormKey, initialInstanc
     <button onClick={onClearFocus}>{initialFormKey == null ? 'All pickups' : 'Pickup '+initialFormKey+' '+initialInstance}</button>
 ));
 jest.mock('./Rentals/ReturnForm', () => () => null);
-jest.mock('./Rentals/CreateRentalForm', () => ({ initialGroupId, canImportGroup, onOpenExisting, onOpenPickup, checkedInPlayer: walkOn }) => (
+jest.mock('./Rentals/CreateRentalForm', () => ({ initialGroupId, canImportGroup, onOpenExisting, onOpenPickup, returnToCheckIn, checkedInPlayer: walkOn }) => (
     <section aria-label="New rental">
         <p>Group {initialGroupId}</p>
         {walkOn && <p>Renter {walkOn.displayName}</p>}
         <input aria-label="Draft name" defaultValue={walkOn?.displayName} />
         {canImportGroup && <button>Find check-in group</button>}
+        {returnToCheckIn && <a href={returnToCheckIn}>Go to Player Check-In</a>}
         {onOpenPickup && <button onClick={() => onOpenPickup(0, 'saved-instance')}>Go to pickup</button>}
         <button onClick={() => onOpenExisting(0, initialGroupId)}>Open saved rental</button>
     </section>
@@ -159,6 +160,26 @@ test.each([
 const walkOn = { playerId: 'guest:' + 'a'.repeat(64), date: '2026-11-22', displayName: 'Riley West' };
 const handoff = new URLSearchParams({ view: 'new', walkOn: walkOn.playerId, date: walkOn.date });
 
+test.each([
+    ['view=new', { ADMIN: true }, '/admin/field/check-in'],
+    ['view=new&group=' + groupId, { ADMIN: true }, '/admin/field/check-in'],
+    ['view=new', { WAIVER: true }, 'https://app.usairsoftfield.com/#staff-check-in'],
+    ['view=new&from=companion', { ADMIN: true }, 'https://app.usairsoftfield.com/#staff-check-in'],
+])('unlocked staff can go from %s to the correct check-in desk for %o', async (query, roles, url) => {
+    open(query, [], { ...staff, roles });
+    expect(await screen.findByRole('link', { name: 'Go to Player Check-In' })).toHaveAttribute('href', url);
+    fireEvent.click(screen.getByTitle('Hide navigation'));
+    expect(screen.queryByRole('link', { name: 'Go to Player Check-In' })).toBeNull();
+});
+
+test('a new rental from Companion keeps the exact member and field day', async () => {
+    const member = { playerId: 'officialABC12', displayName: 'Rebel', date: walkOn.date };
+    requestStaffFieldTool.mockResolvedValueOnce({ member });
+    open('view=new&member=' + member.playerId + '&date=' + member.date + '&from=companion');
+    expect(await screen.findByRole('link', { name: 'Go to Player Check-In' })).toHaveAttribute('href',
+        'https://app.usairsoftfield.com/#staff-check-in/player/' + member.playerId + '/' + member.date);
+});
+
 test('a walk-on handoff retries a mismatched roster record before opening the named rental', async () => {
     requestStaffFieldTool.mockResolvedValueOnce({ walkOn: { ...walkOn, date: '2026-11-21' } }).mockResolvedValueOnce({ walkOn });
     open(handoff.toString());
@@ -172,6 +193,7 @@ test('a walk-on handoff retries a mismatched roster record before opening the na
     expect(url.pathname).toBe('/api/rental-groups');
     expect(Object.fromEntries(url.searchParams)).toEqual({ walkOn: walkOn.playerId, date: walkOn.date });
     expect(screen.getByRole('link', { name: 'Back to player check-in' })).toHaveAttribute('href', '/admin/field/check-in?' + new URLSearchParams({ player: walkOn.playerId, date: walkOn.date }));
+    expect(screen.getByRole('link', { name: 'Go to Player Check-In' })).toHaveAttribute('href', '/admin/field/check-in?' + new URLSearchParams({ player: walkOn.playerId, date: walkOn.date }));
 });
 
 test('reopens the open walk-on rental for this day and keeps the Companion check-in return link', async () => {
@@ -308,4 +330,5 @@ test('a kiosk still opens intake without staff controls', async () => {
     expect(await screen.findByLabelText('Draft name')).toBeVisible();
     expect(screen.queryByRole('navigation', { name: 'Rental desk' })).toBeNull();
     expect(screen.queryByText('Go to pickup')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Go to Player Check-In' })).toBeNull();
 });

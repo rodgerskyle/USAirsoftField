@@ -86,7 +86,9 @@ function RentalsManagement(props) {
     const needsForms = canImportGroup && (['edit', 'pickup', 'return', 'loans'].includes(activeView) || (activeView === 'new' && (groupId || requestedPlayer)));
     const needsCatalog = activeView === 'new' || (canImportGroup && ['inventory', 'edit', 'pickup', 'loans'].includes(activeView));
     const loading = !authUser || (needsForms && !formsReady);
-    const returnPath = handoff && returnToPlayerCheckIn(handoff, searchParams.get('from') === 'companion' || !roles.ADMIN);
+    const returnPath = canImportGroup
+        ? returnToPlayerCheckIn(handoff, searchParams.get('from') === 'companion' || !roles.ADMIN)
+        : null;
     const linkedForm = handoff ? linkedPlayerRental(rentalForms, renter.player) :
         rentalForms.find(form => !form.returned && groupId && form.checkInGroup?.id === groupId);
     const requestedFormKey = searchParams.get('form');
@@ -341,6 +343,7 @@ function RentalsManagement(props) {
                                     <CreateRentalForm
                                         key={draftKey}
                                         onOpenPickup={canImportGroup ? openPickup : null}
+                                        returnToCheckIn={returnPath}
                                         pickupOnly={searchParams.get('pickup') === 'arrived'}
                                         checkedInPlayer={renter.player}
                                         verifyCheckedInPlayer={renter.verify}
@@ -368,7 +371,7 @@ function RentalsManagement(props) {
                                         onOpenReturns={canImportGroup ? openReturns : null}
                                         checkedInPlayer={renter.player}
                                         verifyCheckedInPlayer={renter.verify}
-                                        returnToCheckIn={!isNavHidden && returnPath}
+                                        returnToCheckIn={returnPath}
                                         initialLinkedGroupId={groupId}
                                         initialFormKey={selectedForEdit && String(selectedForEdit.key) === requestedFormKey ? selectedForEdit.key : null}
                                         rentalForms={rentalForms}
