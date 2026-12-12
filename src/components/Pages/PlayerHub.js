@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { Link } from 'react-router-dom';
 import PlayerHubAccount from './PlayerHubAccount';
+import { SkirmeshGameDay } from './PlayerSkirmeshStats';
 import PlayerHubInstall from './PlayerHubInstall';
 import './PlayerHub.css';
 
@@ -188,8 +189,9 @@ function SkirmeshLeaderboard() {
           {open ? 'Hide standings' : 'Show standings'}
         </button>
       </header>
+      <SkirmeshGameDay />
       <div id="ph-skirmesh-board" hidden={!open}>
-        <p className="ph-description">Players who set US Airsoft World as their home field in Skirmesh appear here.</p>
+        <p className="ph-description">Choose USAirsoft (US Airsoft World) as your home field in Skirmesh to join these standings.</p>
         <div className="ph-actions" role="group" aria-label="Skirmesh scoring period">
           {Object.entries(skirmeshPeriods).map(([key, [label]]) =>
             <button key={key} type="button" className={'ph-button ph-button-' + (period === key ? 'primary' : 'secondary')}

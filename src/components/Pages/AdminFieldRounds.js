@@ -24,6 +24,7 @@ const roundStartTime = new Intl.DateTimeFormat('en-US', {
     timeZone: 'America/Los_Angeles', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
 });
 const actions = {
+    saveSkirmeshPrep: 'Skirmesh setup saved.',
     startRound: 'Round started. The countdown is live.',
     delayRound: 'Round delayed by five minutes.',
     endRound: 'Round ended.',
@@ -538,6 +539,7 @@ export default function AdminFieldRounds({ request }) {
             const result = await request(LIVE_ROUNDS_PATH, { method: 'POST', body, signal: controller.signal });
             if (controller.signal.aborted) throw new Error('The update was not confirmed. Check the board before trying again.');
             if (result?.ok !== true || (body.action === 'runRoundConsole' && result.commandId !== body.commandId) ||
+                (body.action === 'saveSkirmeshPrep' && (result.gameId !== body.gameId || result.prepRevision !== body.prepRevision + 1)) ||
                 (body.action === 'updateGame' && result.gameId !== body.gameId)) throw new Error('The field board did not confirm the action.');
             saved = true;
             if (body.action === 'endRound' || (body.action === 'runRoundConsole' && body.phase === 'finish')) setFinishedRound(body.gameId);

@@ -70,11 +70,15 @@ function LiveBarracksTV({ request = requestPublicFieldTool, eventTV }) {
     const soundHost = useRef(null);
     const sound = useRef(null);
     const layers = useRef({ briefingActive: false, hivefallActive: false, eventTV });
-    const [{ briefingActive, hivefallActive, sectorsActive = false }, setLayers] = useState(layers.current);
+    const [{ briefingActive, hivefallActive, sectorsActive = false, roundMap, nextMap }, setLayers] = useState(layers.current);
     const [fullscreen, setFullscreen] = useState(false);
     const [fullscreenError, setFullscreenError] = useState('');
     const displayTime = error && board ? Date.parse(board.serverNow) : now;
     const { current, upcoming } = liveRounds(board?.games, displayTime);
+    const reminder = board?.skirmeshReminder;
+    const registration = !error && !current && !briefingActive && !hivefallActive && !sectorsActive &&
+        !roundMap && !nextMap && typeof reminder?.gameId === 'string' && reminder.gameId && Date.parse(reminder.until) > now &&
+        upcoming.find(game => game.id === reminder.gameId);
     const round = current || upcoming[0];
     const next = current ? upcoming[0] : upcoming[1];
     const timeRemaining = round ? Date.parse(current ? round.endsAt : round.startsAt) - now : 0;
@@ -190,6 +194,12 @@ function LiveBarracksTV({ request = requestPublicFieldTool, eventTV }) {
                 <div><h2 id="barracks-break">{barracksClockTitles[clock.kind]}</h2>
                     <p>{safetyBrief ? 'Safety brief starts at' : 'Return at'} {formatFieldTime(clock.endsAt)} Pacific</p></div>
                 <strong role="timer" aria-label={safetyBrief ? 'Time until safety brief' : 'Time until break ends'}>{error ? '—' : formatRoundCountdown(Date.parse(clock.endsAt) - now)}</strong>
+            </section>}
+            {registration && <section className="tv-skirmesh" aria-label="Skirmesh registration">
+                <div><strong>Skirmesh registration</strong><span>{registration.title}</span></div>
+                <div><strong>Re-tap your wristband at your team’s station before every Skirmesh game.</strong>
+                    <span>No personal band? Get a rental at check-in.</span></div>
+                <div className="tv-skirmesh-teams"><strong>Camo · Yellow</strong><strong>Solid · Blue</strong></div>
             </section>}
             {board && <div className="field-barracks-grid" data-side={Boolean(next || poll || mvp)}>
                 <section className="field-barracks-main" data-live={Boolean(current)} aria-labelledby="barracks-round">

@@ -311,6 +311,26 @@
 
 .player-profile__skirmesh {
   grid-column: 1 / -1;
+  scroll-margin-top: 6rem;
+}
+
+.sk-game-day summary {
+  padding: 12px 0;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sk-game-day ol,
+#skirmesh-link-details ol {
+  margin: 6px 0 12px;
+  padding-left: 1.25rem;
+  font-size: .93rem;
+  line-height: 1.6;
+}
+
+.sk-game-day li + li,
+#skirmesh-link-details li + li {
+  margin-top: 6px;
 }
 
 .player-profile__skirmesh p {
@@ -747,6 +767,30 @@
   border-block: 1px solid var(--usaw-line);
   padding-block: 4px 14px;
   overflow-wrap: anywhere;
+}
+
+.sk-profile__connection {
+  margin: 14px 0 0;
+  padding-inline-start: 10px;
+  border-inline-start: 4px solid var(--usaw-red);
+  font-size: 1.05rem;
+  font-weight: 750;
+}
+
+.player-profile__skirmesh .player-profile__stats {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr));
+}
+
+.player-profile__skirmesh .sk-profile__totals {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.sk-profile__totals dd {
+  font-size: clamp(1.6rem, 4vw, 2rem);
+}
+
+.sk-profile__buttons .player-profile__link {
+  min-height: 44px;
 }
 
 .sk-profile__verified {

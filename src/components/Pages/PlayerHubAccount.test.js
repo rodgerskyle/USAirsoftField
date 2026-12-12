@@ -149,3 +149,39 @@ test('shows the current profile rank and Prestige count beside lifetime points',
   expect(screen.getByText('Prestige 3')).toBeInTheDocument();
   expect(screen.getByText('16,225')).toBeInTheDocument();
 });
+
+test.each([
+  ['saved', 'Callsign saved', 'View my Skirmesh stats'],
+  ['review', 'Check your callsign', 'Review callsign'],
+  ['unlinked', 'No callsign saved', 'Set up Skirmesh'],
+  ['unexpected', 'Status unavailable', 'Set up Skirmesh'],
+])('shows the player’s %s preference without loading a callsign or private results', async (status, text, action) => {
+  global.fetch.mockResolvedValue({ ok: true, json: async () => ({ status, callSign: 'Private Name', revision: 'never display' }) });
+  const setPlayer = renderAccount();
+  setPlayer({ ...firstPlayer, getIdToken: async () => 'fixture' });
+  receiveRecord(0, { name: 'Account', team: 'Rebels' });
+  expect(await screen.findByText(new RegExp(text))).toBeVisible();
+  expect(screen.getByRole('link', { name: action })).toHaveAttribute('href', '/account?section=skirmesh');
+  receiveRecord(0, { name: 'Account', team: 'Rebels', points: 3 });
+  expect(screen.queryByText(/Private Name|never display/)).toBeNull();
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+  expect(global.fetch).toHaveBeenCalledWith('https://app.usairsoftfield.com/api/skirmesh/link?summary=1',
+    expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer fixture' }), cache: 'no-store', credentials: 'omit' }));
+  setPlayer(null);
+  expect(screen.queryByText(new RegExp(text))).toBeNull();
+});
+
+test('drops a late saved status on an account change and skips waiver accounts', async () => {
+  let reply;
+  global.fetch.mockImplementation(() => new Promise(resolve => { reply = resolve; }));
+  const setPlayer = renderAccount();
+  setPlayer({ ...firstPlayer, getIdToken: async () => 'fixture' });
+  receiveRecord(0, { name: 'Player', team: 'Rebels' });
+  await act(async () => {});
+  setPlayer({ ...secondPlayer, getIdToken: async () => 'other' });
+  receiveRecord(1, { name: 'Other', team: 'Rebels', roles: { WAIVER: true } });
+  expect(global.fetch.mock.calls[0][1].signal.aborted).toBe(true);
+  await act(async () => reply({ ok: true, json: async () => ({ status: 'saved' }) }));
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(/Skirmesh|Callsign saved/)).toBeNull();
+});

@@ -7,6 +7,21 @@
 }
 
 .admin-checkin__date { margin-block: 0 1rem; }
+.admin-checkin__roster-column {
+  display: grid;
+  gap: .95rem;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+.admin-checkin .admin-checkin__wristband {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: .875rem;
+  font-weight: 650;
+}
 
 .admin-checkin__heading, .admin-checkin__buttons, .admin-checkin__badges {
   display: flex;

@@ -62,7 +62,7 @@ function calendarHint() {
   return Number.isFinite(day.getTime()) && day.toISOString().startsWith(date) ? { date, key } : null;
 }
 
-export default function StaffGroupLookup({ request, onSelect, onAssigned, onBoardRead, disabled, board, rosterVersion, checkInRevision, onWorking }) {
+export default function StaffGroupLookup({ request, onSelect, onAssigned, onBoardRead, disabled, board, rosterVersion, checkInRevision, onWorking, wristbandAction }) {
   const firebase = useContext(FirebaseContext);
   const [hint] = useState(calendarHint);
   const [incoming] = useState(incomingGroupId);
@@ -364,6 +364,7 @@ export default function StaffGroupLookup({ request, onSelect, onAssigned, onBoar
               <WaiverQr token={entry.preparation?.guestToken} name={playerName} />
               <StaffWaiverPicker request={request} disabled={locked} name={entry.displayName} onChoose={match => linkWaiver(entry, match)} /></>}
             {current && <div className="group-placement__actions">
+              {position?.side && !position.otherGroup && playerId && wristbandAction?.({ playerId, displayName: playerName }, locked)}
               {(position?.side || position?.arrivedAt) && Object.entries(teamLabels).map(([side, label]) => <button type="button" className="btn btn-outline-primary"
                 key={side} data-team={side} aria-label={'Assign ' + playerName + ' to ' + label}
                 disabled={locked || !cleared(position) || position.side === side} onClick={() => assign(side, entry)}>{label}</button>)}

@@ -1,8 +1,10 @@
+import { mountSkirmeshPrep } from './skirmesh-round-prep.js';
 import { mountRoundLineup } from './round-lineup-desk.js';
 
 // Shared with the field website's round desk. Both desks submit the displayed revisions.
 const day = new Intl.DateTimeFormat('en-CA', {timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'});
 const time = new Intl.DateTimeFormat('en-US', {timeZone:'America/Los_Angeles',hour:'numeric',minute:'2-digit'});
+const planned = new Intl.DateTimeFormat('en-US', {timeZone:'America/Los_Angeles',weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 const roundConsoleNotices = {
   break:'Five-minute break started on Barracks TV.',
   briefing:'The selected briefing map is on Barracks TV.',
@@ -37,23 +39,35 @@ export function mountRoundConsole(root, { save, timingUrl, requestLineup, scores
   const picker = section.querySelector('select'), state = section.querySelector('[data-console-state]');
   const buttons = Array.from(section.querySelectorAll('[data-phase]'));
   let board, now, disabled, selected, optionsKey, sending = false;
+  async function submit(body) {
+    if (sending || disabled || !board?.isStaff) return;
+    sending=true;update(board,now,disabled);
+    try { await save(body); }
+    finally {sending=false; if(root.isConnected)update(board,now,disabled);}
+  }
+  const skirmesh = mountSkirmeshPrep(section, submit);
   function update(nextBoard, currentTime, locked = false) {
     board = nextBoard; now = currentTime; disabled = locked;
     section.hidden = !board?.isStaff;
     lineup?.update(board?.isStaff, locked || sending);
-    if(section.hidden) return;
-    const rounds = (board.games || []).filter(game => day.format(new Date(game.startsAt)) === day.format(new Date(now)) &&
-      ['queued','scheduled','delayed','live'].includes(game.status));
+    if(section.hidden) return skirmesh.clear();
+    const today = day.format(new Date(now));
+    const isToday = game => day.format(new Date(game.startsAt)) === today;
+    const rounds = (board.games || []).filter(game =>
+      (isToday(game) || Date.parse(game.startsAt) > now) && ['queued','scheduled','delayed','live'].includes(game.status));
     const started = game => game.status === 'live' || (game.status === 'scheduled' && Date.parse(game.startsAt) <= now);
-    const running = rounds.find(game => started(game) && Date.parse(game.endsAt) > now);
+    const running = rounds.find(game => isToday(game) && started(game) && Date.parse(game.endsAt) > now);
+    const todaysRounds = rounds.filter(isToday);
     selected = rounds.find(game => game.id === picker.value) || running ||
-      rounds.find(game => board.briefingGameId === game.id) || rounds.find(game => !started(game)) || rounds[rounds.length-1];
-    const key = JSON.stringify(rounds.map(game=>[game.id,game.title,game.startsAt,game.status]));
+      todaysRounds.find(game => board.briefingGameId === game.id) || todaysRounds.find(game => !started(game)) ||
+      todaysRounds[todaysRounds.length-1] || rounds[0];
+    const future = selected && !isToday(selected);
+    const key = today + JSON.stringify(rounds.map(game=>[game.id,game.title,game.startsAt,game.status]));
     if(key !== optionsKey) {
       optionsKey = key;
       const options = rounds.map(game => {
         const option = document.createElement('option');
-        option.value = game.id; option.textContent = time.format(new Date(game.startsAt)) + ' · ' + game.title;
+        option.value = game.id; option.textContent = (isToday(game) ? time : planned).format(new Date(game.startsAt)) + ' · ' + game.title;
         return option;
       });
       if(!options.length) {
@@ -64,14 +78,15 @@ export function mountRoundConsole(root, { save, timingUrl, requestLineup, scores
     }
     if(selected) picker.value = selected.id;
     const hasStarted = selected && started(selected);
+    skirmesh.update(board, hasStarted ? null : selected, now, sending || disabled, running, future);
     const openPoll = board.mvpPoll && !board.mvpPoll.closed && Date.parse(board.mvpPoll.closesAt)>now;
     const selectedFinishedVote = board.mvpPastResults?.some(result => result.gameId === selected?.id) ||
       (board.mvpPoll?.gameId === selected?.id && board.mvpPoll && (board.mvpPoll.closed || Date.parse(board.mvpPoll.closesAt)<=now));
     const onMap = !!selected && board.briefingGameId === selected.id;
     const allowed = {
       break: !running && !(board.barracksClock?.kind==='break' && Date.parse(board.barracksClock.endsAt)>now),
-      briefing: selected && !hasStarted && !running && !onMap,
-      start: selected && !hasStarted && !running,
+      briefing: selected && !future && !hasStarted && !running && !onMap,
+      start: selected && !future && !hasStarted && !running,
       finish: hasStarted,
     };
     for(const button of buttons) button.disabled = sending || disabled || !allowed[button.dataset.phase] ||
@@ -79,15 +94,16 @@ export function mountRoundConsole(root, { save, timingUrl, requestLineup, scores
     picker.disabled = sending || disabled || !rounds.length;
     const phaseLabel = section.querySelector('[data-phase-label]');
     const activeBreak = board.barracksClock?.kind === 'break' && Date.parse(board.barracksClock.endsAt) > now;
-    const phase = hasStarted ? (Date.parse(selected.endsAt) > now ? 'In play' : 'Timer elapsed')
+    const phase = future ? 'Plan ahead' : hasStarted ? (Date.parse(selected.endsAt) > now ? 'In play' : 'Timer elapsed')
       : onMap ? 'Briefing on TV' : activeBreak ? 'On break' : selected ? 'Next on deck' : 'No round selected';
     if (phaseLabel.textContent !== phase) phaseLabel.textContent = phase;
     phaseLabel.dataset.live = String(Boolean(hasStarted));
     section.querySelector('[data-prepare]').hidden = Boolean(hasStarted);
     section.querySelector('[data-finish]').hidden = !hasStarted;
-    section.querySelector('[data-phase="briefing"]').hidden = !selected;
-    section.querySelector('[data-phase="start"]').hidden = !selected;
+    section.querySelector('[data-phase="briefing"]').hidden = !selected || future;
+    section.querySelector('[data-phase="start"]').hidden = !selected || future;
     const info = [];
+    if (future) info.push('Save the Skirmesh setup now. Registration, briefings and start controls open on game day.');
     if(board.barracksClock?.kind && Date.parse(board.barracksClock.endsAt)>now)
       info.push('TV countdown ends at ' + time.format(new Date(board.barracksClock.endsAt)) + '.');
     if (running && running.id !== selected?.id) info.push(running.title + ' is still in play.');
@@ -109,9 +125,7 @@ export function mountRoundConsole(root, { save, timingUrl, requestLineup, scores
       if(!window.confirm('End '+selected.title+(openMvpVote ? ' and invite players to nominate an MVP?' : '?'))) return;
       if(openMvpVote) body.openMvpVote = true;
     }
-    sending=true;update(board,now,disabled);
-    try { await save(body); }
-    finally {sending=false; if(root.isConnected)update(board,now,disabled);}
+    await submit(body);
   });
   return { update, reviewLineup: gameId => lineup?.open(gameId, true), destroy() { lineup?.destroy(); section.remove(); } };
 }
