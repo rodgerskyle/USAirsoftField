@@ -1598,7 +1598,10 @@ class EditSelectedForm extends Component {
             <div className="rental-management">
                 <section className="rental-editor-toolbar">
                     <div className="rental-editor-actions">
-                        {this.props.onOpenPickup && <MUIButton variant="contained"
+                        {this.props.returnToCheckIn && <MUIButton variant="contained" href={this.props.returnToCheckIn}>
+                            Go to Player Check-In
+                        </MUIButton>}
+                        {this.props.onOpenPickup && <MUIButton variant={this.props.returnToCheckIn ? 'outlined' : 'contained'}
                             onClick={() => this.props.onOpenPickup(this.props.form.key, this.props.form.createRequestId)}>
                             {this.props.form.complete && this.props.form.checkInGroup?.id ? 'Pickup & late arrivals' : 'Go to pickup'}
                         </MUIButton>}

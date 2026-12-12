@@ -274,7 +274,8 @@ test('two renters selected from existing waivers keep their own planned equipmen
         return {proofs:renters.map(({ref}) => ({...confirmedWaiver(),ref}))};
     });
     const openPickup = jest.fn();
-    render(<CreateRentalForm firebase={desk.firebase} uid="staff-identifier" canImportGroup onOpenPickup={openPickup} rentalOptions={[catalog]} rentalForms={[]} />);
+    render(<CreateRentalForm firebase={desk.firebase} uid="staff-identifier" canImportGroup returnToCheckIn="/admin/field/check-in"
+        onOpenPickup={openPickup} rentalOptions={[catalog]} rentalForms={[]} />);
     for (const {name} of renters) {
         fireEvent.change(screen.getByLabelText('Participant name or waiver reference'),{target:{value:name}});
         fireEvent.click(screen.getByRole('button',{name:'Find a signed waiver'}));
@@ -288,6 +289,11 @@ test('two renters selected from existing waivers keep their own planned equipmen
     fireEvent.click(screen.getByRole('button',{name:/Create Rental \(/i}));
     await waitFor(() => expect(desk.form().complete).toBe(true));
     const form = desk.form(), rows = gearRows(form);
+    const checkIn = await screen.findByRole('link',{name:'Go to Player Check-In'});
+    expect(checkIn).toHaveAttribute('href','/admin/field/check-in');
+    expect(checkIn).toHaveClass('btn-primary');
+    expect(openPickup).not.toHaveBeenCalled();
+    expect(screen.getByRole('button',{name:'Open pickup'})).toHaveClass('btn-outline-secondary');
     fireEvent.click(await screen.findByRole('button',{name:'Open pickup'}));
     expect(openPickup).toHaveBeenCalledWith(Number(form.key),form.createRequestId);
     expect(rows.map(row => row.name)).toEqual(renters.map(person => person.name));

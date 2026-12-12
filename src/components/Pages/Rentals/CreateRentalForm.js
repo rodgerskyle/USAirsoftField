@@ -554,7 +554,7 @@ class CreateRentalForm extends Component {
 
     render() {
         const { submitting, success, createdIndex, savedName, existingRental, rentalName, numParticipants, rentalsError } = this.state;
-        const { canImportGroup, checkedInPlayer, onOpenExisting, onOpenPickup } = this.props;
+        const { canImportGroup, checkedInPlayer, onOpenExisting, onOpenPickup, returnToCheckIn } = this.props;
         const selected = this.requestOptions(), count = this.renters().length;
         const total = selected.reduce((sum, o) => sum + (rentalPrice(o) ?? 0) * o.quantity, 0);
         const hosted = hostedRentalsEnabled();
@@ -580,6 +580,11 @@ class CreateRentalForm extends Component {
             }
             const sourceId = this.state.checkInGroup?.id || checkedInPlayer?.playerId;
             const pickup = ready && onOpenPickup;
+            const showActions = canImportGroup && !cleanup && (!hosted || live);
+            const checkIn = showActions && staff && returnToCheckIn && (
+                <a className={ready ? 'btn btn-primary' : 'btn btn-outline-secondary'}
+                    href={returnToCheckIn}>Go to Player Check-In</a>
+            );
             return <div className="ra-shell">
                 {enterCard && <div className="ra-grid">
                     <section className="ra-card"><h2><span>1</span> Who’s renting?</h2><strong>{savedName}</strong></section>
@@ -591,12 +596,14 @@ class CreateRentalForm extends Component {
                 {!enterCard && <strong>{savedName}</strong>}
                 <p>{canImportGroup ? message : 'See a staff member to finish pickup.'}</p>
                 {enterCard && <RentalCardEntry firebase={this.props.firebase} form={live} />}
-                {canImportGroup && !cleanup && (!hosted || live) && (pickup || onOpenExisting) &&
-                    <button type="button" className={enterCard ? 'btn btn-outline-secondary' : 'btn btn-primary'} onClick={() => {
+                {ready && checkIn}
+                {showActions && (pickup || onOpenExisting) &&
+                    <button type="button" className={enterCard || (ready && checkIn) ? 'btn btn-outline-secondary' : 'btn btn-primary'} onClick={() => {
                     if (pickup) onOpenPickup(createdIndex, this.createRequestId);
                     else if (sourceId) onOpenExisting(createdIndex, sourceId);
                     else onOpenExisting(createdIndex, undefined, this.createRequestId);
                 }}>{pickup ? 'Open pickup' : ready || enterCard ? 'Open rental' : 'Finish rental'}</button>}
+                {!ready && checkIn}
                 {!checkedInPlayer && <button type="button" className="btn btn-outline-secondary" onClick={() => {
                     this.createRequestId = null;
                     this.setState({ ...INITIAL_STATE, clearedInitialGroup: true, success: false });

@@ -46,7 +46,7 @@ function fixture({ canImportGroup = true, groups = {}, loseFirstReceipt = false,
     });
     const open = jest.fn();
     const view = (rentalForms = [], onOpenPickup) => <CreateRentalForm onOpenPickup={onOpenPickup} checkedInPlayer={walkOn} verifyCheckedInPlayer={verifyWalkOn} firebase={{ rentals: () => 'rentals' }} canImportGroup={canImportGroup}
-        uid="staff" birthdayHolds={displayedHolds} onOpenExisting={open} rentalOptions={catalog || [equipment]} rentalForms={rentalForms} />;
+        uid="staff" returnToCheckIn="/admin/field/check-in" birthdayHolds={displayedHolds} onOpenExisting={open} rentalOptions={catalog || [equipment]} rentalForms={rentalForms} />;
     const openDesk = () => render(view());
     const desk = openDesk();
     const refresh = (row, onOpenPickup) => desk.rerender(view([row], onOpenPickup));
@@ -113,7 +113,10 @@ test('a reviewed birthday roster is saved with distinct stable participant IDs a
     expect(within(review).getAllByDisplayValue('Fox')).toHaveLength(2);
     fireEvent.change(within(review).getByLabelText('Renter 2 name'), { target: { value: '  Fox Junior  ' } });
     expect(runTransaction).not.toHaveBeenCalled();
+    expect(screen.queryByRole('link', { name: 'Go to Player Check-In' })).toBeNull();
     reserve();
+    expect(await screen.findByRole('button', { name: 'Finish rental' })).toHaveClass('btn-primary');
+    expect(screen.getByRole('link', { name: 'Go to Player Check-In' })).toHaveClass('btn-outline-secondary');
     fireEvent.click(await screen.findByRole('button', { name: 'Finish rental' }));
     const form = data().group[8];
     expect(form.checkInGroup).toEqual({ id: 'group-21', name: 'Friday birthday', kind: 'party', date: '2026-11-20' });
@@ -421,6 +424,7 @@ test('hosted entry starts after saving and only for the exact live rental until 
         refresh({...row, ...changed});
         expect(screen.queryByText(/Card entry for/)).toBeNull();
         expect(screen.queryByRole('button',{name:/Open pickup|Finish rental/})).toBeNull();
+        expect(screen.queryByRole('link',{name:'Go to Player Check-In'})).toBeNull();
     }
     refresh(row);
     expect(screen.getByText('Card entry for R-42')).toBeVisible();
@@ -441,6 +445,8 @@ test('hosted entry starts after saving and only for the exact live rental until 
     ]}, pickup);
     expect(screen.getByRole('heading',{name:'Pickup open for verified renters'})).toBeVisible();
     expect(screen.getByText(/Lee still needs a verified waiver. Their gear stays reserved on this rental/)).toBeVisible();
+    expect(screen.getByRole('link',{name:'Go to Player Check-In'})).toHaveClass('btn-primary');
+    expect(screen.getByRole('button',{name:'Open pickup'})).toHaveClass('btn-outline-secondary');
     fireEvent.click(screen.getByRole('button',{name:'Open pickup'}));
     expect(pickup).toHaveBeenCalledWith(0,row.createRequestId);
     for (const closed of [{...verified,cardCleanupRequested:true}, {...row,cardCleanupStatus:'removed'}]) {
@@ -448,6 +454,7 @@ test('hosted entry starts after saving and only for the exact live rental until 
         expect(screen.getByText('Gear returned')).toBeVisible();
         expect(screen.queryByText(/Card entry for/)).toBeNull();
         expect(screen.queryByRole('button',{name:/Open pickup|Open rental|Finish rental/})).toBeNull();
+        expect(screen.queryByRole('link',{name:'Go to Player Check-In'})).toBeNull();
     }
     expect(runTransaction).toHaveBeenCalledTimes(1);
 });
@@ -476,6 +483,7 @@ test('a kiosk saves a hosted rental as pending and cannot access staff card entr
     refresh({...data().group[0], key:'0', transaction:'added-by-staff'});
     expect(screen.queryByText(/Card entry for/)).toBeNull();
     expect(screen.getByText('See a staff member to finish pickup.')).toBeVisible();
+    expect(screen.queryByRole('link', {name:'Go to Player Check-In'})).toBeNull();
 });
 
 test('hosted assignments reuse empty protected slots without overwriting open bookings', () => {
