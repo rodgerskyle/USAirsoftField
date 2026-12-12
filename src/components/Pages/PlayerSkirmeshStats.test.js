@@ -129,6 +129,20 @@ test('rejects a stale owner context instead of sending a different player’s to
   expect(global.fetch).toHaveBeenCalledTimes(1);
 });
 
+test('explains the player account requirement without sending staff through a retry loop', async () => {
+  const desk = ownerDesk([response({ error: 'Player account required.' }, 403)], response(null, 404));
+  expect(await screen.findByRole('alert')).toHaveTextContent(/sign in with your USAW player account/i);
+  expect(screen.queryByRole('button', { name: /Reload Skirmesh link|Link my Skirmesh account/ })).toBeNull();
+  expect(desk.requests()).toEqual(['GET']);
+});
+
+test('an expired login asks for sign-in again and permits a fresh check', async () => {
+  ownerDesk([response(null, 401), response(unlinked)]);
+  expect(await screen.findByRole('alert')).toHaveTextContent(/sign in to your USAW account again/i);
+  click('Reload Skirmesh link');
+  expect(await screen.findByRole('button', { name: 'Link my Skirmesh account' })).toBeEnabled();
+});
+
 test('asks for a new confirmation after a clan change and rejects a stale save', async () => {
   const desk = ownerDesk([
     response({ ...preview, status: 'reconfirm', revision: 'first', clanTag: null }),

@@ -148,7 +148,7 @@ function SkirmeshAccountLink({ auth, playerId }) {
       if (failure.status === 409 || !body || [401, 403].includes(failure.status)) {
         setRecord(null);
         setCandidate(null);
-        setStage('');
+        setStage(failure.status === 403 ? 'player-required' : '');
         setCallSign('');
       } else if (failure.status === 404) {
         setCandidate(null);
@@ -156,7 +156,8 @@ function SkirmeshAccountLink({ auth, playerId }) {
       }
       setError(failure.unconfigured ? unconfigured : failure.status === 404 ? missing :
         failure.status === 409 ? 'This link changed. Reload it and check the callsign and clan before confirming.' :
-          [401, 403].includes(failure.status) ? 'Sign in to your USAW account again.' :
+          failure.status === 403 ? 'To link Skirmesh, sign in with your USAW player account. Staff-only accounts can’t link a callsign.' :
+            failure.status === 401 ? 'Sign in to your USAW account again.' :
             failure.status === 400 ? 'Enter the callsign copied from Skirmesh.' : unavailable);
     } finally {
       if (active.current === request) {
@@ -198,7 +199,7 @@ function SkirmeshAccountLink({ auth, playerId }) {
   }
   return (
     <div className="player-profile__skirmesh-link" aria-busy={busy}>
-      <p className="player-profile__muted">Only you can see these all-game totals here. Confirming a callsign won’t change USAW scores.</p>
+      {stage !== 'player-required' && <p className="player-profile__muted">Only you can see these all-game totals here. Confirming a callsign won’t change USAW scores.</p>}
       {signedIn && record?.status === 'linked' && stage !== 'confirm' && <PersonalTotals player={record.player} />}
       {signedIn && saved && record.status !== 'linked' && record.status !== 'reconfirm' && <Callsign identity={record} />}
       {signedIn && record?.status === 'not_found' && !error && stage !== 'confirm' && <p role="status">{missing}</p>}
