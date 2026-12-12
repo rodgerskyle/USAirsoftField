@@ -16,6 +16,12 @@
     "description": "Awarded to members of the team that wins Operation Hivefall and claims control of the Hive."
   },
   {
+    "id": "heart-of-the-hive",
+    "name": "Heart of the Hive MVP",
+    "description": "Awarded to one player from either team at each Operation Hivefall for helping teammates complete objectives and showing outstanding sportsmanship in the final sector.",
+    "eventAward": true
+  },
+  {
     "id": "countdown",
     "name": "Countdown",
     "description": "Recognized by staff for taking control of the clock or holding it while the opposing timer runs down."
