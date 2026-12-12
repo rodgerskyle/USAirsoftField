@@ -70,6 +70,7 @@ test('writes a scheduled mode with official California time and both team respaw
     render(<AdminFieldRounds request={request} />);
     const schedule = within(await screen.findByRole('region', { name: 'Schedule a round' }));
     fireEvent.change(await schedule.findByLabelText('Game mode'), { target: { value: 'three-flag' } });
+    fireEvent.change(schedule.getByLabelText('Game name'), { target: { value: 'Opening round' } });
     fireEvent.change(schedule.getByLabelText('Start time · California'), { target: { value: '2026-11-16T10:35' } });
     fireEvent.change(schedule.getByLabelText('Camo respawn'), { target: { value: 'Alpha HQ' } });
     fireEvent.change(schedule.getByLabelText('Solid respawn'), { target: { value: 'Foxtrot HQ' } });
@@ -78,10 +79,110 @@ test('writes a scheduled mode with official California time and both team respaw
     await screen.findByText('Round added to the field schedule.');
     expect(request).toHaveBeenCalledWith(LIVE_ROUNDS_PATH, expect.objectContaining({
         method: 'POST', body: expect.objectContaining({
-            action: 'createGame', modeId: 'three-flag', startsAt: '2026-11-16T18:35:00.000Z',
+            action: 'createGame', modeId: 'three-flag', title: 'Opening round', startsAt: '2026-11-16T18:35:00.000Z',
             staffControlled: true, camoSpawn: 'Alpha HQ', solidSpawn: 'Foxtrot HQ',
         }),
     }));
+});
+
+test('edits the selected queued game in place, keeping the mode and untouched pins when renaming it', async () => {
+    let game = { ...scheduled, modeId: 'countdown', notes: 'Original briefing', mapPins: { fob2: { label: 'Bridge' } } };
+    const first = { ...scheduled, modeId: 'three-flag', title: '3 Flag', id: 'dd24c833-e9ce-4fd1-904d-f31554bf8f30',
+        startsAt: '2026-11-16T18:01:00.000Z', endsAt: '2026-11-16T18:11:00.000Z' };
+    const onWrite = jest.fn(body => {
+        game = { ...game, ...body, status: 'scheduled', revision: 7, endsAt: '2026-11-17T21:30:00.000Z' };
+        return { ok: true, gameId: body.gameId };
+    });
+    render(<AdminFieldRounds request={mockStaffRequest({ current: () => [first, game], onWrite })} />);
+    const buttons = await screen.findAllByRole('button', { name: 'Edit round' });
+    fireEvent.click(buttons[1]);
+    const edit = within(screen.getByRole('form', { name: 'Edit Countdown' }));
+    expect(edit.getByLabelText('Game name')).toHaveValue('Countdown');
+    expect(edit.getByLabelText('Game mode')).toHaveValue('countdown');
+    expect(edit.getByLabelText(/Start date and time/)).toHaveValue('2026-11-16T10:15');
+    expect(edit.getByLabelText('Duration (minutes)')).toHaveValue(25);
+    expect(edit.getByLabelText('Briefing notes')).toHaveValue('Original briefing');
+    expect(edit.getByLabelText(/Wait for staff/)).toBeChecked();
+    const fields = [
+        ['Game name', 'Heart of the Hive'], [/Start date and time/, '2026-11-17T13:10'],
+        ['Duration (minutes)', '20'], ['Field location', 'Hive'], ['Briefing location', 'Courtyard'],
+        ['Camo respawn', 'Bravo'], ['Solid respawn', 'Charlie'], ['Briefing notes', 'Final sector'],
+    ];
+    fields.forEach(([label, value]) => fireEvent.change(edit.getByLabelText(label), { target: { value } }));
+    fireEvent.click(edit.getByLabelText(/Wait for staff/));
+    fireEvent.click(edit.getByRole('button', { name: 'Save changes' }));
+    await screen.findByRole('heading', { name: 'Heart of the Hive' });
+    expect(screen.getByRole('heading', { name: '3 Flag' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument();
+    expect(onWrite).toHaveBeenCalledTimes(1);
+    expect(onWrite).toHaveBeenCalledWith({
+        action: 'updateGame', gameId: scheduled.id, revision: 6, title: 'Heart of the Hive', modeId: 'countdown',
+        startsAt: '2026-11-17T21:10:00.000Z', durationMinutes: 20, staffControlled: false,
+        location: 'Hive', briefingLocation: 'Courtyard', camoSpawn: 'Bravo', solidSpawn: 'Charlie', notes: 'Final sector',
+    });
+});
+
+test('clears the last queued pin, keeps a delayed timestamp, and only updates the default name with the mode', async () => {
+    const game = { ...scheduled, modeId: 'countdown', status: 'delayed', mapPins: { briefing: { x: .1, y: .6 } },
+        startsAt: '2026-11-16T17:55:14.532Z', endsAt: '2026-11-16T18:20:14.532Z' };
+    const onWrite = jest.fn(() => ({ ok: true, gameId: game.id }));
+    render(<AdminFieldRounds request={mockStaffRequest({ current: () => [game], onWrite })} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit round' }));
+    const edit = within(screen.getByRole('form', { name: 'Edit Countdown' }));
+    fireEvent.change(edit.getByLabelText('Game mode'), { target: { value: 'three-flag' } });
+    expect(edit.getByLabelText('Game name')).toHaveValue('3 Flag');
+    fireEvent.change(edit.getByLabelText('Game name'), { target: { value: 'Sector 2' } });
+    fireEvent.change(edit.getByLabelText('Game mode'), { target: { value: 'downed-pilot' } });
+    expect(edit.getByLabelText('Game name')).toHaveValue('Sector 2');
+    fireEvent.click(edit.getByText('Place map pins'));
+    fireEvent.click(edit.getByRole('button', { name: 'Clear Briefing pin' }));
+    fireEvent.click(edit.getByLabelText(/Wait for staff/));
+    fireEvent.click(edit.getByRole('button', { name: 'Save changes' }));
+    expect(edit.getByRole('alert')).toHaveTextContent(/future time/);
+    expect(onWrite).not.toHaveBeenCalled();
+    fireEvent.click(edit.getByLabelText(/Wait for staff/));
+    fireEvent.click(edit.getByRole('button', { name: 'Save changes' }));
+    await screen.findByText('Round updated on the field schedule.');
+    expect(onWrite).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'updateGame', gameId: game.id, revision: game.revision, title: 'Sector 2', modeId: 'downed-pilot',
+        startsAt: game.startsAt, staffControlled: true, extendedPins: true, mapPins: {},
+    }));
+});
+
+test('holds edits across refresh, requires reload after a new revision and lets staff discard without writing', async () => {
+    let game = { ...scheduled, modeId: 'countdown', status: 'scheduled' };
+    const onWrite = jest.fn();
+    render(<AdminFieldRounds request={mockStaffRequest({ current: () => [game], onWrite })} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit round' }));
+    const card = within(screen.getByRole('article'));
+    expect(card.getByLabelText(/Wait for staff/)).not.toBeChecked();
+    fireEvent.change(card.getByLabelText('Game name'), { target: { value: 'My draft' } });
+    game = { ...game, revision: 7, title: 'On another device' };
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh board' }));
+    await card.findByText(/round changed while you were editing/);
+    expect(card.getByLabelText('Game name')).toHaveValue('My draft');
+    expect(card.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    fireEvent.click(card.getByRole('button', { name: 'Reload latest round' }));
+    expect(card.getByLabelText('Game name')).toHaveValue('On another device');
+    fireEvent.change(card.getByLabelText('Game name'), { target: { value: 'Unsaved' } });
+    fireEvent.click(card.getByRole('button', { name: 'Discard changes' }));
+    fireEvent.click(card.getByRole('button', { name: 'Edit round' }));
+    expect(card.getByLabelText('Game name')).toHaveValue('On another device');
+    expect(onWrite).not.toHaveBeenCalled();
+});
+
+test('an automatic start closes the schedule editor and keeps only live location edits available', async () => {
+    let game = { ...scheduled, status: 'scheduled', modeId: 'countdown' };
+    const onWrite = jest.fn();
+    render(<AdminFieldRounds request={mockStaffRequest({ current: () => [game], onWrite })} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit round' }));
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeInTheDocument();
+    game = { ...game, startsAt: serverNow };
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh board' }));
+    await screen.findByText('Edit round locations');
+    expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit round' })).not.toBeInTheDocument();
+    expect(onWrite).not.toHaveBeenCalled();
 });
 
 test('saves map-relative tap and keyboard positions when scheduling a round', async () => {

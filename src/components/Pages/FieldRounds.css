@@ -127,6 +127,15 @@
 .field-rounds-status p,
 .field-rounds-card-header p { color: var(--usaw-muted); }
 .field-rounds-card { background: var(--usaw-raised); }
+.field-rounds-card,
+.field-rounds-card .field-rounds-form fieldset { grid-template-columns: minmax(0, 1fr); }
+.field-rounds-card-header p { overflow-wrap: anywhere; }
+.field-rounds-card .field-rounds-form { min-width: 0; border-top: 1px solid var(--usaw-line); padding-top: .75rem; }
+.field-rounds-card .field-rounds-form .btn { min-height: 44px; }
+@media (max-width: 640px) {
+  .field-rounds-card .field-rounds-fields { grid-template-columns: minmax(0, 1fr); }
+  .field-rounds-card .field-rounds-form :is(input, select, textarea) { font-size: 1rem; }
+}
 .field-rounds-card[data-live='true'] { border-inline-start: .25rem solid var(--usaw-accent); }
 .field-rounds-countdown { font-weight: 750; font-size: 1.35rem; font-variant-numeric: tabular-nums; }
 .field-rounds-card summary { cursor: pointer; font-weight: 650; }

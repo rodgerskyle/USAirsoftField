@@ -196,7 +196,7 @@ export function grantPlayerBadge(firebase, { playerId, badgeId, grantId }, staff
 export async function getRoundPatchOptions(mode, signal) {
     const data = await callBadgeApi({ endpoint: scoreBadgesUrl, query: { mode }, signal });
     if (!Array.isArray(data.badgeIds)) throw new Error('The patches for this round could not be loaded.');
-    return [...new Set(data.badgeIds)].map(id => badgeById[id]).filter(Boolean);
+    return [...new Set(data.badgeIds)].map(id => badgeById[id]).filter(badge => badge && !badge.eventAward);
 }
 
 export async function awardRoundPatch(firebase, body, staffToken, signal) {

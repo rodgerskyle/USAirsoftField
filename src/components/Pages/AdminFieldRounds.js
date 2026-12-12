@@ -7,6 +7,7 @@ import { FieldPinPicker, readMapPins, roundPinLocation } from './FieldRoundMap';
 import { RoundBriefingEditor } from './RoundBriefing';
 import { fieldStaffPaths } from '../constants/fieldStaffApi';
 import FieldSectionLinks from './FieldSectionLinks';
+import HivefallMvpAward from './HivefallMvpAward';
 import GameDayServiceTimes from './GameDayServiceTimes';
 import { mountRoundConsole, roundConsoleNotice } from './round-console';
 import './FieldRounds.css';
@@ -19,12 +20,16 @@ const roundSections = [
     ['field-rounds-vote', 'Game mode vote'],
 ];
 const defaultVoteModes = ['countdown', 'three-flag', 'downed-pilot'];
+const roundStartTime = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Los_Angeles', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+});
 const actions = {
     startRound: 'Round started. The countdown is live.',
     delayRound: 'Round delayed by five minutes.',
     endRound: 'Round ended.',
     cancelGame: 'Round removed from the schedule.',
     updateSpawns: 'Round locations updated.',
+    updateGame: 'Round updated on the field schedule.',
     createGame: 'Round added to the field schedule.',
     createPoll: 'Player voting is open.',
     closePoll: 'Voting closed.',
@@ -106,11 +111,19 @@ function formText(data, name) {
     return String(data.get(name) ?? '').trim();
 }
 
-function roundFormData(form) {
+function roundDuration(round) {
+    return Math.round((Date.parse(round.endsAt) - Date.parse(round.startsAt)) / 60000);
+}
+
+function roundFormData(form, round) {
     const data = new FormData(form);
+    const start = formText(data, 'startsAt');
+    const title = formText(data, 'title');
     return {
+        ...((round || title) && { title }),
         modeId: formText(data, 'modeId'),
-        startsAt: fieldTimeISO(formText(data, 'startsAt')),
+        // A delay can include seconds. Don't shift the game when only its details change.
+        startsAt: round && start === fieldTimeInput(Date.parse(round.startsAt)) ? round.startsAt : fieldTimeISO(start),
         durationMinutes: Number(data.get('durationMinutes')),
         location: formText(data, 'location'),
         briefingLocation: formText(data, 'briefingLocation'),
@@ -130,14 +143,33 @@ function SpawnInputs({ round }) {
     );
 }
 
-function RoundForm({ catalog, poll, now, disabled, onSave, request }) {
+function RoundForm({ catalog, poll, now, disabled, onSave, request, round, onCancel, onReload }) {
     const winners = poll?.options.filter(option => poll.winnerModeIds.includes(option.modeId));
-    const defaultMode = winners ? winners[0]?.modeId : catalog.sections.flatMap(section => section.modes)
-        .find(mode => mode.id === 'countdown')?.id;
+    const modes = catalog?.sections.flatMap(section => section.modes);
+    const defaultMode = winners ? winners[0]?.modeId : round
+        ? modes.find(mode => mode.id === round.modeId)?.id || ''
+        : modes.find(mode => mode.id === 'countdown')?.id;
+    const previousMode = useRef(defaultMode);
     const [error, setError] = useState('');
-    const [mapPins, setMapPins] = useState({});
+    const [mapPins, setMapPins] = useState(() => readMapPins(round?.mapPins));
+    const [pinsEdited, setPinsEdited] = useState(false);
     const [copying, setCopying] = useState(false);
     const [copyStatus, setCopyStatus] = useState('');
+    function changePins(pins) {
+        setPinsEdited(true);
+        setMapPins(pins);
+    }
+    function changeMode(event) {
+        const select = event.currentTarget;
+        if (round) {
+            const title = select.form.elements.namedItem('title');
+            if (title.value === modes.find(mode => mode.id === previousMode.current)?.name) {
+                title.value = select.selectedOptions[0].textContent;
+            }
+            previousMode.current = select.value;
+        }
+        setCopyStatus('Changing the mode keeps your draft locations. Review them or copy the last layout.');
+    }
     async function copySetup(event) {
         const form = event.currentTarget.form;
         const modeId = form.elements.modeId.value;
@@ -159,7 +191,7 @@ function RoundForm({ catalog, poll, now, disabled, onSave, request }) {
                 return;
             }
             names.forEach(name => { form.elements[name].value = setup[name] || ''; });
-            setMapPins(readMapPins(setup.mapPins));
+            changePins(readMapPins(setup.mapPins));
             form.querySelector('details').open = true;
             setCopyStatus('Layout copied. Review the locations before publishing.');
         } catch (failure) {
@@ -171,11 +203,24 @@ function RoundForm({ catalog, poll, now, disabled, onSave, request }) {
     }
     async function submit(event) {
         event.preventDefault();
+        if (disabled || copying || onReload) return;
         const form = event.currentTarget;
         try {
-            const values = roundFormData(form);
-            if (Object.keys(mapPins).length) values.mapPins = readMapPins(mapPins);
+            const values = roundFormData(form, round);
             setError('');
+            if (round) {
+                if (!values.staffControlled && Date.parse(values.startsAt) <= now) {
+                    throw new Error('Choose a future time for an automatic start or wait for staff to start the round.');
+                }
+                const saved = await onSave({
+                    action: 'updateGame', gameId: round.id, revision: round.revision,
+                    ...values,
+                    ...(pinsEdited && { mapPins: readMapPins(mapPins), extendedPins: true }),
+                }, setError);
+                if (saved) onCancel();
+                return;
+            }
+            if (Object.keys(mapPins).length) values.mapPins = readMapPins(mapPins);
             const saved = await onSave(poll
                 ? { ...values, action: 'publishWinner', pollId: poll.id }
                 : { ...values, action: 'createGame' });
@@ -191,12 +236,20 @@ function RoundForm({ catalog, poll, now, disabled, onSave, request }) {
     }
 
     return (
-        <form className="field-rounds-form" onSubmit={submit}>
-            <fieldset disabled={disabled || copying}>
+        <form className="field-rounds-form" onSubmit={submit} aria-label={round && `Edit ${round.title}`}>
+            {onReload && <div className="field-rounds-error" role="alert">
+                <p>This round changed while you were editing. Copy anything you want to keep before reloading.</p>
+                <button type="button" className="btn btn-outline-danger" disabled={disabled} onClick={onReload}>Reload latest round</button>
+            </div>}
+            <fieldset disabled={disabled || copying || Boolean(onReload)}>
+                {!poll && <>
+                    <label>Game name<input name="title" maxLength={100} defaultValue={round?.title} placeholder="Use the game mode name" /></label>
+                    <p>Players see this name on the schedule. Leave it blank to use the mode name.</p>
+                </>}
                 <label>
                     {winners ? 'Winning mode' : 'Game mode'}
-                    <select name="modeId" defaultValue={defaultMode} required
-                        onChange={() => setCopyStatus('Changing the mode keeps your draft locations. Review them or copy the last layout.')}>
+                    <select name="modeId" defaultValue={defaultMode} required onChange={changeMode}>
+                        {round && !defaultMode && <option value="" disabled>Choose a game mode</option>}
                         {winners ? winners.map(option => <option key={option.modeId} value={option.modeId}>{option.label}</option>)
                             : catalog.sections.map(section => <optgroup key={section.name} label={section.name}>
                                 {section.modes.map(mode => <option key={mode.id} value={mode.id}>{mode.name}</option>)}
@@ -208,20 +261,23 @@ function RoundForm({ catalog, poll, now, disabled, onSave, request }) {
                 </button>
                 {copyStatus && <p role="status">{copyStatus}</p>}
                 <div className="field-rounds-fields">
-                    <label>Start time · California<input name="startsAt" type="datetime-local" defaultValue={fieldTimeInput(now + 15 * 60000)} required /></label>
-                    <label>Duration (minutes)<input name="durationMinutes" type="number" min={5} max={90} defaultValue={25} required /></label>
-                    <label>Field location<input name="location" maxLength={80} defaultValue="Main field" /></label>
-                    <label>Briefing location<input name="briefingLocation" maxLength={80} placeholder="e.g. Barracks" /></label>
+                    <label>{round ? 'Start date and time · California' : 'Start time · California'}
+                        <input name="startsAt" type="datetime-local" defaultValue={fieldTimeInput(round ? Date.parse(round.startsAt) : now + 15 * 60000)} required />
+                    </label>
+                    <label>Duration (minutes)<input name="durationMinutes" type="number" min={5} max={90} defaultValue={round ? roundDuration(round) : 25} required /></label>
+                    <label>Field location<input name="location" maxLength={80} defaultValue={round?.location ?? 'Main field'} /></label>
+                    <label>Briefing location<input name="briefingLocation" maxLength={80} defaultValue={round?.briefingLocation} placeholder="e.g. Barracks" /></label>
                 </div>
-                <SpawnInputs />
+                <SpawnInputs round={round} />
                 <details>
                     <summary><span>Place map pins</span> · Secondary respawns &amp; possible FOB sites</summary>
-                    <FieldPinPicker pins={mapPins} onChange={setMapPins} />
+                    <FieldPinPicker pins={mapPins} onChange={changePins} />
                 </details>
-                <label>Briefing notes<textarea name="notes" rows={2} maxLength={300} placeholder="Objective details or gear reminders" /></label>
-                <label className="field-rounds-option"><input type="checkbox" name="staffControlled" defaultChecked /> Wait for staff to start the round</label>
-                <button className="btn btn-primary" type="submit">{poll ? 'Publish winning round' : 'Add to field schedule'}</button>
+                <label>Briefing notes<textarea name="notes" rows={2} maxLength={300} defaultValue={round?.notes} placeholder="Objective details or gear reminders" /></label>
+                <label className="field-rounds-option"><input type="checkbox" name="staffControlled" defaultChecked={round?.status !== 'scheduled'} /> Wait for staff to start the round</label>
+                <button className="btn btn-primary" type="submit">{round ? 'Save changes' : poll ? 'Publish winning round' : 'Add to field schedule'}</button>
             </fieldset>
+            {round && <button className="btn btn-outline-secondary mt-2" type="button" disabled={disabled} onClick={onCancel}>Discard changes</button>}
             {error && <p className="field-rounds-error" role="alert">{error}</p>}
         </form>
     );
@@ -389,7 +445,9 @@ function EditRoundLocations({ round, disabled, onSave }) {
     );
 }
 
-function RoundCard({ round, live, hasCurrentRound, now, disabled, onSave, request, board, onDisplayChange }) {
+function RoundCard({ round, live, hasCurrentRound, now, disabled, onSave, request, board, onDisplayChange, catalog }) {
+    // Keep the exact revision that populated this form through background board refreshes.
+    const [draft, setDraft] = useState(null);
     function change(action) {
         const prompt = { endRound: 'End this round now?', cancelGame: 'Remove this round from the schedule?' }[action];
         if (prompt && !window.confirm(prompt)) return;
@@ -397,14 +455,14 @@ function RoundCard({ round, live, hasCurrentRound, now, disabled, onSave, reques
     }
     const kind = live ? 'In play' : round.status === 'delayed' ? 'Delayed'
         : round.status === 'scheduled' ? 'Automatic start' : 'Staff start';
-    const roundMinutes = Math.round((Date.parse(round.endsAt) - Date.parse(round.startsAt)) / 60000);
+    const modeName = catalog?.sections.flatMap(section => section.modes).find(mode => mode.id === round.modeId)?.name;
 
     return (
         <article className="field-rounds-card" data-live={live}>
             <div className="field-rounds-card-header">
                 <div>
                     <h3>{round.title || 'Field round'}</h3>
-                    <p>{kind} · {formatFieldTime(round.startsAt)} · {roundMinutes} min</p>
+                    <p>{modeName && modeName !== round.title && `${modeName} · `}{kind} · {roundStartTime.format(Date.parse(round.startsAt))} · {roundDuration(round)} min</p>
                     <p>{round.location || 'Main field'} · Briefing · {roundPinLocation(round, 'briefing')}</p>
                     {round.notes && <p>{round.notes}</p>}
                 </div>
@@ -418,12 +476,17 @@ function RoundCard({ round, live, hasCurrentRound, now, disabled, onSave, reques
             <div className="field-rounds-actions">
                 {live ? <button className="btn btn-outline-danger" type="button" disabled={disabled} onClick={() => change('endRound')}>End round</button>
                     : <>
+                        {catalog && <button className="btn btn-outline-primary" type="button" disabled={disabled || Boolean(draft)}
+                            aria-expanded={Boolean(draft)} onClick={() => setDraft(round)}>Edit round</button>}
                         <button className="btn btn-primary" type="button" disabled={disabled || hasCurrentRound} onClick={() => change('startRound')}>Start now</button>
                         <button className="btn btn-outline-secondary" type="button" disabled={disabled} onClick={() => change('delayRound')}>Delay 5 min</button>
                         <button className="btn btn-outline-danger" type="button" disabled={disabled} onClick={() => change('cancelGame')}>Cancel round</button>
                     </>}
             </div>
-            <EditRoundLocations key={round.revision} round={round} disabled={disabled} onSave={onSave} />
+            {live || !catalog ? <EditRoundLocations key={round.revision} round={round} disabled={disabled} onSave={onSave} />
+                : draft && <RoundForm key={draft.revision} catalog={catalog} round={draft} now={now} disabled={disabled}
+                    onSave={onSave} request={request} onCancel={() => setDraft(null)}
+                    onReload={draft.revision !== round.revision ? () => setDraft(round) : undefined} />}
         </article>
     );
 }
@@ -463,7 +526,7 @@ export default function AdminFieldRounds({ request }) {
         controller?.abort();
     }, []);
 
-    async function save(body) {
+    async function save(body, onFailure) {
         if (mutation.current || error || board?.isStaff !== true) return false;
         const controller = new AbortController();
         const timeout = window.setTimeout(() => controller.abort(), 15000);
@@ -474,16 +537,18 @@ export default function AdminFieldRounds({ request }) {
         try {
             const result = await request(LIVE_ROUNDS_PATH, { method: 'POST', body, signal: controller.signal });
             if (controller.signal.aborted) throw new Error('The update was not confirmed. Check the board before trying again.');
-            if (result?.ok !== true || (body.action === 'runRoundConsole' && result.commandId !== body.commandId)) throw new Error('The field board did not confirm the action.');
+            if (result?.ok !== true || (body.action === 'runRoundConsole' && result.commandId !== body.commandId) ||
+                (body.action === 'updateGame' && result.gameId !== body.gameId)) throw new Error('The field board did not confirm the action.');
             saved = true;
             if (body.action === 'endRound' || (body.action === 'runRoundConsole' && body.phase === 'finish')) setFinishedRound(body.gameId);
             setNotice({ text: body.action === 'runRoundConsole' ? roundConsoleNotice(body) : actions[body.action] });
         } catch (failure) {
-            if (mutation.current === controller) setNotice({
-                error: true,
-                text: controller.signal.aborted ? 'The update was not confirmed. Check the board before trying again.' :
-                    failure.message || 'The update could not be verified. Check the board before trying again.',
-            });
+            if (mutation.current === controller) {
+                const text = controller.signal.aborted ? 'The update was not confirmed. Check the board before trying again.' :
+                    failure.message || 'The update could not be verified. Check the board before trying again.';
+                if (onFailure) onFailure(text);
+                else setNotice({ error: true, text });
+            }
         } finally {
             window.clearTimeout(timeout);
             if (mutation.current === controller) await refresh();
@@ -537,10 +602,11 @@ export default function AdminFieldRounds({ request }) {
                             <a className="btn btn-outline-secondary" href={fieldStaffPaths.tv + "?preview=effects"} target="_blank" rel="noopener noreferrer">Preview TV effects</a>
                         </div>
                     </div>
+                    {board.isStaff && <HivefallMvpAward request={request} disabled={disabled} />}
                     {(rounds.active.length > 0 || rounds.upcoming.length > 0) &&
                         <p>Leave Barracks TV open on the display. Choose a round’s briefing map below to present from this device.</p>}
-                    {!rounds.active.length && !rounds.upcoming.length && <p>No rounds are scheduled in the next 48 hours.</p>}
-                    {[...rounds.active, ...rounds.upcoming].map(round => <RoundCard key={round.id}
+                    {!rounds.active.length && !rounds.upcoming.length && <p>No rounds are scheduled in the next seven days.</p>}
+                    {[...rounds.active, ...rounds.upcoming].map(round => <RoundCard key={round.id} catalog={catalog}
                         round={round} live={rounds.active.includes(round)} hasCurrentRound={Boolean(rounds.current)}
                         now={now} disabled={disabled} onSave={save} request={request} board={board} onDisplayChange={refresh} />)}
                 </section>

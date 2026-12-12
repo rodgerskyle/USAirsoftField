@@ -17,7 +17,7 @@ const specialistPatches = new Set([
 
 const elitePatches = new Set([
   'ambassador', 'player-of-the-month', 'community-builder', 'objective-mvp', 'buzzer-beater',
-  'return-to-sender', 'second-wind', 'no-shots-fired', 'bayonet-100',
+  'return-to-sender', 'second-wind', 'no-shots-fired', 'bayonet-100', 'heart-of-the-hive',
 ]);
 
 export function patchDifficulty(badgeId) {
