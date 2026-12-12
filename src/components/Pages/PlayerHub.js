@@ -95,6 +95,113 @@ function SkirmeshLinks() {
   );
 }
 
+const skirmeshPeriods = {
+  daily: ['Daily', 'Scores count from midnight UTC today, or yesterday if it’s before 18:00 UTC.'],
+  weekly: ['Weekly', 'Scores count from midnight UTC seven days ago.'],
+  monthly: ['Monthly', 'Scores count from midnight UTC on the first of this month.'],
+};
+const scoreNumber = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 17 });
+
+function validStanding(row) {
+  return typeof row?.callSign === 'string' && row.callSign.trim() &&
+    (row.clanTag === null || typeof row.clanTag === 'string') &&
+    Number.isSafeInteger(row.rank) && row.rank > 0 &&
+    Number.isSafeInteger(row.gamesPlayed) && row.gamesPlayed >= 0 &&
+    Number.isFinite(row.points) && Math.abs(row.points) <= Number.MAX_SAFE_INTEGER;
+}
+
+function SkirmeshStandings({ period }) {
+  const [result, setResult] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      const query = new URLSearchParams({ period, limit: '25' });
+      try {
+        const response = await fetch('https://app.usairsoftfield.com/api/skirmesh/leaderboard?' + query, {
+          credentials: 'omit', cache: 'no-store', redirect: 'error', signal: controller.signal,
+          headers: { Accept: 'application/json' },
+        });
+        const data = await response.json();
+        if (controller.signal.aborted) return;
+        if (response.status === 503 && data?.code === 'unconfigured') {
+          setResult({ message: 'USAW’s Skirmesh leaderboard is not connected yet.' });
+        } else if (response.ok && data?.period === period && Array.isArray(data.players) &&
+          data.players.length <= 25 && data.players.every(validStanding)) {
+          setResult({ players: data.players });
+        } else {
+          throw new Error('Standings unavailable');
+        }
+      } catch {
+        if (!controller.signal.aborted) setResult({ message: 'Standings are temporarily unavailable. Please try again later.' });
+      }
+    }
+    load();
+    return () => controller.abort();
+  }, [period, attempt]);
+
+  if (!result) return <p className="ph-empty" role="status">Loading standings…</p>;
+  if (result.message) return (
+    <div className="ph-empty">
+      <p role="status">{result.message}</p>
+      <button className="ph-text-button" type="button" onClick={() => { setResult(null); setAttempt(n => n + 1); }}>Retry standings</button>
+    </div>
+  );
+  if (!result.players.length) return <p className="ph-empty" role="status">No scores recorded for this period yet.</p>;
+
+  const rows = expanded ? result.players : result.players.filter(row => row.rank <= 5);
+  return <>
+    <table className="ph-standings" aria-label={skirmeshPeriods[period][0] + ' Skirmesh standings'}>
+      <thead>
+        <tr><th scope="col">Rank</th><th scope="col">Callsign</th><th scope="col">Games</th><th scope="col">Points</th></tr>
+      </thead>
+      <tbody>
+        {rows.map(row => <tr key={row.callSign}>
+          <td>{row.rank}</td>
+          <th scope="row">{row.callSign}{row.clanTag && <span> [{row.clanTag}]</span>}</th>
+          <td>{scoreNumber.format(row.gamesPlayed)}</td>
+          <td>{scoreNumber.format(row.points)}</td>
+        </tr>)}
+      </tbody>
+    </table>
+    {result.players.some(row => row.rank > 5) && <button className="ph-text-button" type="button"
+      aria-expanded={expanded} onClick={() => setExpanded(open => !open)}>
+      {expanded ? 'Show top five' : 'Show all ' + result.players.length + ' players'}
+    </button>}
+  </>;
+}
+
+function SkirmeshLeaderboard() {
+  const [open, setOpen] = useState(false);
+  const [period, setPeriod] = useState('weekly');
+  return (
+    <section className="ph-card" aria-labelledby="ph-skirmesh-heading">
+      <header className="ph-card-header ph-standing-header">
+        <span className="ph-icon"><Icon name="trophy" /></span>
+        <div>
+          <p className="ph-kicker">USAW home field</p>
+          <h2 id="ph-skirmesh-heading">Skirmesh leaderboard</h2>
+        </div>
+        <button className="ph-button ph-button-secondary" type="button" aria-expanded={open}
+          aria-controls="ph-skirmesh-board" onClick={() => setOpen(shown => !shown)}>
+          {open ? 'Hide standings' : 'Show standings'}
+        </button>
+      </header>
+      <div id="ph-skirmesh-board" hidden={!open}>
+        <p className="ph-description">Players who set US Airsoft World as their home field in Skirmesh appear here.</p>
+        <div className="ph-actions" role="group" aria-label="Skirmesh scoring period">
+          {Object.entries(skirmeshPeriods).map(([key, [label]]) =>
+            <button key={key} type="button" className={'ph-button ph-button-' + (period === key ? 'primary' : 'secondary')}
+              aria-pressed={period === key} onClick={() => setPeriod(key)}>{label}</button>)}
+        </div>
+        <p className="ph-description">{skirmeshPeriods[period][1]}</p>
+        {open && <SkirmeshStandings key={period} period={period} />}
+      </div>
+    </section>
+  );
+}
+
 function makeId() {
   return window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
@@ -365,6 +472,7 @@ export default function PlayerHub() {
       </header>
       <div className="ph-wrap ph-content">
         <PlayerHubAccount />
+        <SkirmeshLeaderboard />
         <section aria-labelledby="player-field-links">
           <div className="ph-section-header">
             <p className="ph-kicker">At the field</p>

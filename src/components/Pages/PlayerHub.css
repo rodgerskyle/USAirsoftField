@@ -739,3 +739,63 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+.ph-standing-header {
+  flex-wrap: wrap;
+}
+
+.ph-standing-header > div {
+  flex: 1 1 13rem;
+}
+
+.ph-standings {
+  width: 100%;
+  font-size: clamp(.84rem, 2.7vw, 1rem);
+  font-variant-numeric: tabular-nums;
+  color: var(--ph-ink);
+}
+
+.ph-standings :is(td, th) {
+  padding: 12px clamp(4px, 1.5vw, 15px);
+  text-align: right;
+  border-bottom: 1px solid var(--ph-line);
+}
+
+.ph-standings thead {
+  background: var(--usaw-subtle);
+}
+
+.ph-standings th:nth-child(2) {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.ph-standings :is(td, th):first-child {
+  width: 4rem;
+  text-align: center;
+}
+
+.ph-standings td:last-child {
+  color: var(--ph-blue);
+  font-weight: 800;
+}
+
+.ph-standings span {
+  color: var(--ph-muted);
+  font-weight: 500;
+}
+
+@media (max-width: 480px) {
+  .ph-standing-header .ph-button {
+    width: 100%;
+  }
+
+  #ph-skirmesh-board .ph-actions {
+    gap: 5px;
+  }
+
+  #ph-skirmesh-board .ph-actions .ph-button {
+    flex: 1;
+    padding-inline: 5px;
+  }
+}

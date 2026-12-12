@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import { playerIdPattern } from '../constants/playerExperience';
 
@@ -40,23 +40,222 @@ async function getStats(playerId, signal) {
   throw new Error('Invalid Skirmesh results');
 }
 
-function SkirmeshAccountLink() {
-  const [expanded, setExpanded] = useState(false);
+const privateLink = 'https://app.usairsoftfield.com/api/skirmesh/link';
+const utcDate = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', dateStyle: 'medium' });
+const counted = value => Number.isSafeInteger(value) && value >= 0;
+const validIdentity = data => typeof data?.callSign === 'string' && data.callSign.trim() &&
+  (data.clanTag === null || typeof data.clanTag === 'string');
+
+function validLink(data, preview) {
+  if (!data || !(data.revision === null || (typeof data.revision === 'string' && data.revision))) return false;
+  if (preview) return data.status === 'preview' && validIdentity(data);
+  if (data.status === 'unlinked') return data.revision === null;
+  if (['unconfigured', 'unavailable'].includes(data.status)) return !data.revision || validIdentity(data);
+  if (!data.revision) return false;
+  if (['not_found', 'reconfirm'].includes(data.status)) return validIdentity(data);
+  const p = data.player;
+  return data.status === 'linked' && validIdentity(p) && counted(p.gamesPlayed) && Number.isFinite(p.points) &&
+    (p.lastPlayed === null || (typeof p.lastPlayed === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.lastPlayed) &&
+      Number.isFinite(Date.parse(p.lastPlayed)))) &&
+    p.actions && typeof p.actions === 'object' && !Array.isArray(p.actions) && Object.values(p.actions).every(counted);
+}
+
+async function requestLink(auth, playerId, body, signal) {
+  const user = auth?.currentUser;
+  function checkOwner() {
+    if (signal.aborted || !user || user.uid !== playerId || auth.currentUser !== user) {
+      throw new Error('Account changed');
+    }
+  }
+  checkOwner();
+  const token = await user.getIdToken();
+  checkOwner();
+  const headers = { Accept: 'application/json', Authorization: 'Bearer ' + token };
+  if (body) headers['Content-Type'] = 'application/json';
+  const response = await fetch(privateLink, {
+    headers, method: body ? 'POST' : 'GET', ...(body && { body: JSON.stringify(body) }),
+    credentials: 'omit', cache: 'no-store', redirect: 'error', signal,
+  });
+  const data = await response.json().catch(() => null);
+  checkOwner();
+  if (!response.ok) {
+    const failure = new Error('Skirmesh link unavailable');
+    failure.status = response.status;
+    failure.unconfigured = data?.code === 'unconfigured';
+    throw failure;
+  }
+  if (!validLink(data, body?.action === 'preview')) throw new Error('Invalid link record');
+  return data;
+}
+
+function Callsign({ identity }) {
+  return <div className="sk-profile__identity">
+    <strong>{identity.callSign}</strong>
+    <span>{identity.clanTag ? 'Clan · ' + identity.clanTag : 'No clan'}</span>
+  </div>;
+}
+
+function PersonalTotals({ player }) {
+  return <>
+    <Callsign identity={player} />
+    <p className="player-profile__muted">All Skirmesh games · {player.lastPlayed
+      ? <>Last played <time dateTime={player.lastPlayed}>{utcDate.format(new Date(player.lastPlayed))}</time></>
+      : 'No games recorded yet'}</p>
+    <dl className="player-profile__stats">
+      <div><dt>Skirmesh points</dt><dd>{numberFormat.format(player.points)}</dd></div>
+      <div><dt>Games played</dt><dd>{numberFormat.format(player.gamesPlayed)}</dd></div>
+      {Object.entries(player.actions).map(([label, value]) =>
+        <div key={label}><dt>{label}</dt><dd>{numberFormat.format(value)}</dd></div>)}
+    </dl>
+  </>;
+}
+
+const missing = 'Check your current callsign and make sure US Airsoft World is your home field in Skirmesh.';
+const unavailable = 'Skirmesh is temporarily unavailable. Please try again later.';
+const unconfigured = 'USAW is setting up the Skirmesh connection. Please check back soon.';
+
+function SkirmeshAccountLink({ auth, playerId }) {
+  const [record, setRecord] = useState(null);
+  const [callSign, setCallSign] = useState('');
+  const [candidate, setCandidate] = useState(null);
+  const [stage, setStage] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const active = useRef(null);
+
+  const run = useCallback(async (body, previousRevision) => {
+    if (active.current) return;
+    const request = new AbortController();
+    active.current = request;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await requestLink(auth, playerId, body, request.signal);
+      if (request.signal.aborted) return;
+      if (result.status === 'preview') {
+        // A change in a different tab must be reviewed before replacing that link.
+        if (result.revision !== previousRevision) throw Object.assign(new Error('Changed'), { status: 409 });
+        setCandidate(result);
+        setStage('confirm');
+        return;
+      }
+      setRecord(result);
+      setCallSign(result.player?.callSign || result.callSign || '');
+      setCandidate(result.status === 'reconfirm' ? result : null);
+      setStage(result.status === 'reconfirm' ? 'confirm' : result.status === 'not_found' ? 'edit' : '');
+    } catch (failure) {
+      if (request.signal.aborted) return;
+      if (failure.status === 409 || !body || [401, 403].includes(failure.status)) {
+        setRecord(null);
+        setCandidate(null);
+        setStage('');
+        setCallSign('');
+      } else if (failure.status === 404) {
+        setCandidate(null);
+        setStage('edit');
+      }
+      setError(failure.unconfigured ? unconfigured : failure.status === 404 ? missing :
+        failure.status === 409 ? 'This link changed. Reload it and check the callsign and clan before confirming.' :
+          [401, 403].includes(failure.status) ? 'Sign in to your USAW account again.' :
+            failure.status === 400 ? 'Enter the callsign copied from Skirmesh.' : unavailable);
+    } finally {
+      if (active.current === request) {
+        active.current = null;
+        setBusy(false);
+      }
+    }
+  }, [auth, playerId]);
+
+  // The GET reads only the signed-in player's private selection, even on the public profile route.
+  useEffect(() => {
+    if (auth?.currentUser?.uid === playerId) run();
+    const stop = auth?.onAuthStateChanged?.(user => {
+      if (user?.uid === playerId) return;
+      active.current?.abort();
+      active.current = null;
+      setRecord(null);
+      setCandidate(null);
+      setCallSign('');
+      setStage('');
+      setError('');
+      setBusy(false);
+    });
+    return () => {
+      stop?.();
+      active.current?.abort();
+      active.current = null;
+    };
+  }, [auth, playerId, run]);
+
+  const signedIn = auth?.currentUser?.uid === playerId;
+  const saved = Boolean(record?.revision);
+  const setup = record?.status === 'unconfigured';
+  const linkText = saved ? 'Change callsign' : 'Link my Skirmesh account';
+  function changeStage(next) {
+    setCandidate(null);
+    setError('');
+    setStage(next);
+  }
   return (
-    <div className="player-profile__skirmesh-link">
-      <button type="button" className="player-profile__link" aria-expanded={expanded}
-        aria-controls="skirmesh-link-details" onClick={() => setExpanded(open => !open)}>
-        Link my Skirmesh account
-      </button>
-      <div id="skirmesh-link-details" hidden={!expanded}>
-        <p>Account linking is coming soon. When it opens, sign in to Skirmesh to find your player ID or callsign, then return here to connect it.</p>
-        <a className="player-profile__link" href="https://play.skirmesh.net/" target="_blank" rel="noopener noreferrer">Open Skirmesh</a>
+    <div className="player-profile__skirmesh-link" aria-busy={busy}>
+      <p className="player-profile__muted">Only you can see these all-game totals here. Confirming a callsign won’t change USAW scores.</p>
+      {signedIn && record?.status === 'linked' && stage !== 'confirm' && <PersonalTotals player={record.player} />}
+      {signedIn && saved && record.status !== 'linked' && record.status !== 'reconfirm' && <Callsign identity={record} />}
+      {signedIn && record?.status === 'not_found' && !error && stage !== 'confirm' && <p role="status">{missing}</p>}
+      {signedIn && setup && <p role="status">{unconfigured}</p>}
+      {signedIn && record?.status === 'unavailable' && <p role="status">{unavailable}</p>}
+      {signedIn && error && <p role="alert">{error}</p>}
+      {busy && <p role="status">Checking Skirmesh…</p>}
+      <div className="sk-profile__buttons">
+        {(!signedIn || (record && !setup && stage !== 'confirm')) &&
+          <button type="button" className="player-profile__link" aria-expanded={stage === 'edit'}
+            aria-controls="skirmesh-link-details" disabled={busy}
+            onClick={() => changeStage(stage === 'edit' ? '' : 'edit')}>{linkText}</button>}
+        {signedIn && (saved || !record || setup || record.status === 'unavailable') && !stage &&
+          <button type="button" className="player-profile__link" disabled={busy} onClick={() => run()}>
+            {saved && record.status === 'linked' ? 'Refresh totals' : 'Reload Skirmesh link'}
+          </button>}
+        {signedIn && saved && stage !== 'unlink' &&
+          <button type="button" className="player-profile__link" disabled={busy} onClick={() => changeStage('unlink')}>Unlink</button>}
       </div>
+      <div id="skirmesh-link-details" hidden={stage !== 'edit'}>
+        {!signedIn ? <p>Sign in to your USAW account to link a callsign.</p> : <>
+          <p>Copy your callsign from your <a href="https://play.skirmesh.net/" target="_blank" rel="noopener noreferrer">Skirmesh profile</a>.
+            {' '}Choose US Airsoft World as your home field, then paste your callsign below.</p>
+          <form className="sk-profile__buttons" onSubmit={event => {
+            event.preventDefault();
+            if (callSign.trim()) run({ action: 'preview', callSign: callSign.trim() }, record.revision);
+          }}>
+            <label>Skirmesh callsign
+              <input autoComplete="off" autoCapitalize="none" spellCheck="false" required maxLength={128}
+                value={callSign} onChange={event => setCallSign(event.target.value)} disabled={busy} />
+            </label>
+            <button type="submit" className="player-profile__link sk-profile__primary" disabled={busy || !callSign.trim()}>Find callsign</button>
+          </form>
+        </>}
+      </div>
+      {signedIn && stage === 'confirm' && candidate && <>
+        <p role="status">{candidate.status === 'reconfirm' ? 'Please check your Skirmesh details again. ' : ''}Is this your callsign and clan?</p>
+        <Callsign identity={candidate} />
+        <div className="sk-profile__buttons">
+          <button type="button" className="player-profile__link sk-profile__primary" disabled={busy}
+            onClick={() => run({ action: 'confirm', callSign: candidate.callSign, clanTag: candidate.clanTag, revision: candidate.revision })}>Confirm callsign</button>
+          <button type="button" className="player-profile__link" disabled={busy} onClick={() => changeStage('edit')}>Try another callsign</button>
+        </div>
+      </>}
+      {signedIn && saved && stage === 'unlink' && <>
+        <p>Remove this callsign from your USAW profile? Your Skirmesh account and scores will stay intact.</p>
+        <div className="sk-profile__buttons">
+          <button type="button" className="player-profile__link" disabled={busy}
+            onClick={() => run({ action: 'unlink', revision: record.revision })}>Confirm unlink</button>
+          <button type="button" className="player-profile__link" disabled={busy} onClick={() => changeStage('')}>Cancel</button>
+        </div>
+      </>}
     </div>
   );
 }
 
-export default function PlayerSkirmeshStats({ playerId, isOwner = false }) {
+export default function PlayerSkirmeshStats({ playerId, isOwner = false, firebase }) {
   const [record, setRecord] = useState(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -87,12 +286,13 @@ export default function PlayerSkirmeshStats({ playerId, isOwner = false }) {
       </>}
       {status === 'pending' && <p>Stats will appear here once a USAW Skirmesh game result is verified for this player.</p>}
       {status === 'ready' && <>
+        <h3 className="sk-profile__verified">Verified USAW field totals</h3>
         <dl className="player-profile__stats">
           {record.rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{numberFormat.format(value)}</dd></div>)}
         </dl>
         <p className="player-profile__muted">Updated <time dateTime={record.updatedAt}>{updatedDate.format(new Date(record.updatedAt))}</time></p>
       </>}
-      {isOwner && <SkirmeshAccountLink key={playerId} />}
+      {isOwner && <SkirmeshAccountLink key={playerId} playerId={playerId} auth={firebase?.auth} />}
       {(status === 'pending' || status === 'ready') && <a className="player-profile__link" href={fieldResults}>View USAW game results on Skirmesh</a>}
     </section>
   );

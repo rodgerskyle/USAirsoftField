@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { HelmetProvider } from 'react-helmet-async';
 import PlayerHub from './PlayerHub';
@@ -58,4 +58,76 @@ test('keeps the field links available offline', async () => {
   await act(async () => { openHub(); });
   expect(screen.queryByRole('link', { name: 'Featured USAW game' })).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Skirmesh player sign-in' })).toBeVisible();
+});
+
+const boardUrl = 'https://app.usairsoftfield.com/api/skirmesh/leaderboard?period=';
+const standingsReply = (period, players) => ({ ok: true, json: async () => ({ period, players }) });
+const leaders = [
+  { rank: 1, callSign: 'Tempest', clanTag: 'TEST', points: 1450, gamesPlayed: 5 },
+  { rank: 2, callSign: 'Bluff', clanTag: null, points: 730, gamesPlayed: 4 },
+  { rank: 2, callSign: 'Ghost', clanTag: null, points: 730, gamesPlayed: 2 },
+  { rank: 4, callSign: 'Willow', clanTag: null, points: 0, gamesPlayed: 0 },
+  { rank: 5, callSign: 'Acorn', clanTag: 'TAG', points: -4, gamesPlayed: 2 },
+  { rank: 5, callSign: 'Bolt', clanTag: null, points: -4, gamesPlayed: 1 },
+  { rank: 7, callSign: 'Cascade', clanTag: null, points: -5, gamesPlayed: 4 },
+];
+
+test('requests public standings only on demand, preserving Skirmesh rank ties and showing all players', async () => {
+  await act(async () => { openHub(); });
+  const board = within(screen.getByRole('region', { name: 'Skirmesh leaderboard' }));
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+  global.fetch.mockResolvedValueOnce(standingsReply('weekly', leaders));
+  fireEvent.click(board.getByRole('button', { name: 'Show standings' }));
+  const table = within(await board.findByRole('table', { name: 'Weekly Skirmesh standings' }));
+  expect(global.fetch).toHaveBeenLastCalledWith(boardUrl + 'weekly&limit=25', {
+    credentials: 'omit', cache: 'no-store', redirect: 'error', signal: expect.any(AbortSignal), headers: { Accept: 'application/json' },
+  });
+  expect(board.getByText(/midnight UTC seven days ago/)).toBeVisible();
+  expect(table.getByRole('rowheader', { name: 'Tempest [TEST]' })).toBeVisible();
+  expect(table.getByText('1,450')).toBeVisible();
+  expect(table.getAllByRole('row').slice(1).map(row => row.cells[0].textContent)).toEqual(['1', '2', '2', '4', '5', '5']);
+  expect(table.queryByText('Cascade')).not.toBeInTheDocument();
+  fireEvent.click(board.getByRole('button', { name: 'Show all 7 players' }));
+  expect(table.getByText('Cascade')).toBeVisible();
+  fireEvent.click(board.getByRole('button', { name: 'Hide standings' }));
+  expect(board.queryByRole('table')).not.toBeInTheDocument();
+});
+
+test('switches periods, discards an obsolete response and handles an empty board', async () => {
+  await act(async () => { openHub(); });
+  let finish;
+  global.fetch.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce(standingsReply('daily', []))
+    .mockResolvedValueOnce(standingsReply('monthly', [leaders[0]]));
+  fireEvent.click(screen.getByRole('button', { name: 'Show standings' }));
+  expect(screen.getByText('Loading standings…')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Daily' }));
+  expect(global.fetch.mock.calls[1][1].signal.aborted).toBe(true);
+  expect(global.fetch.mock.calls[2][0]).toBe(boardUrl + 'daily&limit=25');
+  expect(await screen.findByText(/No scores recorded/)).toBeVisible();
+  expect(screen.getByText(/before 18:00 UTC/)).toBeVisible();
+  await act(async () => { finish(standingsReply('weekly', leaders)); });
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Monthly' }));
+  expect(global.fetch.mock.calls[3][0]).toBe(boardUrl + 'monthly&limit=25');
+  expect(await screen.findByRole('table', { name: 'Monthly Skirmesh standings' })).toBeVisible();
+  expect(screen.getByText(/first of this month/)).toBeVisible();
+});
+
+test('keeps the archive when unconfigured and allows recovery after invalid or busy responses', async () => {
+  await act(async () => { openHub(); });
+  global.fetch.mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({ code: 'unconfigured' }) })
+    .mockResolvedValueOnce(standingsReply('weekly', [{ ...leaders[0], gamesPlayed: -1 }]))
+    .mockResolvedValueOnce({ ok: false, status: 429, json: async () => ({}) })
+    .mockResolvedValueOnce(standingsReply('weekly', leaders));
+  fireEvent.click(screen.getByRole('button', { name: 'Show standings' }));
+  expect(await screen.findByText(/not connected yet/)).toBeVisible();
+  expect(screen.getByRole('link', { name: 'USAW Skirmesh results' })).toBeVisible();
+  for (let i = 0; i < 2; i++) {
+    fireEvent.click(screen.getByRole('button', { name: 'Retry standings' }));
+    expect(await screen.findByText(/temporarily unavailable/)).toBeVisible();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Retry standings' }));
+  expect(await screen.findByRole('table', { name: 'Weekly Skirmesh standings' })).toBeVisible();
 });

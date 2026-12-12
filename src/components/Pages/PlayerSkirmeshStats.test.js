@@ -44,26 +44,138 @@ test('keeps a missing verified result distinct from a failed request and allows 
   expect(global.fetch).toHaveBeenCalledTimes(2);
 });
 
-test('opens and closes the owner’s linking instructions without collecting or sending an ID', async () => {
+const unlinked = { status: 'unlinked', revision: null };
+const preview = { status: 'preview', revision: null, callSign: 'Blue Star', clanTag: 'CORE' };
+const linked = {
+  status: 'linked', revision: 'first', player: {
+    callSign: preview.callSign, clanTag: preview.clanTag, points: -14, gamesPlayed: 6,
+    lastPlayed: '2026-12-06', actions: { 'New objective': 5, Capture: 0 },
+  },
+};
+function ownerDesk(results, publicResult = response(pending)) {
+  const user = { uid: firstId, getIdToken: jest.fn(async () => 'fixture') };
+  let authState;
+  const firebase = { auth: { currentUser: user, onAuthStateChanged(cb) { authState = cb; return () => {}; } } };
+  const privateRequests = [];
+  global.fetch.mockImplementation(async (url, options) => {
+    if (url.includes('/player-stats?')) return publicResult;
+    privateRequests.push([url, options]);
+    return results.shift();
+  });
+  const view = render(<PlayerSkirmeshStats playerId={firstId} isOwner firebase={firebase} />);
+  const requests = () => privateRequests.map(([, options]) => options.body ? JSON.parse(options.body) : options.method);
+  function signOut() {
+    firebase.auth.currentUser = null;
+    act(() => authState(null));
+  }
+  return { view, firebase, privateRequests, requests, signOut };
+}
+const button = name => screen.getByRole('button', { name });
+const click = name => fireEvent.click(button(name));
+async function findCallsign(name = ' Blue Star ') {
+  fireEvent.click(await screen.findByRole('button', { name: 'Link my Skirmesh account' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Skirmesh callsign' }), { target: { value: name } });
+  click('Find callsign');
+}
+
+test('previews a callsign, requires confirmation, shows dynamic private totals and confirms unlink', async () => {
+  const desk = ownerDesk([response(unlinked), response(preview), response(linked), response(unlinked)], response(ready));
+  await findCallsign();
+  expect(await screen.findByText('Blue Star')).toBeVisible();
+  expect(screen.getByText('Clan · CORE')).toBeVisible();
+  expect(desk.requests()).toEqual(['GET', { action: 'preview', callSign: 'Blue Star' }]);
+  expect(screen.queryByText('New objective')).toBeNull();
+  click('Confirm callsign');
+  expect(await screen.findByText('New objective')).toBeVisible();
+  expect(screen.getByText('-14')).toBeVisible();
+  expect(screen.getByText('Dec 6, 2026')).toBeVisible();
+  expect(screen.getByText('1,200')).toBeVisible();
+  expect(within(screen.getByText('Capture').parentElement).getByText('0')).toBeVisible();
+  click('Unlink');
+  expect(desk.requests()).toHaveLength(3);
+  click('Confirm unlink');
+  await screen.findByRole('button', { name: 'Link my Skirmesh account' });
+  expect(screen.queryByText('Blue Star')).toBeNull();
+  expect(desk.requests().slice(2)).toEqual([
+    { action: 'confirm', callSign: 'Blue Star', clanTag: 'CORE', revision: null },
+    { action: 'unlink', revision: 'first' },
+  ]);
+  for (const [url, options] of desk.privateRequests) {
+    expect(url).toBe('https://app.usairsoftfield.com/api/skirmesh/link');
+    expect(options).toMatchObject({ headers: { Authorization: 'Bearer fixture' }, credentials: 'omit', redirect: 'error', cache: 'no-store' });
+    expect(options.body || '').not.toContain(firstId);
+  }
+});
+
+test('does not disclose private data after sign-out or to a switched viewer', async () => {
+  const desk = ownerDesk([response(linked)]);
+  await screen.findByText('Blue Star');
+  desk.signOut();
+  expect(screen.queryByText('Blue Star')).toBeNull();
+  desk.view.rerender(<PlayerSkirmeshStats playerId={secondId} firebase={desk.firebase} />);
+  expect(screen.queryByRole('button', { name: 'Link my Skirmesh account' })).toBeNull();
+  await act(async () => {});
+  expect(desk.requests()).toEqual(['GET']);
+});
+
+test('rejects a stale owner context instead of sending a different player’s token', async () => {
   global.fetch.mockResolvedValue(response(pending));
-  const view = render(<PlayerSkirmeshStats playerId={firstId} isOwner />);
+  const getIdToken = jest.fn();
+  render(<PlayerSkirmeshStats playerId={firstId} isOwner firebase={{ auth: { currentUser: { uid: secondId, getIdToken } } }} />);
   await screen.findByText(/once a USAW Skirmesh game result is verified/);
-  const toggle = screen.getByRole('button', { name: 'Link my Skirmesh account' });
-  const details = document.getElementById(toggle.getAttribute('aria-controls'));
-  expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  expect(details).not.toBeVisible();
-  fireEvent.click(toggle);
-  expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  expect(within(details).getByText(/account linking is coming soon/i)).toBeVisible();
-  expect(within(details).getByRole('link', { name: 'Open Skirmesh' })).toHaveAttribute('href', 'https://play.skirmesh.net/');
-  expect(within(details).queryByRole('textbox')).not.toBeInTheDocument();
-  fireEvent.click(toggle);
-  expect(details).not.toBeVisible();
+  click('Link my Skirmesh account');
+  expect(screen.getByText(/Sign in to your USAW account/)).toBeVisible();
+  expect(getIdToken).not.toHaveBeenCalled();
   expect(global.fetch).toHaveBeenCalledTimes(1);
-  fireEvent.click(toggle);
-  view.rerender(<PlayerSkirmeshStats playerId={firstId} />);
-  expect(screen.queryByRole('button', { name: 'Link my Skirmesh account' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('link', { name: 'Open Skirmesh' })).not.toBeInTheDocument();
+});
+
+test('asks for a new confirmation after a clan change and rejects a stale save', async () => {
+  const desk = ownerDesk([
+    response({ ...preview, status: 'reconfirm', revision: 'first', clanTag: null }),
+    response(null, 409), response(unlinked),
+  ]);
+  await screen.findByText(/Please check your Skirmesh details again/);
+  expect(screen.getByText('No clan')).toBeVisible();
+  expect(screen.queryByText('New objective')).toBeNull();
+  click('Confirm callsign');
+  await screen.findByText(/This link changed/);
+  expect(desk.requests()[1]).toEqual({ action: 'confirm', callSign: 'Blue Star', clanTag: null, revision: 'first' });
+  click('Reload Skirmesh link');
+  await screen.findByRole('button', { name: 'Link my Skirmesh account' });
+});
+
+test('guides a missing player through home field selection and retries a preview after throttling', async () => {
+  ownerDesk([response(unlinked), response(null, 404), response(null, 429), response(preview)]);
+  await findCallsign();
+  expect(await screen.findByText(/Check your current callsign/)).toBeVisible();
+  click('Find callsign');
+  await screen.findByText(/try again later/i);
+  click('Find callsign');
+  await screen.findByText('Blue Star');
+  expect(button('Confirm callsign')).toBeEnabled();
+});
+
+test('a missing saved callsign opens the editor and a changed selection requires fresh review', async () => {
+  const desk = ownerDesk([
+    response({ ...preview, status: 'not_found', revision: 'first' }),
+    response({ ...preview, callSign: 'Better Match', revision: 'second' }),
+  ]);
+  const input = await screen.findByRole('textbox', { name: 'Skirmesh callsign' });
+  expect(input).toHaveValue('Blue Star');
+  fireEvent.change(input, { target: { value: 'Better Match' } });
+  click('Find callsign');
+  await screen.findByText(/This link changed/);
+  expect(desk.requests()).toHaveLength(2);
+  expect(screen.queryByRole('button', { name: 'Confirm callsign' })).toBeNull();
+});
+
+test('keeps unlink available during setup without exposing placeholder results', async () => {
+  ownerDesk([response({ ...preview, status: 'unconfigured', revision: 'first' }), response(unlinked)]);
+  await screen.findByText(/setting up the Skirmesh connection/);
+  expect(screen.queryByText('New objective')).toBeNull();
+  click('Unlink');
+  click('Confirm unlink');
+  await screen.findByRole('button', { name: 'Link my Skirmesh account' });
 });
 
 test('shows only reported metrics when the field provides a partial summary', async () => {
@@ -74,15 +186,12 @@ test('shows only reported metrics when the field provides a partial summary', as
   expect(screen.getAllByRole('term')).toHaveLength(2);
 });
 
-test('an owner can open linking instructions before they have a public game record', async () => {
-  global.fetch.mockResolvedValue(response(null, 404));
-  const view = render(<PlayerSkirmeshStats isOwner playerId={firstId} />);
-  await act(async () => {});
-  const card = within(screen.getByRole('region', { name: 'Skirmesh stats' }));
-  fireEvent.click(card.getByRole('button', { name: 'Link my Skirmesh account' }));
-  expect(card.getByText(/account linking is coming soon/i)).toBeVisible();
-  expect(card.queryByRole('definition')).not.toBeInTheDocument();
-  view.rerender(<PlayerSkirmeshStats playerId={firstId} />);
+test('an owner can link before they have a public game record', async () => {
+  const desk = ownerDesk([response(unlinked), response(preview)], response(null, 404));
+  await findCallsign();
+  expect(await screen.findByText('Blue Star')).toBeVisible();
+  expect(screen.queryByRole('definition')).not.toBeInTheDocument();
+  desk.view.rerender(<PlayerSkirmeshStats playerId={firstId} />);
   expect(screen.queryByRole('region', { name: 'Skirmesh stats' })).not.toBeInTheDocument();
 });
 
@@ -111,4 +220,21 @@ test('never shows another player’s delayed result, and hides the section for a
   expect(screen.queryByRole('heading', { name: 'Skirmesh stats' })).not.toBeInTheDocument();
   view.rerender(<PlayerSkirmeshStats playerId="invalid/id" />);
   expect(global.fetch).toHaveBeenCalledTimes(2);
+});
+
+test('requires a matching revision to replace the saved identity and handles zero games', async () => {
+  const desk = ownerDesk([response(linked), response({ ...preview, revision: 'first', callSign: 'Scout', clanTag: null }),
+    response({ status: 'linked', revision: 'second', player: {
+      callSign: 'Scout', clanTag: null, gamesPlayed: 0, points: 0, lastPlayed: null, actions: {},
+    } })]);
+  await screen.findByText('Blue Star');
+  click('Change callsign');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Skirmesh callsign' }), { target: { value: 'Scout' } });
+  click('Find callsign');
+  await screen.findByText('Scout');
+  expect(screen.queryByText('New objective')).toBeNull();
+  click('Confirm callsign');
+  await screen.findByText(/No games recorded yet/);
+  expect(desk.requests()[2]).toEqual({ action: 'confirm', revision: 'first', callSign: 'Scout', clanTag: null });
+  expect(screen.queryByText('Blue Star')).toBeNull();
 });
