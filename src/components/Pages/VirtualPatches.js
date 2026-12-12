@@ -196,7 +196,7 @@ function VirtualPatches({ firebase }) {
           <h1 id="virtual-patches-title">Virtual Patches</h1>
           <p>Explore award criteria, individual patch standings, and the overall patch leaderboard.</p>
           <p className="virtual-patches__membership">
-            Anyone can browse. An active USAW membership is required to earn patches.{' '}
+            Anyone can browse. An active USAW membership is required to earn patches, with one exception. Walk-ons with a linked USAW profile can earn Heart of the Hive MVP.{' '}
             <Link to="/pricing?section=membership">See membership pricing</Link>
           </p>
         </div>

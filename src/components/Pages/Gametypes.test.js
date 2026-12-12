@@ -1,7 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { HelmetProvider } from 'react-helmet-async';
-import Gametypes from './Gametypes';
+import Gametypes, { gameModeIds, gameModeNames } from './Gametypes';
 
 const fieldModes = [
   'The Enemy within', 'Medic!', 'Bottle Domination', 'Flag Domination “Downtown”',
@@ -16,6 +16,7 @@ const fieldModes = [
 const additionalModes = [
   '3 Flag', 'Power Struggle', '3 Bomb', 'Battle Flag', 'Scrambled Eggs', 'Progressive Countdown',
   'Downtown 2-Flag', 'Light Domination', 'Power Rush', 'Blackout Protocol', 'Six Flag', 'Center Flag',
+  'Operation Hivefall',
 ];
 const playtestModes = [
   'Horseshoes and Hand Grenades', 'Warm-Up Team Death Match', 'Flag Procurement', 'Fondle the Cone',
@@ -31,7 +32,7 @@ test('the original 33 modes come first, followed by each Companion addition with
   show();
   const names = [...fieldModes, ...additionalModes, ...playtestModes];
   const tabs = screen.getAllByRole('tab');
-  expect(screen.getByRole('status')).toHaveTextContent('58 modes found');
+  expect(screen.getByRole('status')).toHaveTextContent('59 modes found');
   expect(tabs.map(tab => tab.textContent)).toEqual(names);
   expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
   const panelIds = tabs.map(tab => tab.getAttribute('aria-controls'));
@@ -66,7 +67,26 @@ test('aliases find the right format and clearing an empty search restores the li
   fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
   expect(field).toHaveFocus();
   expect(field).toHaveValue('');
-  expect(screen.getByRole('status')).toHaveTextContent('58 modes found');
+  expect(screen.getByRole('status')).toHaveTextContent('59 modes found');
+});
+
+test('Operation Hivefall appears in score entry and both objective locations find the finale rules', () => {
+  expect(gameModeIds.has('operation-hivefall')).toBe(true);
+  expect(gameModeNames.filter(name => name === 'Operation Hivefall')).toHaveLength(1);
+  show();
+  for (const query of ['Hivefall', "Stone's Slaughter House", 'Meat Grinder']) {
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: query } });
+    expect(screen.getByRole('status')).toHaveTextContent('1 mode found');
+    expect(screen.getByRole('tab', { name: 'Operation Hivefall' })).toHaveAttribute('aria-selected', 'true');
+  }
+  const rules = screen.getByRole('tabpanel');
+  expect(rules).toHaveTextContent('Only the team holding the building with its flag in place can start');
+  expect(rules).toHaveTextContent('yellow flag for Camo, a blue flag for Solid');
+  expect(rules).toHaveTextContent('City Hall’s back hallway (Meat Grinder) inside the Hive');
+  expect(rules).toHaveTextContent('three uninterrupted minutes');
+  expect(rules).toHaveTextContent('the referee cancels the countdown and resets it to 3:00');
+  expect(rules).toHaveTextContent('until the timer reaches zero wins the final sector, worth one point');
+  expect(rules).not.toHaveTextContent(/staff playtest/i);
 });
 
 test('players can switch between similarly named variants in filtered results', () => {
@@ -76,7 +96,7 @@ test('players can switch between similarly named variants in filtered results', 
     'Blackout Protocol', 'Blackout Protocol: Grid Restoration',
   ]);
   fireEvent.click(screen.getByRole('tab', { name: 'Blackout Protocol: Grid Restoration' }));
-  expect(screen.getByRole('tabpanel').querySelector('ol').start).toBe(58);
+  expect(screen.getByRole('tabpanel').querySelector('ol').start).toBe(59);
   expect(screen.getByRole('tabpanel')).toHaveTextContent(/staff playtest/i);
   fireEvent.click(screen.getByRole('tab', { name: 'Blackout Protocol', exact: true }));
   expect(screen.getByRole('tabpanel').querySelector('ol').start).toBe(43);

@@ -123,6 +123,18 @@ const additionalFormats = [
         time: 'A round still tied at three minutes is a draw.',
         review: 'A flag run can end the round even while opposing players are still in the game.',
     },
+    {
+        id: 'operation-hivefall',
+        name: 'Operation Hivefall',
+        aliases: ['Hivefall Finale', 'Stone’s Slaughter House', 'Red Building', 'City Hall', 'Meat Grinder'],
+        intro: 'Hold the red building while your team runs down the clock inside the Hive.',
+        info: 'Take control of Stone’s Slaughter House and insert your team’s flag into the posting tube. Only the team holding the building with its flag in place can start the bomb prop’s countdown at City Hall.',
+        goal: 'The first team to hold the building with its flag in place until the timer reaches zero wins the final sector, worth one point.',
+        needs: 'A yellow flag for Camo, a blue flag for Solid, the posting tube and a timed game prop.',
+        time: 'Each attempt lasts three uninterrupted minutes. The countdown starts when your team activates the prop.',
+        area: 'Stone’s Slaughter House is the red control building. The prop is in City Hall’s back hallway (Meat Grinder) inside the Hive.',
+        review: 'If your flag comes out of the tube, the referee cancels the countdown and resets it to 3:00. To try again, regain control, repost your flag and restart the countdown at City Hall.',
+    },
 ];
 
 const staffPlaytests = [

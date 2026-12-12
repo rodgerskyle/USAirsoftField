@@ -29,7 +29,7 @@ function Gametypes() {
                     </p>
                 </div>
                 <Container fluid>
-                    <div className="public-meta-row game-mode-meta"><p>Last Updated: 11/17/2026</p></div>
+                    <div className="public-meta-row game-mode-meta"><p>Last Updated: 12/11/2026</p></div>
                     <Tab.Container id="game-mode-tabs" activeKey={activeMode?.key ?? null} onSelect={setSelectedKey} transition={false}>
                         <Row className="public-tab-layout">
                             <Col lg={4} className="mb-4 mb-lg-0">
@@ -1540,7 +1540,7 @@ function CompanionBriefing({ mode, number }) {
 }
 
 function searchable(value) {
-    return value.toLowerCase().replace(/[.“”"]/g, '').replace(/[-:]/g, ' ').trim();
+    return value.toLowerCase().replace(/[.“”"’']/g, '').replace(/[-:]/g, ' ').trim();
 }
 
 const originalAliases = {

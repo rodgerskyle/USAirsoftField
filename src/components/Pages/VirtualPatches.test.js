@@ -280,7 +280,9 @@ test('lets signed-in waiver players browse standings and open membership pricing
   global.fetch.mockResolvedValue({ ok: false });
   renderWaiverViewer({ WAIVER: true });
 
-  expect(screen.getByText(/An active USAW membership is required to earn patches/)).toBeVisible();
+  expect(screen.getByText(/An active USAW membership is required to earn patches/)).toHaveTextContent(
+    'Walk-ons with a linked USAW profile can earn Heart of the Hive MVP.'
+  );
   expect(await screen.findByRole('table', { name: 'All-time leaderboard' })).toBeVisible();
   expect(getMyBadges).not.toHaveBeenCalled();
   expect(screen.queryByRole('link', { name: 'Manage featured badge' })).not.toBeInTheDocument();

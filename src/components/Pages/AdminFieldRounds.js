@@ -599,9 +599,12 @@ export default function AdminFieldRounds({ request }) {
                         <div className="field-rounds-actions">
                             <a className="btn btn-outline-primary" href="https://app.usairsoftfield.com/#staff/tool/hivefall" target="_blank" rel="noreferrer">Hivefall sectors &amp; winner controls</a>
                             <a className="btn btn-outline-secondary" href={fieldStaffPaths.tv} target="_blank" rel="noreferrer">Open Barracks TV</a>
+                            <a className="btn btn-outline-primary" href={fieldStaffPaths.tv + '?event=hivefall'} target="_blank"
+                                rel="noopener noreferrer" aria-describedby="hivefall-tv-note">Open Hivefall TV</a>
                             <a className="btn btn-outline-secondary" href={fieldStaffPaths.tv + "?preview=effects"} target="_blank" rel="noopener noreferrer">Preview TV effects</a>
                         </div>
                     </div>
+                    <p id="hivefall-tv-note">Hivefall TV keeps the regular Barracks TV features and skips the sector board on this screen.</p>
                     {board.isStaff && <HivefallMvpAward request={request} disabled={disabled} />}
                     {(rounds.active.length > 0 || rounds.upcoming.length > 0) &&
                         <p>Leave Barracks TV open on the display. Choose a round’s briefing map below to present from this device.</p>}
