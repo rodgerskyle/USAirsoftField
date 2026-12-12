@@ -4,6 +4,7 @@ import { HelmetProvider } from 'react-helmet-async';
 import { MemoryRouter } from 'react-router-dom';
 import AdminFieldRounds from './AdminFieldRounds';
 import BarracksTV from './BarracksTV';
+import { COMPANION_GAME_MODES } from './companionGameModes';
 import { fieldTimeISO, LIVE_ROUNDS_PATH, ROUND_CATALOG_PATH, STAFF_ROUNDS_PATH } from './FieldRoundsShared';
 
 const serverNow = '2026-11-16T18:00:00.000Z';
@@ -34,6 +35,11 @@ test('starts a staff-controlled round against its revision and reloads the offic
     } });
     render(<AdminFieldRounds request={request} />);
     expect(await screen.findByRole('link', { name: 'Hivefall sectors & winner controls' })).toHaveAttribute('href', 'https://app.usairsoftfield.com/#staff/tool/hivefall');
+    expect(screen.getByRole('link', { name: 'Open Barracks TV' })).toHaveAttribute('href', '/barracks-tv');
+    const eventTV = screen.getByRole('link', { name: 'Open Hivefall TV' });
+    expect(eventTV).toHaveAttribute('href', '/barracks-tv?event=hivefall');
+    expect(eventTV).toHaveAttribute('target', '_blank');
+    expect(eventTV).toHaveAccessibleDescription(/skips the sector board/);
     fireEvent.click(await screen.findByRole('button', { name: 'Start now' }));
 
     await screen.findByRole('button', { name: 'End round' });
@@ -82,6 +88,27 @@ test('writes a scheduled mode with official California time and both team respaw
             action: 'createGame', modeId: 'three-flag', title: 'Opening round', startsAt: '2026-11-16T18:35:00.000Z',
             staffControlled: true, camoSpawn: 'Alpha HQ', solidSpawn: 'Foxtrot HQ',
         }),
+    }));
+});
+
+test('switches a queued Countdown finale to Operation Hivefall without shortening the round to the objective timer', async () => {
+    const game = { ...scheduled, modeId: 'countdown' };
+    const onWrite = jest.fn(() => ({ ok: true, gameId: game.id }));
+    const request = mockStaffRequest({ current: () => [game], onWrite });
+    const finale = COMPANION_GAME_MODES.find(mode => mode.id === 'operation-hivefall');
+    const withFinale = (path, options) => path === ROUND_CATALOG_PATH
+        ? Promise.resolve({ ...catalog, sections: [...catalog.sections, { name: 'Additional formats', modes: [finale] }] })
+        : request(path, options);
+    render(<AdminFieldRounds request={withFinale} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit round' }));
+    const edit = within(screen.getByRole('form', { name: 'Edit Countdown' }));
+    fireEvent.change(edit.getByLabelText('Game mode'), { target: { value: 'operation-hivefall' } });
+    expect(edit.getByLabelText('Game name')).toHaveValue('Operation Hivefall');
+    fireEvent.click(edit.getByRole('button', { name: 'Save changes' }));
+    await screen.findByText('Round updated on the field schedule.');
+    expect(onWrite).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'updateGame', gameId: game.id, modeId: 'operation-hivefall', title: 'Operation Hivefall',
+        durationMinutes: 25, startsAt: game.startsAt,
     }));
 });
 

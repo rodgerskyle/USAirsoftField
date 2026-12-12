@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAppearance } from '../../Appearance';
 import wordmark from '../../assets/usairsoft-wide-logo-light.png';
 import shield from '../../assets/usairsoft-small-logo.png';
@@ -19,11 +19,14 @@ import { mountHivefallTV } from './hivefall-display';
 import { mountHiveSectorsTV } from './hive-sectors-display';
 import './FieldRounds.css';
 
-function soundScene({ briefingActive, hivefallActive, sectorsActive, roundMap, nextMap }) {
+const companionOrigin = 'https://app.usairsoftfield.com';
+
+function soundScene({ briefingActive, hivefallActive, sectorsActive, roundMap, nextMap, eventTV }) {
     if (briefingActive) return 'briefing';
     if (hivefallActive) return 'victory';
     if (sectorsActive) return 'hive';
-    return roundMap || nextMap ? 'briefing' : 'lobby';
+    if (roundMap || nextMap) return 'briefing';
+    return eventTV ? 'hive' : 'lobby';
 }
 
 function VotingDisplay({ poll, now }) {
@@ -48,13 +51,16 @@ function VotingDisplay({ poll, now }) {
 }
 
 export default function BarracksTV(props) {
-    if (new URLSearchParams(window.location.search).get('preview') === 'effects') {
+    const [params] = useSearchParams();
+    if (params.get('preview') === 'effects') {
         return <BarracksEffectsPreview />;
     }
-    return <LiveBarracksTV {...props} />;
+    const eventTV = params.get('event') === 'hivefall';
+    // Switching displays must also drop the previous screen's overlay and audio state.
+    return <LiveBarracksTV key={eventTV ? 'hivefall' : 'regular'} {...props} eventTV={eventTV} />;
 }
 
-function LiveBarracksTV({ request = requestPublicFieldTool }) {
+function LiveBarracksTV({ request = requestPublicFieldTool, eventTV }) {
     const logo = useAppearance()?.theme === 'dark' ? shield : wordmark;
     const { board, error, now, refresh } = useLiveFieldBoard(request);
     const display = useRef(null);
@@ -63,8 +69,8 @@ function LiveBarracksTV({ request = requestPublicFieldTool }) {
     const sectorReceiver = useRef(null);
     const soundHost = useRef(null);
     const sound = useRef(null);
-    const layers = useRef({ briefingActive: false, hivefallActive: false, sectorsActive: false });
-    const [{ briefingActive, hivefallActive, sectorsActive }, setLayers] = useState(layers.current);
+    const layers = useRef({ briefingActive: false, hivefallActive: false, eventTV });
+    const [{ briefingActive, hivefallActive, sectorsActive = false }, setLayers] = useState(layers.current);
     const [fullscreen, setFullscreen] = useState(false);
     const [fullscreenError, setFullscreenError] = useState('');
     const displayTime = error && board ? Date.parse(board.serverNow) : now;
@@ -105,18 +111,19 @@ function LiveBarracksTV({ request = requestPublicFieldTool }) {
     }, []);
 
     useEffect(() => {
-        const origin = 'https://app.usairsoftfield.com';
         const onCue = name => sound.current?.cue(name);
         const show = mountHivefallTV(winners.current, {
             request: options => request('/api/hivefall', options),
-            resolvePhoto: path => /^\/api\/hivefall\?photo=[\da-f-]+$/i.test(path) ? origin + path : null,
-            assetOrigin: origin,
+            resolvePhoto: path => /^\/api\/hivefall\?photo=[\da-f-]+$/i.test(path) ? companionOrigin + path : null,
+            assetOrigin: companionOrigin,
             onActiveChange: hivefallActive => updateLayers({ hivefallActive }),
             onCue,
         });
+        // The event display never subscribes to sector updates, even when another TV is showing them.
+        if (eventTV) return () => show.destroy();
         const sectors = mountHiveSectorsTV(sectorHost.current, {
             request: options => request('/api/hivefall/sectors', options),
-            assetOrigin: origin,
+            assetOrigin: companionOrigin,
             onActive: sectorsActive => updateLayers({ sectorsActive }),
             onCue,
         });
@@ -127,7 +134,7 @@ function LiveBarracksTV({ request = requestPublicFieldTool }) {
             sectors.destroy();
             show.destroy();
         };
-    }, [request, updateLayers]);
+    }, [request, updateLayers, eventTV]);
 
     useEffect(() => {
         function updateFullscreen() {
@@ -150,14 +157,18 @@ function LiveBarracksTV({ request = requestPublicFieldTool }) {
     }
 
     return (
-        <main className={'field-barracks tv-frame' + (hivefallActive ? ' hf-takeover-live' : sectorsActive ? ' hive-sectors-visible' : '')} data-briefing={briefingActive} ref={display}>
+        <main className={'field-barracks tv-frame' + (hivefallActive ? ' hf-takeover-live' : sectorsActive ? ' hive-sectors-visible' : '')}
+            data-event={eventTV ? 'hivefall' : undefined} data-briefing={briefingActive} ref={display}>
             <Helmet>
-                <title>USAW Barracks TV</title>
+                <title>{eventTV ? 'Operation Hivefall | USAW Barracks TV' : 'USAW Barracks TV'}</title>
                 <meta name="robots" content="noindex, nofollow" />
             </Helmet>
             <header className="field-barracks-header">
                 <Link className="field-barracks-brand" to="/" aria-label="US Airsoft home"><img src={logo} alt="" /></Link>
-                <h1>Barracks TV</h1>
+                <h1>{eventTV ? <>
+                    <img src={companionOrigin + '/assets/hivefall/emblem.svg'} width="48" height="48" alt="" />
+                    Operation Hivefall
+                </> : 'Barracks TV'}</h1>
                 <div className="field-barracks-controls">
                     <Link to="/leaderboard">Leaderboard</Link>
                     <button type="button" onClick={toggleFullscreen}>{fullscreen ? 'Exit full screen' : 'Full screen'}</button>
@@ -166,7 +177,7 @@ function LiveBarracksTV({ request = requestPublicFieldTool }) {
             </header>
             {fullscreenError && <p className="field-barracks-notice" role="status">{fullscreenError}</p>}
             <div ref={winners} hidden />
-            <div ref={sectorHost} hidden />
+            {!eventTV && <div ref={sectorHost} hidden />}
             <RoundBriefingDisplay request={request} onActiveChange={onBriefingChange} />
             <div hidden={briefingActive || sectorsActive || hivefallActive} className="tv-frame-board">
             <div className="tv-frame-content">
