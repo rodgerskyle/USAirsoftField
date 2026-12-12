@@ -75,7 +75,10 @@ export function walkOnAfterLogin(search, isAdmin) {
   return null;
 }
 
-export function returnToPlayerCheckIn({ playerId, date }, companion) {
-  if (companion) return 'https://app.usairsoftfield.com/#staff-check-in/player/' + encodeURIComponent(playerId) + '/' + date;
-  return '/admin/field/check-in?' + new URLSearchParams({ player: playerId, date });
+export function returnToPlayerCheckIn(selection, companion) {
+  const desk = companion ? 'https://app.usairsoftfield.com/#staff-check-in' : '/admin/field/check-in';
+  if (!selection) return desk;
+  const { playerId, date } = selection;
+  if (companion) return desk + '/player/' + encodeURIComponent(playerId) + '/' + date;
+  return desk + '?' + new URLSearchParams({ player: playerId, date });
 }
