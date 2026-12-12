@@ -31,6 +31,36 @@
 .field-barracks-break p { margin: .4rem 0 0; font-size: clamp(1rem, 2vw, 1.65rem); }
 .field-barracks-break strong { color: #ffcc81; font-variant-numeric: tabular-nums; font-size: clamp(3rem, 8vw, 8rem); line-height: 1; }
 
+.tv-skirmesh {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.6fr) auto;
+  align-items: center;
+  gap: .6em 1em;
+  margin-top: .55em;
+  padding: .55em .9em;
+  border: 1px solid #426287;
+  border-radius: .65rem;
+  background: linear-gradient(105deg, #192f48, #0b1626);
+  color: #fff;
+  font-size: clamp(1rem, 1.55vw, 4rem);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.tv-skirmesh span { display: block; margin-top: .18em; color: #cee0f4; }
+.tv-skirmesh-teams { display: grid; gap: .25em; }
+.tv-skirmesh-teams strong {
+  padding: .12em .6em;
+  border-radius: .3em;
+  text-align: center;
+  color: #0b1626;
+  background: #ffda59;
+}
+.tv-skirmesh-teams strong + strong { background: #8ac5ff; }
+@media (max-width: 800px) {
+  .tv-skirmesh { grid-template-columns: 1fr; }
+  .tv-skirmesh-teams { grid-template-columns: 1fr 1fr; }
+}
+
 .field-barracks-award {
   --award-ink: #b1d4ff;
   position: relative;

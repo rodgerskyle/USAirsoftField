@@ -115,6 +115,11 @@ function GuestChecklist({ entry, token, busy, load }) {
         </fieldset>
       </form>}
     </div>
+    <details>
+      <summary>What about Skirmesh wristbands?</summary>
+      <p>Bring your Skirmesh wristband if you have one. Everyone else gets a rental band at check-in, even players bringing their own gear. No extra signup is needed for this checklist.</p>
+      <p>Tap your band at your team’s registration station before each Skirmesh game. Return rental bands to staff before leaving.</p>
+    </details>
   </section>;
 }
 

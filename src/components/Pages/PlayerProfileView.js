@@ -502,7 +502,8 @@ export default function PlayerProfileView({ firebase, user, playerId, account = 
             </section>
             <RankProgress points={points} rank={rank} completedPrestiges={completedPrestiges} unavailable={rankProgressUnavailable} />
             {badgeEligible && !user.accountRemovedAt && (
-              <PlayerSkirmeshStats firebase={firebase} key={playerId} playerId={playerId} isOwner={authUser?.uid === playerId} />
+              <PlayerSkirmeshStats firebase={firebase} key={playerId} playerId={playerId} isOwner={authUser?.uid === playerId}
+                startSetup={account && requestedSection === 'skirmesh'} />
             )}
           </div>
         )}

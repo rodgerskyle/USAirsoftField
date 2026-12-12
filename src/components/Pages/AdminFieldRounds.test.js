@@ -990,3 +990,41 @@ test('clearing a candidate pin keeps its name until explicitly removed and prese
         body: expect.objectContaining({ action: 'updateSpawns', extendedPins: true, mapPins: { camoSecondary: pins.camoSecondary } }),
     }));
 });
+
+test('staff prepares Skirmesh on one selected round and can show or hide the registration reminder', async () => {
+    const other = { ...scheduled, id: 'c92cb5f1-47d7-4788-8e1f-40ac0ab72812', title: 'Next game' };
+    const board = { isStaff: true, serverNow, games: [scheduled, other], skirmeshPrep: {},
+        skirmeshBands: { needed: 6, rental: 7, own: 10, returned: 0, available: 93 } };
+    const writes = [];
+    const request = jest.fn(async (path, options) => {
+        if (path === ROUND_CATALOG_PATH) return catalog;
+        if (options.method !== 'POST') return { ...board };
+        const { body } = options;
+        writes.push(body);
+        const prepRevision = body.prepRevision + 1;
+        board.skirmeshPrep[body.gameId] = { ...body, revision: prepRevision };
+        board.skirmeshReminder = body.tv === 'show' ? { gameId: body.gameId, until: '2026-11-16T18:10:00.000Z' } : null;
+        return { ok: true, gameId: body.gameId, prepRevision };
+    });
+    render(<AdminFieldRounds request={request} />);
+    const panel = within(await screen.findByRole('region', { name: 'Run the next round' }));
+    fireEvent.click(panel.getByText('Skirmesh setup'));
+    const enabled = panel.getByLabelText('Use Skirmesh for this round');
+    expect(enabled).not.toBeChecked();
+    fireEvent.click(enabled);
+    expect(panel.getByText(/6 need a band/)).toBeVisible();
+    fireEvent.change(panel.getByLabelText(/Skirmesh game name/), { target: { value: 'Map A' } });
+    fireEvent.click(panel.getByLabelText('Game loaded in Skirmesh'));
+    fireEvent.click(panel.getByLabelText('Hub and stations tested'));
+    fireEvent.click(panel.getByRole('button', { name: /Show registration on TV/ }));
+    const hide = await panel.findByRole('button', { name: 'Hide TV reminder' });
+    await waitFor(() => expect(hide).toBeEnabled());
+    expect(writes).toEqual([{ action: 'saveSkirmeshPrep', gameId: scheduled.id, revision: scheduled.revision,
+        prepRevision: 0, enabled: true, configLabel: 'Map A', checks: ['game', 'devices'], tv: 'show' }]);
+    fireEvent.click(hide);
+    await panel.findByRole('button', { name: 'Show registration on TV' });
+    expect(writes[1]).toEqual({ ...writes[0], prepRevision: 1, tv: 'hide' });
+    fireEvent.change(panel.getByRole('combobox'), { target: { value: other.id } });
+    expect(enabled).not.toBeChecked();
+    expect(panel.getByLabelText(/Skirmesh game name/)).toHaveValue('');
+});

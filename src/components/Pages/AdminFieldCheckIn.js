@@ -17,7 +17,10 @@ import MemberWaiverSync from './MemberWaiverSync';
 import { RoundParticipation } from './RoundParticipation';
 import { checkInRentalLink } from '../constants/groupRentalLink';
 import { checkInSelection, renewalFromCheckIn } from '../constants/checkInHandoff';
+import { bindCheckInWristbands } from './check-in-wristbands';
+import { wristbandLabel } from './skirmesh-wristbands';
 import './AdminFieldCheckIn.css';
+import './skirmesh-wristbands.css';
 
 const path = '/api/game-day-check-in';
 const sides = { camo: 'Camo', solid: 'Solid' };
@@ -61,6 +64,7 @@ function putResult(board, data) {
   const previousPlayers = sameDay && rosterVersion === board.rosterVersion ? board.players : [];
   const current = sameDay && rosterVersion === board?.rosterVersion ? board : null;
   return { date, counts, balance, classifications, rosterVersion, players: data.players ?? previousPlayers,
+    wristbands: data.wristbands,
     playingCounts: data.playingCounts || current?.playingCounts,
     playingBalance: data.playingBalance || current?.playingBalance,
     playingClassifications: data.playingClassifications || current?.playingClassifications,
@@ -79,6 +83,7 @@ function assignmentMessage({ outcome, player }) {
 const checkInSections = [
   ['admin-checkin-waiting', 'Finish later'],
   ['admin-checkin-arrivals', 'Arriving groups'],
+  ['skirmesh-wristband-title', 'Wristbands'],
   ['admin-checkin-roster', 'Roster'],
   ['admin-checkin-talent', 'Team balance'],
 ];
@@ -191,7 +196,7 @@ function admissionTime(stamp) {
   }).format(value) : '';
 }
 
-function SelectedPlayer({ player, date, suggestion, projectedCounts, working, rentalRequested, onRentalChange, onAssessment, onPreference, onAssign, request, onWaiver, onRetry, onRename, onNext, onRound, onPause, rapid, nextStop }) {
+function SelectedPlayer({ player, date, suggestion, projectedCounts, working, rentalRequested, onRentalChange, onAssessment, onPreference, onAssign, request, onWaiver, onRetry, onRename, onNext, onRound, onPause, rapid, nextStop, wristbandAction }) {
   const { side, membershipStatus, experienceBand, assignedExperienceBand, canSetExperience, gamesLogged } = player;
   const heading = useRef(null);
   useEffect(() => { heading.current?.focus(); }, [player.playerId]);
@@ -254,6 +259,7 @@ function SelectedPlayer({ player, date, suggestion, projectedCounts, working, re
         Open rental form after check-in
       </label>}
       {side && <p className="admin-checkin__destination">{deskSide(side)}{admissionTime(player.checkedInAt)}{nextStop && <> · Next stop · <strong>{nextStop}</strong></>}</p>}
+      {side && wristbandAction}
       <div className="admin-checkin__buttons admin-checkin__decisions">
         <div className={side ? 'admin-checkin__move' : 'admin-checkin__team-actions'}>
           {choices.map(choice => (
@@ -277,6 +283,10 @@ function SelectedPlayer({ player, date, suggestion, projectedCounts, working, re
 
 export default function AdminFieldCheckIn({ request }) {
   const [board, setBoard] = useState(null);
+  const bandRoot = useRef(null);
+  const bandDesk = useRef(null);
+  const [bands, setBands] = useState(null);
+  const [rapidPlayer, setRapidPlayer] = useState(null);
   const [selected, setSelected] = useState(null);
   const [rentalRequested, setRentalRequested] = useState(false);
   const [matches, setMatches] = useState([]);
@@ -346,6 +356,7 @@ export default function AdminFieldCheckIn({ request }) {
   useEffect(() => {
     const controller = new AbortController();
     lifecycle.current = controller;
+    bandDesk.current = bindCheckInWristbands(bandRoot.current, { request, signal: controller.signal, onChange: setBands });
     void refreshRoster();
     const poll = window.setInterval(() => { if (!document.hidden) void refreshRoster(); }, 15000);
     return () => {
@@ -354,7 +365,9 @@ export default function AdminFieldCheckIn({ request }) {
       refreshCall.current = null;
       operation.current = null;
     };
-  }, [refreshRoster]);
+  }, [refreshRoster, request]);
+
+  useEffect(() => { bandDesk.current?.update(board); }, [board]);
 
   useEffect(() => {
     if (working) return;
@@ -451,6 +464,7 @@ export default function AdminFieldCheckIn({ request }) {
 
   function resetLookup() {
     arrival.current = { rapid: false, holdId: null };
+    setRapidPlayer(null);
     clearReturnSelection();
     setRentalRequested(false);
     setSelected(null);
@@ -461,6 +475,7 @@ export default function AdminFieldCheckIn({ request }) {
   }
 
   async function loadLookup(signal, input, guest, expectedGroupDate, expectedPlayerId) {
+    setRapidPlayer(null);
     setWalkOnWaiverQuery(null);
     setSelected(null);
     setMatches([]);
@@ -479,6 +494,7 @@ export default function AdminFieldCheckIn({ request }) {
       if (data.player) {
         if (arrival.current.rapid && data.player.side) {
           resetLookup();
+          setRapidPlayer({ player: data.player, date: data.date, rosterVersion: data.rosterVersion });
           setStatus(data.player.displayName + ' already checked in · ' + deskSide(data.player.side) + admissionTime(data.player.checkedInAt) + '. Ready for the next card.');
           return;
         }
@@ -663,6 +679,7 @@ export default function AdminFieldCheckIn({ request }) {
         }
         if (arrival.current.rapid && data.player?.side && !rentalRequested) {
           nextPlayer();
+          setRapidPlayer({ player: data.player, date: data.date, rosterVersion: data.rosterVersion });
           setStatus(assignmentMessage(data) + ' ' + deskSide(data.player.side) + admissionTime(data.player.checkedInAt) + ' · Next stop · Barracks for briefing. Ready for the next card.');
           return;
         }
@@ -804,11 +821,21 @@ export default function AdminFieldCheckIn({ request }) {
     (roundTrigger.current?.isConnected ? roundTrigger.current : rosterHeading.current)?.focus();
   }
 
+  function wristbandAction(player, locked = false) {
+    const label = wristbandLabel(bands, player.playerId);
+    return label && <button type="button" className="btn btn-outline-primary admin-checkin__wristband"
+      aria-label={`Skirmesh wristband for ${player.displayName} · ${label}`}
+      disabled={locked || checkInLocked} onClick={() => bandDesk.current?.open(player.playerId)}>
+      Wristband · {label}
+    </button>;
+  }
+
   function rosterActions(player) {
     const editing = rosterEdit?.player.playerId === player.playerId;
     const disabled = checkInLocked || !board.rosterVersion;
     return <>
       <div className="admin-checkin__row-actions">
+        {wristbandAction(player)}
         <button type="button" className="btn btn-outline-primary" disabled={disabled} onClick={event => openRound(player, event.currentTarget)}
           aria-label={`Round status and Battle Buddy for ${player.displayName}`}>Round &amp; buddy</button>
         {player.membershipStatus === 'guest' && <button className="btn btn-outline-primary" type="button" disabled={disabled}
@@ -819,6 +846,7 @@ export default function AdminFieldCheckIn({ request }) {
       {editing && (rosterEdit.action === 'removePlayer' ?
         <section aria-label="Confirm player removal" className="admin-checkin__clear-confirmation">
           <h3>Remove {rosterEdit.player.displayName} from today’s {sides[rosterEdit.player.side]} roster?</h3>
+          <p>Any rental wristband stays checked out until staff record its return.</p>
           <div className="admin-checkin__buttons">
             <button type="button" className="btn btn-outline-secondary" autoFocus disabled={working} onClick={() => setRosterEdit(null)}>Cancel</button>
             <button type="button" className="btn btn-danger" disabled={working} onClick={() => saveRosterEdit()}>Confirm removal</button>
@@ -930,10 +958,13 @@ export default function AdminFieldCheckIn({ request }) {
               }}>Find a waiver</button>}
           </div>
           {status && <p className="admin-checkin__status" role="status">{selected?.admittedAtAnotherDesk ? selected.player.displayName + ' was checked in at another desk.' : status}</p>}
+          {rapidPlayer && status && !selected && rapidPlayer.date === board?.date &&
+            rapidPlayer.rosterVersion === board?.rosterVersion && wristbandAction(rapidPlayer.player)}
           {error && <p className="alert alert-danger" role="alert">{error}</p>}
           {matches.length > 0 && <><PlayerRows players={matches} onSelect={input => lookup({ ...input, ...(arrival.current.rapid && { deskScan: true }) })} disabled={checkInLocked} />
             <button className="btn btn-outline-secondary" type="button" disabled={checkInLocked} onClick={nextPlayer}>Back to search</button></>}
           {selected && <SelectedPlayer player={visibleSelection} date={selected.date} rentalRequested={rentalRequested} onRentalChange={setRentalRequested} suggestion={recommendation} projectedCounts={recommendation && projectedTeamCounts(board, recommendation.side, 1)} working={checkInLocked} request={request} onRound={event => openRound(selected.player, event.currentTarget)}
+            wristbandAction={wristbandAction(visibleSelection)}
             onPreference={preferredSide => setSelected(current => current && { ...current, preferredSide })}
             onPause={pauseVisit} rapid={arrival.current.rapid} nextStop={selected.nextStop} onWaiver={match => verifySelected(match.ref)} onRetry={() => verifySelected()} onAssessment={updateAssessment} onAssign={assign} onRename={renameWalkOn} onNext={nextPlayer} />}
           {walkOnWaiverQuery !== null && !selected && <section id="admin-checkin-waiver-search" aria-labelledby="admin-checkin-waiver-title">
@@ -945,6 +976,7 @@ export default function AdminFieldCheckIn({ request }) {
           <FieldSectionLinks label="Check-in sections" items={checkInSections} />
           <DeskWaiting request={request} ticket={pausedTicket} disabled={checkInLocked} onResume={resumeVisit} revision={checkInRevision} />
           <StaffGroupLookup request={request} board={board} onSelect={lookup} disabled={working || Boolean(clearConfirmation || rosterEdit)}
+            wristbandAction={wristbandAction}
             rosterVersion={board?.rosterVersion} checkInRevision={checkInRevision} onWorking={setGroupWorking}
             onBoardRead={acceptGroupBoard} onAssigned={result => {
               acceptGroupBoard(result);
@@ -952,6 +984,8 @@ export default function AdminFieldCheckIn({ request }) {
             }} />
 
         </section>
+        <div className="admin-checkin__roster-column">
+        <div ref={bandRoot} />
         <section className="admin-checkin__card" aria-labelledby="admin-checkin-roster">
           <div className="admin-checkin__heading">
             <h2 id="admin-checkin-roster" ref={rosterHeading} tabIndex={-1}>Check-in roster</h2>
@@ -974,6 +1008,7 @@ export default function AdminFieldCheckIn({ request }) {
             <section className="admin-checkin__clear-confirmation" aria-labelledby="admin-checkin-clear-title" aria-describedby="admin-checkin-clear-description">
               <h3 id="admin-checkin-clear-title">Clear today’s check-ins?</h3>
               <p id="admin-checkin-clear-description">Clear every Camo and Solid check-in for today and start over with an empty roster.</p>
+              <p>Rental wristbands stay checked out until staff record their returns.</p>
               <div className="admin-checkin__buttons">
                 <button className="btn btn-outline-secondary" type="button" ref={cancelClear}
                   disabled={working} onClick={dismissClearConfirmation}>
@@ -992,6 +1027,7 @@ export default function AdminFieldCheckIn({ request }) {
           {players.length < (board?.counts?.total ?? 0) && <p>Showing the latest {players.length} of {board.counts.total} check-ins.</p>}
           {players.length > 0 && <PlayerRows players={players} onSelect={lookup} checkedIn disabled={checkInLocked} rowActions={rosterActions} />}
         </section>
+        </div>
       </div>
       <TeamTalent board={board} />
       <MemberWaiverSync request={request} />

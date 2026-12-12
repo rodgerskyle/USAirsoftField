@@ -52,7 +52,7 @@ const linked = {
     lastPlayed: '2026-12-06', actions: { 'New objective': 5, Capture: 0 },
   },
 };
-function ownerDesk(results, publicResult = response(pending)) {
+function ownerDesk(results, publicResult = response(pending), startSetup = false) {
   const user = { uid: firstId, getIdToken: jest.fn(async () => 'fixture') };
   let authState;
   const firebase = { auth: { currentUser: user, onAuthStateChanged(cb) { authState = cb; return () => {}; } } };
@@ -62,7 +62,7 @@ function ownerDesk(results, publicResult = response(pending)) {
     privateRequests.push([url, options]);
     return results.shift();
   });
-  const view = render(<PlayerSkirmeshStats playerId={firstId} isOwner firebase={firebase} />);
+  const view = render(<PlayerSkirmeshStats playerId={firstId} isOwner firebase={firebase} startSetup={startSetup} />);
   const requests = () => privateRequests.map(([, options]) => options.body ? JSON.parse(options.body) : options.method);
   function signOut() {
     firebase.auth.currentUser = null;
@@ -87,6 +87,10 @@ test('previews a callsign, requires confirmation, shows dynamic private totals a
   expect(screen.queryByText('New objective')).toBeNull();
   click('Confirm callsign');
   expect(await screen.findByText('New objective')).toBeVisible();
+  expect(screen.getByText('Callsign saved')).toBeVisible();
+  expect(screen.getByText(/Totals can take up to 5 minutes/)).toBeVisible();
+  expect(screen.getByText('Verified USAW field totals')).toBeVisible();
+  expect(screen.getByLabelText('Actions across all games')).toHaveTextContent('New objective5Capture0');
   expect(screen.getByText('-14')).toBeVisible();
   expect(screen.getByText('Dec 6, 2026')).toBeVisible();
   expect(screen.getByText('1,200')).toBeVisible();
@@ -105,6 +109,21 @@ test('previews a callsign, requires confirmation, shows dynamic private totals a
     expect(options).toMatchObject({ headers: { Authorization: 'Bearer fixture' }, credentials: 'omit', redirect: 'error', cache: 'no-store' });
     expect(options.body || '').not.toContain(firstId);
   }
+});
+
+test('Player Hub setup focuses the owner panel, explains all wristbands and leaves registration separate', async () => {
+  const desk = ownerDesk([response(unlinked)], response(pending), true);
+  expect(await screen.findByRole('textbox', { name: 'Skirmesh callsign' })).toBeVisible();
+  expect(screen.getByRole('region', { name: 'Skirmesh stats' })).toHaveFocus();
+  expect(screen.getByText('USAirsoft')).toBeVisible();
+  expect(screen.getByText('Optional callsign setup')).toBeVisible();
+  expect(screen.queryByText(/Last checked/)).toBeNull();
+  expect(screen.queryByRole('definition')).toBeNull();
+  fireEvent.click(screen.getByText('Wristbands & game registration'));
+  expect(screen.getByText(/Everyone without one gets a rental band/)).toBeVisible();
+  expect(screen.getByText('Before each Skirmesh game')).toBeVisible();
+  expect(screen.getByText(/return your rental band/)).toBeVisible();
+  expect(desk.requests()).toEqual(['GET']);
 });
 
 test('does not disclose private data after sign-out or to a switched viewer', async () => {
@@ -149,6 +168,8 @@ test('asks for a new confirmation after a clan change and rejects a stale save',
     response(null, 409), response(unlinked),
   ]);
   await screen.findByText(/Please check your Skirmesh details again/);
+  expect(screen.getByText('Check your callsign')).toBeVisible();
+  expect(screen.queryByText(/Last checked/)).toBeNull();
   expect(screen.getByText('No clan')).toBeVisible();
   expect(screen.queryByText('New objective')).toBeNull();
   click('Confirm callsign');
@@ -249,6 +270,10 @@ test('requires a matching revision to replace the saved identity and handles zer
   expect(screen.queryByText('New objective')).toBeNull();
   click('Confirm callsign');
   await screen.findByText(/No games recorded yet/);
+  expect(screen.getByText('Callsign saved')).toBeVisible();
+  expect(screen.getByText('No verified USAW field results yet.')).toBeVisible();
+  expect(screen.queryByText('Actions across all games')).toBeNull();
+  expect(screen.getAllByRole('definition')).toHaveLength(2);
   expect(desk.requests()[2]).toEqual({ action: 'confirm', revision: 'first', callSign: 'Scout', clanTag: null });
   expect(screen.queryByText('Blue Star')).toBeNull();
 });

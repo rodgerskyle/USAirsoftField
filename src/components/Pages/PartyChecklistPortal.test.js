@@ -42,6 +42,10 @@ test('a guest opens the same website waiver and saves a personal rental decision
   expect(url).toBe(endpoint);
   expect(options).toMatchObject({ method: 'GET', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', redirect: 'error', headers: { Authorization: 'Party ' + guest } });
   expect(screen.getByRole('link', { name: 'Open player waiver' })).toHaveAttribute('href', '/waiver#party/' + guest);
+  fireEvent.click(screen.getByText('What about Skirmesh wristbands?'));
+  expect(screen.getByText(/Everyone else gets a rental band/)).toBeVisible();
+  expect(screen.getByText(/before each Skirmesh game/)).toBeVisible();
+  expect(fetch).toHaveBeenCalledTimes(1);
   expect(screen.queryByText('Add guest')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('radio', { name: 'Yes, we need rental gear' }));
   fireEvent.click(screen.getByRole('button', { name: 'Save gear choice' }));

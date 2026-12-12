@@ -4,6 +4,7 @@ import { onValue } from 'firebase/database';
 
 import { withFirebase } from '../Firebase';
 import { getPlayerDisplayNames } from '../constants/playerDisplayNames';
+import { WAIVER } from '../constants/roles';
 import { profileRank, usePlayerPrestige } from '../constants/playerPrestige';
 import { teamPagePath, usePlayerTeam } from '../constants/teamDirectory';
 import rankImages from '../constants/rankimgs';
@@ -11,6 +12,7 @@ import rankNames from '../constants/ranks';
 import { PrestigeEmblem } from './PlayerPrestige';
 import { PlayerRoundCard } from './RoundParticipation';
 import { PlayerGameDayRecap } from './PlayerGameDayRecap';
+import { getSkirmeshSummary } from './PlayerSkirmeshStats';
 
 const numberFormat = new Intl.NumberFormat('en-US');
 
@@ -30,6 +32,7 @@ function playerRecord(record) {
     username: readText(record.username),
     team: readText(record.team),
     renewal: readText(record.renewal),
+    showSkirmesh: !record.roles?.[WAIVER],
     points: count(record.points),
     wins: count(record.wins),
     losses: count(record.losses),
@@ -79,7 +82,27 @@ function usePlayerAccount(firebase) {
   return account && account.uid !== firebase.auth.currentUser?.uid ? undefined : account;
 }
 
-function PlayerCard({ account }) {
+function SkirmeshStatus({ auth, uid }) {
+  const [status, setStatus] = useState(auth.currentUser?.getIdToken ? '' : null);
+  useEffect(() => {
+    if (!auth.currentUser?.getIdToken) return;
+    const request = new AbortController();
+    getSkirmeshSummary(auth, uid, request.signal)
+      .then(value => { if (!request.signal.aborted) setStatus(value); })
+      .catch(() => { if (!request.signal.aborted) setStatus(null); });
+    return () => request.abort();
+  }, [auth, uid]);
+  const label = status === 'saved' ? 'Callsign saved' : status === 'review' ? 'Check your callsign' :
+    status === 'unlinked' ? 'No callsign saved' : status === null ? 'Status unavailable' : 'Checking…';
+  return <div className="ph-player-meta ph-actions">
+    <span aria-live="polite"><strong>Skirmesh</strong> · {label}</span>
+    <Link className="ph-button ph-button-secondary" to="/account?section=skirmesh">
+      {status === 'saved' ? 'View my Skirmesh stats' : status === 'review' ? 'Review callsign' : 'Set up Skirmesh'}
+    </Link>
+  </div>;
+}
+
+function PlayerCard({ account, auth }) {
   const { record } = account;
   const { record: prestige } = usePlayerPrestige(account.uid);
   const { team } = usePlayerTeam(record ? account.uid : null, record?.team);
@@ -124,6 +147,7 @@ function PlayerCard({ account }) {
               {record.renewal && <div><dt>Membership renewal</dt><dd>{record.renewal}</dd></div>}
             </dl>
           )}
+          {record.showSkirmesh && <SkirmeshStatus key={account.uid} uid={account.uid} auth={auth} />}
         </>
       ) : <p role="status">Your player stats are currently unavailable.</p>}
     </section>
@@ -138,7 +162,7 @@ function PlayerHubAccount({ firebase }) {
   }
   if (account) return (
     <>
-      <PlayerCard account={account} />
+      <PlayerCard account={account} auth={firebase.auth} />
       <PlayerRoundCard key={'round-' + account.uid} firebase={firebase} uid={account.uid} />
       <PlayerGameDayRecap key={account.uid} firebase={firebase} playerId={account.uid} />
     </>

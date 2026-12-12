@@ -240,3 +240,31 @@
 @media (max-width: 420px) {
   .round-lineup-desk .lineup-teams { grid-template-columns: minmax(0, 1fr); }
 }
+.round-skirmesh {
+  border: 1px solid var(--desk-line);
+  border-radius: .7rem;
+  overflow-wrap: anywhere;
+  color: var(--desk-text);
+  background: var(--desk-inset);
+  padding: 0 .9rem;
+}
+.round-skirmesh summary { padding: .75rem 0; font-weight: 700; cursor: pointer; }
+.round-skirmesh [data-progress] { margin-inline-start: .5rem; font-size: .9rem; font-weight: 500; }
+.round-skirmesh fieldset, .round-skirmesh [data-steps] { min-width: 0; border: 0; padding: 0; margin: 0; display: grid; gap: .65rem; }
+.round-skirmesh fieldset { padding-bottom: .9rem; }
+.round-skirmesh p { margin: 0; font-size: .94rem; line-height: 1.45; }
+.round-skirmesh [data-bands], .round-skirmesh [data-revised] { font-weight: 700; }
+.round-skirmesh [data-revised] { color: var(--desk-error); }
+.round-skirmesh label:not(.field) {
+  display: flex; align-items: center; gap: .6rem; margin: 0; cursor: pointer; font-weight: 600; min-height: 46px;
+}
+.round-skirmesh input[type="checkbox"] { flex: 0 0 auto; width: 1.25rem; height: 1.25rem; margin: 0; }
+.round-skirmesh input:focus-visible { outline: 3px solid var(--desk-focus); outline-offset: 2px; }
+.round-skirmesh input[type="text"] {
+  border: 1px solid var(--desk-line); border-radius: .45rem; background: var(--desk-surface);
+  color: var(--desk-text); padding: .55rem .7rem; width: 100%; min-width: 0; box-sizing: border-box; font-size: 1rem; min-height: 46px;
+}
+.round-skirmesh-list { display: grid; gap: .5rem; grid-template-columns: repeat(auto-fit,minmax(min(100%,15rem),1fr)); }
+.round-skirmesh-list label { background: var(--desk-surface); padding: .4rem .65rem; border-radius: .45rem; border-inline-start: 5px solid var(--desk-line); }
+.round-skirmesh-list [data-team="camo"] { border-color: var(--desk-yellow); }
+.round-skirmesh-list [data-team="solid"] { border-color: var(--desk-blue); }

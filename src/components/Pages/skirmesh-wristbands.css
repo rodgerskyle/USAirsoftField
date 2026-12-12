@@ -1,0 +1,76 @@
+.swb-desk {
+  --swb-text: var(--usaw-text, var(--ink, #172335));
+  --swb-line: var(--usaw-line, var(--line, #ccd6e1));
+  --swb-surface: var(--usaw-surface, var(--card, #fff));
+  --swb-inset: var(--usaw-page-bg, var(--bg, #f0f4f8));
+  --swb-focus: var(--usaw-focus, #1767ae);
+  --swb-error: #a21a32;
+  display: grid;
+  gap: .8rem;
+  min-width: 0;
+  padding: clamp(.8rem, 2vw, 1.25rem);
+  color: var(--swb-text);
+  background: var(--swb-surface);
+  border: 1px solid var(--swb-line);
+  border-radius: .9rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+:is(.night-mode, [data-bs-theme="dark"]) .swb-desk {
+  --swb-error: #ffadbc;
+  --swb-focus: #aed9ff;
+}
+.swb-desk [hidden], .swb-desk p:empty { display: none; }
+.swb-desk :is(h2, h3, p) { margin: 0; }
+.swb-desk h2 { font-size: clamp(1.15rem, 3vw, 1.55rem); scroll-margin-top: 6rem; }
+.swb-desk h3 { font-size: 1.2rem; }
+.swb-desk :is(.swb-bar, .swb-buttons) { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; min-width: 0; }
+.swb-desk .swb-bar { justify-content: space-between; }
+.swb-desk .swb-counts, .swb-desk .swb-editor, .swb-desk .swb-notice {
+  padding: .75rem;
+  background: var(--swb-inset);
+  border-radius: .65rem;
+}
+.swb-desk .swb-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr));
+  gap: .6rem;
+  font-size: .875rem;
+  line-height: 1.3;
+}
+.swb-desk .swb-counts strong {
+  display: block;
+  font-size: 1.35rem;
+  font-variant-numeric: tabular-nums;
+}
+.swb-desk :is(.swb-body, .swb-editor, label) { display: grid; min-width: 0; gap: .75rem; }
+.swb-desk .swb-error { color: var(--swb-error); }
+.swb-desk .swb-hint, .swb-desk small { font-size: .92rem; }
+.swb-desk .swb-list > .swb-bar { border-top: 1px solid var(--swb-line); padding: .7rem 0; }
+.swb-desk .swb-list > button { margin-bottom: .7rem; }
+.swb-desk .swb-name { flex: 1 1 11rem; min-width: 0; }
+.swb-desk .swb-name[data-side] { padding-left: .6rem; border-left: 4px solid #357cd7; }
+.swb-desk .swb-name[data-side="camo"] { border-color: #dbad15; }
+.swb-desk .swb-name small { display: block; margin-top: .125rem; }
+.swb-desk .swb-editor label { margin: 0; gap: .25rem; font-weight: 650; }
+.swb-desk :is(button, input) {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: .55rem .75rem;
+  border-radius: .5rem;
+  background: var(--swb-surface);
+  color: var(--swb-text);
+  border: 1px solid var(--swb-line);
+  line-height: 1.25;
+  text-transform: none;
+}
+.swb-desk input { width: 100%; font-size: 1rem; }
+.swb-desk input::placeholder { color: inherit; opacity: .75; }
+.swb-desk button { font: inherit; font-size: .925rem; font-weight: 700; cursor: pointer; white-space: normal; }
+.swb-desk button:is(.swb-primary, [aria-pressed="true"]) { color: #fff; background: #164674; border-color: #164674; }
+.swb-desk :is(button, input, h2, h3):focus-visible { outline: 3px solid var(--swb-focus); outline-offset: 2px; }
+.swb-desk button:disabled { opacity: .55; cursor: default; }
+.swb-desk button:enabled:hover { box-shadow: inset 0 0 0 1px currentColor; }

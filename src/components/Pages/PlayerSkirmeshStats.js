@@ -60,7 +60,11 @@ function validLink(data, preview) {
     p.actions && typeof p.actions === 'object' && !Array.isArray(p.actions) && Object.values(p.actions).every(counted);
 }
 
-async function requestLink(auth, playerId, body, signal) {
+export function getSkirmeshSummary(auth, playerId, signal) {
+  return requestLink(auth, playerId, null, signal, true);
+}
+
+async function requestLink(auth, playerId, body, signal, summary = false) {
   const user = auth?.currentUser;
   function checkOwner() {
     if (signal.aborted || !user || user.uid !== playerId || auth.currentUser !== user) {
@@ -72,7 +76,7 @@ async function requestLink(auth, playerId, body, signal) {
   checkOwner();
   const headers = { Accept: 'application/json', Authorization: 'Bearer ' + token };
   if (body) headers['Content-Type'] = 'application/json';
-  const response = await fetch(privateLink, {
+  const response = await fetch(privateLink + (summary ? '?summary=1' : ''), {
     headers, method: body ? 'POST' : 'GET', ...(body && { body: JSON.stringify(body) }),
     credentials: 'omit', cache: 'no-store', redirect: 'error', signal,
   });
@@ -84,8 +88,20 @@ async function requestLink(auth, playerId, body, signal) {
     failure.unconfigured = data?.code === 'unconfigured';
     throw failure;
   }
+  if (summary) return ['saved', 'review', 'unlinked'].includes(data?.status) ? data.status : null;
   if (!validLink(data, body?.action === 'preview')) throw new Error('Invalid link record');
   return data;
+}
+
+export function SkirmeshGameDay() {
+  return <details className="sk-game-day">
+    <summary>Wristbands &amp; game registration</summary>
+    <ol>
+      <li><strong>At check-in</strong> show your own Skirmesh wristband. Everyone without one gets a rental band, even if you bring your own gear.</li>
+      <li><strong>Before each Skirmesh game</strong> tap your wristband at your team’s registration station. Camo is yellow and Solid is blue. Saving a callsign here is optional and won’t register you for a game.</li>
+      <li><strong>Before you leave</strong> return your rental band to staff.</li>
+    </ol>
+  </details>;
 }
 
 function Callsign({ identity }) {
@@ -95,26 +111,35 @@ function Callsign({ identity }) {
   </div>;
 }
 
-function PersonalTotals({ player }) {
+function PersonalTotals({ player, checkedAt }) {
+  const actions = Object.entries(player.actions).sort(([a, x], [b, y]) => y - x || a.localeCompare(b));
   return <>
     <Callsign identity={player} />
-    <p className="player-profile__muted">All Skirmesh games · {player.lastPlayed
-      ? <>Last played <time dateTime={player.lastPlayed}>{utcDate.format(new Date(player.lastPlayed))}</time></>
-      : 'No games recorded yet'}</p>
-    <dl className="player-profile__stats">
+    <p className="player-profile__muted">Private · All Skirmesh games
+      {player.gamesPlayed === 0 ? ' · No games recorded yet' : player.lastPlayed &&
+        <> · Last played <time dateTime={player.lastPlayed}>{utcDate.format(new Date(player.lastPlayed))}</time></>}</p>
+    <dl className="player-profile__stats sk-profile__totals" aria-label="All Skirmesh games">
       <div><dt>Skirmesh points</dt><dd>{numberFormat.format(player.points)}</dd></div>
       <div><dt>Games played</dt><dd>{numberFormat.format(player.gamesPlayed)}</dd></div>
-      {Object.entries(player.actions).map(([label, value]) =>
-        <div key={label}><dt>{label}</dt><dd>{numberFormat.format(value)}</dd></div>)}
     </dl>
+    {actions.length > 0 && <>
+      <h4 className="sk-profile__verified">Actions across all games</h4>
+      <dl className="player-profile__stats" aria-label="Actions across all games">
+        {actions.map(([label, value]) =>
+          <div key={label}><dt>{label}</dt><dd>{numberFormat.format(value)}</dd></div>)}
+      </dl>
+    </>}
+    <p className="player-profile__muted">Last checked <time dateTime={checkedAt.toISOString()}>
+      {checkedAt.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}
+    </time> · Totals can take up to 5 minutes to refresh.</p>
   </>;
 }
 
-const missing = 'Check your current callsign and make sure US Airsoft World is your home field in Skirmesh.';
+const missing = 'Check your current callsign and select USAirsoft (US Airsoft World) as your home field in Skirmesh.';
 const unavailable = 'Skirmesh is temporarily unavailable. Please try again later.';
 const unconfigured = 'USAW is setting up the Skirmesh connection. Please check back soon.';
 
-function SkirmeshAccountLink({ auth, playerId }) {
+function SkirmeshAccountLink({ auth, playerId, startSetup }) {
   const [record, setRecord] = useState(null);
   const [callSign, setCallSign] = useState('');
   const [candidate, setCandidate] = useState(null);
@@ -122,6 +147,7 @@ function SkirmeshAccountLink({ auth, playerId }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const active = useRef(null);
+  const initialSetup = useRef(startSetup);
 
   const run = useCallback(async (body, previousRevision) => {
     if (active.current) return;
@@ -139,10 +165,12 @@ function SkirmeshAccountLink({ auth, playerId }) {
         setStage('confirm');
         return;
       }
-      setRecord(result);
+      const openEditor = result.status === 'not_found' || (initialSetup.current && result.status === 'unlinked');
+      initialSetup.current = false;
+      setRecord(result.status === 'linked' ? { ...result, checkedAt: new Date() } : result);
       setCallSign(result.player?.callSign || result.callSign || '');
       setCandidate(result.status === 'reconfirm' ? result : null);
-      setStage(result.status === 'reconfirm' ? 'confirm' : result.status === 'not_found' ? 'edit' : '');
+      setStage(result.status === 'reconfirm' ? 'confirm' : openEditor ? 'edit' : '');
     } catch (failure) {
       if (request.signal.aborted) return;
       if (failure.status === 409 || !body || [401, 403].includes(failure.status)) {
@@ -191,6 +219,7 @@ function SkirmeshAccountLink({ auth, playerId }) {
   const signedIn = auth?.currentUser?.uid === playerId;
   const saved = Boolean(record?.revision);
   const setup = record?.status === 'unconfigured';
+  const review = ['reconfirm', 'not_found'].includes(record?.status);
   const linkText = saved ? 'Change callsign' : 'Link my Skirmesh account';
   function changeStage(next) {
     setCandidate(null);
@@ -199,8 +228,12 @@ function SkirmeshAccountLink({ auth, playerId }) {
   }
   return (
     <div className="player-profile__skirmesh-link" aria-busy={busy}>
-      {stage !== 'player-required' && <p className="player-profile__muted">Only you can see these all-game totals here. Confirming a callsign won’t change USAW scores.</p>}
-      {signedIn && record?.status === 'linked' && stage !== 'confirm' && <PersonalTotals player={record.player} />}
+      {signedIn && record && <h3 className="sk-profile__connection" aria-live="polite">
+        {review || stage === 'confirm' ? 'Check your callsign' : saved ? 'Callsign saved' : 'Optional callsign setup'}
+      </h3>}
+      {stage !== 'player-required' && <p className="player-profile__muted">Only you see your all-game totals here. The check-in desk sees your link status. Saving a callsign won’t change USAW scores.</p>}
+      {signedIn && record?.status === 'linked' && !stage &&
+        <PersonalTotals player={record.player} checkedAt={record.checkedAt} />}
       {signedIn && saved && record.status !== 'linked' && record.status !== 'reconfirm' && <Callsign identity={record} />}
       {signedIn && record?.status === 'not_found' && !error && stage !== 'confirm' && <p role="status">{missing}</p>}
       {signedIn && setup && <p role="status">{unconfigured}</p>}
@@ -211,7 +244,7 @@ function SkirmeshAccountLink({ auth, playerId }) {
         {(!signedIn || (record && !setup && stage !== 'confirm')) &&
           <button type="button" className="player-profile__link" aria-expanded={stage === 'edit'}
             aria-controls="skirmesh-link-details" disabled={busy}
-            onClick={() => changeStage(stage === 'edit' ? '' : 'edit')}>{linkText}</button>}
+            onClick={() => changeStage(stage === 'edit' ? '' : 'edit')}>{stage === 'edit' ? 'Close setup' : linkText}</button>}
         {signedIn && (saved || !record || setup || record.status === 'unavailable') && !stage &&
           <button type="button" className="player-profile__link" disabled={busy} onClick={() => run()}>
             {saved && record.status === 'linked' ? 'Refresh totals' : 'Reload Skirmesh link'}
@@ -221,8 +254,11 @@ function SkirmeshAccountLink({ auth, playerId }) {
       </div>
       <div id="skirmesh-link-details" hidden={stage !== 'edit'}>
         {!signedIn ? <p>Sign in to your USAW account to link a callsign.</p> : <>
-          <p>Copy your callsign from your <a href="https://play.skirmesh.net/" target="_blank" rel="noopener noreferrer">Skirmesh profile</a>.
-            {' '}Choose US Airsoft World as your home field, then paste your callsign below.</p>
+          <ol>
+            <li><a href="https://play.skirmesh.net/" target="_blank" rel="noopener noreferrer">Sign in to Skirmesh</a> and choose <strong>USAirsoft</strong> (US Airsoft World) as your home field.</li>
+            <li>Copy your Skirmesh callsign from your profile and paste it below.</li>
+            <li>Select <strong>Find callsign</strong>. Check your callsign and clan, then confirm to save.</li>
+          </ol>
           <form className="sk-profile__buttons" onSubmit={event => {
             event.preventDefault();
             if (callSign.trim()) run({ action: 'preview', callSign: callSign.trim() }, record.revision);
@@ -256,9 +292,16 @@ function SkirmeshAccountLink({ auth, playerId }) {
   );
 }
 
-export default function PlayerSkirmeshStats({ playerId, isOwner = false, firebase }) {
+export default function PlayerSkirmeshStats({ playerId, isOwner = false, firebase, startSetup = false }) {
   const [record, setRecord] = useState(null);
   const [attempt, setAttempt] = useState(0);
+  const panel = useRef(null);
+  const owner = isOwner && firebase?.auth?.currentUser?.uid === playerId;
+  useEffect(() => {
+    if (!startSetup || !owner) return;
+    panel.current?.focus({ preventScroll: true });
+    panel.current?.scrollIntoView?.({ block: 'start' });
+  }, [startSetup, owner, playerId]);
   useEffect(() => {
     if (!playerIdPattern.test(playerId)) return undefined;
     const controller = new AbortController();
@@ -278,14 +321,17 @@ export default function PlayerSkirmeshStats({ playerId, isOwner = false, firebas
   const status = record?.playerId === playerId && record.attempt === attempt ? record.status : 'loading';
   if (!playerIdPattern.test(playerId) || (status === 'hidden' && !isOwner)) return null;
   return (
-    <section className="player-profile__panel player-profile__skirmesh" aria-labelledby="skirmesh-stats-title">
+    <section ref={panel} tabIndex={-1} className="player-profile__panel player-profile__skirmesh" aria-labelledby="skirmesh-stats-title">
       <h2 id="skirmesh-stats-title">Skirmesh stats</h2>
-      {status === 'loading' && <p role="status">Loading Skirmesh stats…</p>}
+      {isOwner && <SkirmeshAccountLink key={playerId} playerId={playerId} auth={firebase?.auth} startSetup={startSetup} />}
+      {owner && <SkirmeshGameDay />}
+      {status === 'loading' && <p role="status">Loading USAW field stats…</p>}
       {status === 'error' && <>
-        <p role="status">Skirmesh stats are temporarily unavailable.</p>
+        <p role="status">USAW field stats are temporarily unavailable.</p>
         <button type="button" className="player-profile__link" onClick={() => setAttempt(n => n + 1)}>Retry Skirmesh stats</button>
       </>}
-      {status === 'pending' && <p>Stats will appear here once a USAW Skirmesh game result is verified for this player.</p>}
+      {status === 'pending' && <p className="player-profile__muted">{owner ? 'No verified USAW field results yet.' :
+        'Stats will appear here once a USAW Skirmesh game result is verified for this player.'}</p>}
       {status === 'ready' && <>
         <h3 className="sk-profile__verified">Verified USAW field totals</h3>
         <dl className="player-profile__stats">
@@ -293,7 +339,6 @@ export default function PlayerSkirmeshStats({ playerId, isOwner = false, firebas
         </dl>
         <p className="player-profile__muted">Updated <time dateTime={record.updatedAt}>{updatedDate.format(new Date(record.updatedAt))}</time></p>
       </>}
-      {isOwner && <SkirmeshAccountLink key={playerId} playerId={playerId} auth={firebase?.auth} />}
       {(status === 'pending' || status === 'ready') && <a className="player-profile__link" href={fieldResults}>View USAW game results on Skirmesh</a>}
     </section>
   );
