@@ -742,3 +742,68 @@
     flex-wrap: wrap;
   }
 }
+
+.player-profile__skirmesh-link {
+  border-block: 1px solid var(--usaw-line);
+  padding-block: 4px 14px;
+  overflow-wrap: anywhere;
+}
+
+.sk-profile__verified {
+  margin: 16px 0 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.sk-profile__buttons,
+.sk-profile__identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.sk-profile__buttons:not(:empty) {
+  margin-top: 12px;
+  align-items: flex-end;
+}
+
+.sk-profile__identity strong {
+  font-size: 1.25rem;
+}
+
+.sk-profile__identity span {
+  color: var(--usaw-muted);
+}
+
+.sk-profile__buttons label {
+  display: grid;
+  flex: 1 1 14rem;
+  gap: 4px;
+  max-width: 26rem;
+  min-width: 0;
+  font-weight: 700;
+  font-size: .88rem;
+}
+
+.sk-profile__buttons input {
+  min-height: 44px;
+  min-width: 0;
+  padding: 8px 12px;
+  background: var(--usaw-surface);
+  color: var(--usaw-text);
+  border: 1px solid var(--usaw-muted);
+  border-radius: 8px;
+  font-size: 1rem;
+}
+
+.player-profile__link.sk-profile__primary {
+  background: var(--usaw-red);
+  border-color: var(--usaw-red);
+  color: #fff;
+}
+
+.sk-profile__buttons :disabled {
+  opacity: .6;
+  cursor: not-allowed;
+}
