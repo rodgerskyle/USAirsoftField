@@ -175,9 +175,11 @@ test('loads only the selected patch standings and keeps the full catalog visible
   expect(container.querySelector('.virtual-patches__brief img')).toHaveAttribute('src', '/badges/power-rush.png');
   const eliteWall = screen.getByRole('region', { name: 'Factor 3 · Elite' });
   expect(eliteWall).toContainElement(tileTitle('Player of the Month'));
+  expect(eliteWall).toContainElement(tileTitle('Heart of the Hive MVP'));
   for (const [name, id] of [
     ['Ninja Warrior 25', 'ninja-warrior-25'], ['Ninja Warrior 50', 'ninja-warrior-50'],
     ['Bayonet 100', 'bayonet-100'], ['Player of the Month', 'player-of-the-month'],
+    ['Heart of the Hive MVP', 'heart-of-the-hive'],
   ]) {
     fireEvent.click(tileTitle(name).closest('button'));
     expect(await screen.findByText('No players have earned this patch yet.')).toBeVisible();
@@ -367,6 +369,7 @@ test('offers the expanded patch collection in the unlocked staff award picker', 
   const patchIds = within(picker).getAllByRole('option').map(option => option.value).filter(Boolean);
   expect(patchIds).toHaveLength(70);
   expect(patchIds).not.toContain('player-of-the-month');
+  expect(patchIds).not.toContain('heart-of-the-hive');
   expect(within(otherPatches).getByRole('option', { name: 'Hivefall Victor' })).toHaveValue('hivefall-victor');
   for (const milestone of ['ninja-warrior-25', 'ninja-warrior-50', 'bayonet-100']) {
     expect(patchIds).not.toContain(milestone);
