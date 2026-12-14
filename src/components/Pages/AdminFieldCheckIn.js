@@ -18,7 +18,7 @@ import { RoundParticipation } from './RoundParticipation';
 import { checkInRentalLink } from '../constants/groupRentalLink';
 import { checkInSelection, renewalFromCheckIn } from '../constants/checkInHandoff';
 import { bindCheckInWristbands } from './check-in-wristbands';
-import { wristbandLabel } from './skirmesh-wristbands';
+import { wristbandLabel, wristbandPreferenceLabel } from './skirmesh-wristbands';
 import './AdminFieldCheckIn.css';
 import './skirmesh-wristbands.css';
 
@@ -202,6 +202,7 @@ function SelectedPlayer({ player, date, suggestion, projectedCounts, working, re
   useEffect(() => { heading.current?.focus(); }, [player.playerId]);
   const oppositeSide = side === 'camo' ? 'solid' : 'camo';
   const choices = side ? [oppositeSide] : Object.keys(sides);
+  const bandPlan = !side && wristbandPreferenceLabel(player);
   const rentalLink = savedRentalLink(player, date);
   const renewLink = membershipStatus === 'expired' && renewalFromCheckIn(player.playerId, date);
   const membership = memberships[membershipStatus] || memberships.unconfirmed;
@@ -215,6 +216,7 @@ function SelectedPlayer({ player, date, suggestion, projectedCounts, working, re
           {side ? `Checked in · ${sides[side]}` : 'Awaiting check-in'}
         </span>
         <WaiverStatus status={player.waiverStatus ?? 'unavailable'} />
+        {bandPlan && <span className="admin-checkin__pill">Wristband · {bandPlan}</span>}
         <span className="admin-checkin__pill">{membershipStatus === 'guest' && 'Logged-game tier · '}{classificationLabel(player)}</span>
         {Number.isSafeInteger(gamesLogged) && <span className="admin-checkin__hint">
           {countFormat.format(gamesLogged)} {gamesLogged === 1 ? 'game' : 'games'} logged

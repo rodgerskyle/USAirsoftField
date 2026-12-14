@@ -85,14 +85,20 @@ test('rapid admission resumes scanning and a conflicting issue refreshes the ban
 test('the party row and roster share the admitted guest ID, even when there is no linked account', async () => {
   const group = {
     id: '00000000-0000-4000-8000-000000000001', name: 'Family game', date, code: 'abcdefgh12345678',
-    entries: [{ id: 'guest-one', displayName: 'Pine', kind: 'guest' }, { id: 'late', displayName: 'Ash', kind: 'guest' }],
+    entries: [
+      { id: 'guest-one', displayName: 'Pine', kind: 'guest' }, { id: 'late', displayName: 'Ash', kind: 'guest' },
+      { id: 'before', displayName: 'Oak', kind: 'player', playerId: member.playerId },
+      { id: 'other', displayName: 'Elm', kind: 'player', playerId: 'another' },
+    ],
   };
   const saved = board([guest]);
   const request = jest.fn().mockResolvedValueOnce(saved)
     .mockResolvedValueOnce({ groups: [group], page: 1, totalPages: 1 })
     .mockResolvedValueOnce({ group, today: date })
     .mockResolvedValueOnce({ ...saved, groupAssignments: { version: 'v1', entries: [
-      { ...guest, entryId: 'guest-one' }, { entryId: 'late', waiverStatus: 'missing' },
+      { ...guest, entryId: 'guest-one' }, { entryId: 'late', waiverStatus: 'missing', wristbandPreference: 'own' },
+      { entryId: 'before', memberId: member.playerId, waiverStatus: 'signed', wristbandPreference: 'rental' },
+      { entryId: 'other', memberId: 'another', otherGroup: true, wristbandPreference: 'own' },
     ] } });
   render(<AdminFieldCheckIn request={request} />);
   await screen.findByText('1 checked in');
@@ -100,6 +106,9 @@ test('the party row and roster share the admitted guest ID, even when there is n
   fireEvent.click(byButton('Find group'));
   const party = within((await screen.findByText('Ash')).closest('ul'));
   expect(party.queryByRole('button', { name: /Skirmesh wristband for Ash/ })).toBeNull();
+  expect(await party.findByText('Wristband · Rental requested')).toBeVisible();
+  expect(party.queryByText(/Bringing own/)).toBeNull();
+  expect(party.queryByRole('button', { name: /Skirmesh wristband for Oak/ })).toBeNull();
   const action = /Skirmesh wristband for Pine · Rental needed · No callsign/;
   fireEvent.click(await party.findByRole('button', { name: action }));
   expect(byButton('Issue rental · Pine')).toHaveFocus();
@@ -143,4 +152,56 @@ test('a handoff response from before a roster reset cannot bring the player back
   fireEvent.click(byButton('Returns'));
   expect(byButton(/Return · Oak · R001/)).toBeEnabled();
   expect(screen.getByText(/Off roster/)).toBeVisible();
+});
+
+test.each([
+  ['own', 'Bringing own · verify', 'Own band', 'Confirm own band'],
+  ['rental', 'Rental requested', 'Issue rental', 'Confirm issue R001'],
+])('a saved %s wristband choice guides check-in without opening gear rentals or assigning a band', async (choice, hint, action, confirm) => {
+  const player = { ...member, wristbandPreference: choice };
+  const request = jest.fn().mockResolvedValueOnce(board([]))
+    .mockResolvedValueOnce({ date, rosterVersion: 'initial', player: { ...player, side: null } })
+    .mockResolvedValueOnce({ ...board([player]), player, outcome: 'checked-in' });
+  render(<AdminFieldCheckIn request={request} />);
+  await screen.findByText('No players have checked in today.');
+  fireEvent.change(screen.getByLabelText('Member name, ID or card link'), { target: { value: member.displayName } });
+  fireEvent.click(byButton('Search members'));
+  expect(await screen.findByText('Wristband · ' + hint)).toBeVisible();
+  expect(screen.getByLabelText('Open rental form after check-in')).not.toBeChecked();
+  fireEvent.click(byButton('Check in as Solid'));
+  await screen.findByText('1 checked in');
+  const label = 'Skirmesh wristband for Oak · ' + hint + ' · Callsign saved';
+  fireEvent.click(await roster().findByRole('button', { name: label }));
+  expect(byButton(action + ' · Oak')).toHaveFocus();
+  expect(screen.getByText('Oak · ' + hint)).toBeVisible();
+  expect(screen.getByText('Available')).toHaveTextContent('100');
+  expect(screen.getByText('Need a rental')).toHaveTextContent(choice === 'own' ? '0' : '1');
+  if (choice === 'own') {
+    expect(screen.getByText('Verify own')).toHaveTextContent('1');
+    fireEvent.click(byButton('Issue rental · Oak'));
+    expect(screen.getByText(/Confirm they need a rental/)).toBeVisible();
+    fireEvent.click(byButton('Cancel'));
+  }
+  fireEvent.click(byButton(action + ' · Oak'));
+  expect(byButton(confirm)).toBeEnabled();
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(request.mock.calls[2][1].body).not.toHaveProperty('wristbandPreference');
+  expect(request.mock.calls[2][1].body).not.toHaveProperty('needsRental');
+});
+
+test('issued, confirmed and returned bands override plans, guests and unsupported choices default to rental', async () => {
+  const rows = [
+    { ...member, wristbandPreference: 'own', band: 4 },
+    { ...member, playerId: 'another', displayName: 'Birch', status: 'own', wristbandPreference: 'rental' },
+    { ...member, playerId: 'third', displayName: 'Spruce', status: 'returned', wristbandPreference: 'own' },
+    { ...member, playerId: 'last', displayName: 'Elm', wristbandPreference: 'bogus' },
+    { ...guest, wristbandPreference: 'own' },
+  ];
+  render(<AdminFieldCheckIn request={jest.fn().mockResolvedValue(board(rows))} />);
+  await screen.findByText('5 checked in');
+  for (const label of ['Oak · R004', 'Birch · Own band', 'Spruce · Returned', 'Elm · Rental needed', 'Pine · Rental needed']) {
+    expect(roster().getByRole('button', { name: new RegExp('Skirmesh wristband for ' + label) })).toBeEnabled();
+  }
+  expect(screen.queryByText('Verify own')).toBeNull();
+  expect(screen.getByText('Need a rental')).toHaveTextContent('2');
 });

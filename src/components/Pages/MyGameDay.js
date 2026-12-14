@@ -15,6 +15,34 @@ const bandLabels = {
   own: 'Personal', needed: 'Pick up a band', returned: 'Returned', unavailable: 'Ask staff',
 };
 
+function validPlan(plan) {
+  return ['own', 'rental', null].includes(plan?.choice) &&
+    ((plan.revision === null && plan.choice === null) ||
+      (typeof plan.revision === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(plan.revision)));
+}
+
+function WristbandPlan({ plan, busy, feedback, onChange }) {
+  const { choice } = plan;
+  return <div className="mgd-plan" role="group" aria-labelledby="mgd-plan-title">
+    <h3 id="mgd-plan-title">Skirmesh wristband <span>Optional</span></h3>
+    <p>Even if you bring your own gear, you can borrow a wristband.</p>
+    <div className="mgd-options">
+      {['own', 'rental'].map(value => <button type="button" key={value}
+        aria-pressed={choice === value} disabled={busy || choice === value} onClick={() => onChange(value)}>
+        {choice === value && <span aria-hidden="true">✓ </span>}
+        {value === 'own' ? 'I have my own wristband' : 'I need a rental'}
+      </button>)}
+    </div>
+    <div className="mgd-confirm">
+      <p role="status">{feedback || (choice === 'own' ? 'Saved. Show your wristband to staff at check-in.'
+        : choice === 'rental' ? 'Saved. Pick up your rental wristband at check-in.'
+          : 'Staff will confirm your choice at check-in.')}</p>
+      {choice && <button type="button" onClick={() => onChange(null)} disabled={busy}>Clear choice</button>}
+    </div>
+    <p className="mgd-note">We remember your choice until you change it. This doesn’t check you in or reserve a band.</p>
+  </div>;
+}
+
 function bandLabel(band) {
   if (band?.status === 'rental' && Number.isInteger(band.number) && band.number > 0 && band.number <= 100) {
     return 'R' + String(band.number).padStart(3, '0');
@@ -92,8 +120,10 @@ export default function MyGameDay({ auth, uid }) {
   const [day, setDay] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState('');
   const pending = useRef(null);
-  const refresh = useCallback(async () => {
+  // Polls and explicit saves share a lock. A delayed read must never replace a newer choice.
+  const requestDay = useCallback(async change => {
     const user = auth.currentUser;
     if (pending.current || user?.uid !== uid || document.hidden) return;
     const request = new AbortController();
@@ -101,15 +131,27 @@ export default function MyGameDay({ auth, uid }) {
     const stillHere = () => pending.current === request && auth.currentUser === user;
     const timeout = setTimeout(() => request.abort(), 10000);
     setBusy(true);
+    if (change) setFeedback('Saving your choice…');
     setDay(old => old?.date === todayAtField() ? old : null);
     try {
       const token = await user.getIdToken();
       if (!stillHere()) return;
-      const response = await fetch(endpoint, {
+      const options = {
         headers: { Accept: 'application/json', Authorization: 'Bearer ' + token },
         signal: request.signal, cache: 'no-store', credentials: 'omit', redirect: 'error',
-      });
+      };
+      let response = await fetch(endpoint, change ? {
+        ...options, method: 'POST', body: JSON.stringify(change),
+        headers: { ...options.headers, 'Content-Type': 'application/json' },
+      } : options);
       if (!stillHere()) return;
+      const conflict = change && response.status === 409;
+      if (conflict) {
+        // Staff may have checked the player in, or another screen may have saved first.
+        setFeedback('Checking the latest choice…');
+        response = await fetch(endpoint, options);
+        if (!stillHere()) return;
+      }
       if (response.status === 401 || response.status === 403) {
         setDay(null);
         setError(response.status === 401 ? 'Sign in again to see your game day.'
@@ -118,19 +160,34 @@ export default function MyGameDay({ auth, uid }) {
       }
       const data = response.ok && await response.json();
       if (!stillHere()) return;
-      if (request.signal.aborted || data?.date !== todayAtField() || typeof data?.checkedIn !== 'boolean') {
+      if (request.signal.aborted) throw new Error('Request timed out');
+      if (change && !conflict) {
+        const plan = data?.wristbandPlan;
+        if (!validPlan(plan) || !plan.revision || plan.revision === change.revision || plan.choice !== change.choice) {
+          throw new Error('Unconfirmed choice');
+        }
+        setDay(old => old && { ...old, wristbandPlan: plan });
+        setFeedback(plan.choice ? '' : 'Choice cleared. You can decide at check-in.');
+      } else if (data?.date === todayAtField() && typeof data?.checkedIn === 'boolean') {
+        setDay(data);
+        setFeedback(conflict ? 'Your choice changed elsewhere. Review the latest choice above.' : '');
+      } else {
         throw new Error('Game day unavailable');
       }
-      setDay(data);
       setError('');
     } catch {
-      if (stillHere()) { setDay(null); setError('Couldn’t check your game day. Refresh to try again.'); }
+      if (stillHere()) {
+        setDay(null);
+        setError(change ? 'Couldn’t confirm your wristband choice. Refresh to check.'
+          : 'Couldn’t check your game day. Refresh to try again.');
+      }
     } finally {
       clearTimeout(timeout);
       if (stillHere()) setBusy(false);
       if (pending.current === request) pending.current = null;
     }
   }, [auth, uid]);
+  const refresh = useCallback(() => requestDay(), [requestDay]);
 
   useEffect(() => {
     void refresh();
@@ -176,7 +233,10 @@ export default function MyGameDay({ auth, uid }) {
       </dl>
       <MyRound date={day.date} side={side} band={band} />
       {rental && <footer>Before you leave, return band <strong>{band}</strong> to staff.</footer>}
-    </> : <p className="mgd-info" role="status">{error || (!day ? 'Checking your field check-in…'
+    </> : validPlan(day?.wristbandPlan) ? <WristbandPlan plan={day.wristbandPlan} busy={busy}
+      feedback={feedback} onChange={choice => day.date === todayAtField()
+        ? requestDay({ choice, revision: day.wristbandPlan.revision }) : refresh()} />
+      : <p className="mgd-info" role="status">{error || (!day ? 'Checking your field check-in…'
       : 'Check in at the field to see your team and wristband here. Bring your own band or pick one up at the desk.')}</p>}
   </section>;
 }

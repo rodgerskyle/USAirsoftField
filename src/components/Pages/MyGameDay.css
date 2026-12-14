@@ -35,6 +35,26 @@
 .mgd dl > div:first-child dd { color: var(--team); }
 .mgd p { margin: 0; line-height: 1.5; }
 .mgd-info { padding: 0 var(--pad) 22px; color: #e0e9f3; }
+.mgd-plan { border-top: 1px solid #36506a; margin: 0 var(--pad); padding: 16px 0 20px; }
+.mgd-plan h3 { font-size: 1.17rem; margin-bottom: 5px; letter-spacing: 0; }
+.mgd-plan h3 span { color: #bad0e7; margin-left: 6px; font-size: .88rem; font-weight: 500; }
+.mgd-options, .mgd-confirm { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.mgd-options { margin: 14px 0 8px; }
+.mgd-options button {
+  flex: 1 1 14rem; min-height: 48px; padding: 10px; font: inherit; font-weight: 700;
+  background: #173b5c; color: #fff; border: 1px solid #8eb2d8; border-radius: 10px;
+}
+.mgd-options button:enabled:hover { background: #28557c; }
+.mgd-options [aria-pressed="true"] { color: #082542; background: #c2e9ff; opacity: 1; }
+.mgd-confirm { min-height: 44px; gap: 0 12px; }
+.mgd-confirm p { flex: 1 1 14rem; font-weight: 650; }
+.mgd-confirm button {
+  color: #d9ecff; background: transparent; font: inherit; font-size: .94rem; border: 0;
+  text-decoration: underline; text-underline-offset: 3px; padding: 0; min-height: 44px;
+}
+.mgd-plan button:enabled { cursor: pointer; }
+.mgd-plan button:focus-visible { outline: 3px solid #ffdb55; outline-offset: 3px; }
+.mgd-note { font-size: .92rem; color: #bad0e7; }
 .mgd-step { padding: 12px var(--pad); color: #0a1d32; background: var(--team); }
 .mgd-board { background: var(--usaw-surface); color: var(--ph-ink); padding: 20px var(--pad) 14px; }
 .mgd-round { gap: 14px 28px; }

@@ -9,6 +9,7 @@ import { recommendGroupPlacement, placementReasonLabels, projectedTeamCounts } f
 import { groupPlacementIsCurrent } from '../constants/group-placement-state';
 import { PartyReadinessSummary, PartyEntryReadiness } from './PartyReadiness';
 import WaiverStatus from './WaiverStatus';
+import { groupWristbandPreferenceLabel } from './skirmesh-wristbands';
 import PartyArrivalQueue from './PartyArrivalQueue';
 import { websiteInvitationLink } from '../constants/groupInvitationLinks';
 import qrcode from '../../vendor/qrcode-generator.mjs';
@@ -347,6 +348,7 @@ export default function StaffGroupLookup({ request, onSelect, onAssigned, onBoar
           const playerName = position?.displayName ?? entry.displayName;
           const experience = position?.experienceBand ?? entry.experienceBand;
           const state = arrivalState(position, expected);
+          const bandPlan = current && groupWristbandPreferenceLabel(entry, position);
           return <li className="group-placement__player party-guest" data-selected={selectedHere.includes(entry.id) || undefined} key={entry.id}>
             <div className="party-guest-heading"><strong>{playerName}</strong>
             {current && position && !position.side && !position.otherGroup && <label className="party-here">
@@ -359,6 +361,7 @@ export default function StaffGroupLookup({ request, onSelect, onAssigned, onBoar
             <small className="party-guest-state" data-kind={position ? state.kind : undefined}>
               {(groupExperienceLabels[experience] || groupExperienceLabels.unrated) + (position ? ' · ' + state.label : '')}
             </small>
+            {bandPlan && <small className="party-guest-state">Wristband · {bandPlan}</small>}
             {entry.preparation ? <PartyEntryReadiness preparation={position ? { ...entry.preparation, waiverStatus } : entry.preparation} /> : <WaiverStatus status={waiverStatus} />}
             {current && position && !position.otherGroup && !position.side && waiverStatus !== 'signed' && <>
               <WaiverQr token={entry.preparation?.guestToken} name={playerName} />
