@@ -131,3 +131,57 @@ test('keeps the archive when unconfigured and allows recovery after invalid or b
   fireEvent.click(screen.getByRole('button', { name: 'Retry standings' }));
   expect(await screen.findByRole('table', { name: 'Weekly Skirmesh standings' })).toBeVisible();
 });
+
+describe('Skirmesh standings synchronization', () => {
+  const sync = { asOf: '2026-12-14T20:14:00.000Z', stale: true, retryAfterSeconds: 4 };
+  const cached = { ok: true, json: async () => ({ period: 'weekly', players: leaders, sync }) };
+  const click = name => fireEvent.click(screen.getByRole('button', { name }));
+  const advance = ms => act(async () => { jest.advanceTimersByTime(ms); });
+  beforeEach(async () => {
+    jest.useFakeTimers();
+    await act(async () => { openHub(); });
+  });
+  afterEach(() => { jest.useRealTimers(); });
+
+  test('keeps saved rows while a refresh is in flight and cancels retries on period change and close', async () => {
+    let finish;
+    global.fetch.mockResolvedValueOnce(cached).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce(standingsReply('daily', []))
+      .mockResolvedValueOnce(cached);
+    click('Show standings');
+    await advance(0);
+    expect(screen.getByText(/Showing saved standings/).querySelector('time')).toHaveAttribute('datetime', sync.asOf);
+    await advance(4000);
+    expect(screen.getByText(/Updating standings/)).toBeVisible();
+    expect(screen.getByText('1,450')).toBeVisible();
+    await act(async () => finish(cached));
+    click('Daily');
+    await advance(0);
+    await advance(8000);
+    expect(screen.getByText(/No scores recorded/)).toBeVisible();
+    expect(screen.queryByText('1,450')).toBeNull();
+    expect(global.fetch).toHaveBeenCalledTimes(4);
+    click('Weekly');
+    await advance(0);
+    click('Hide standings');
+    await advance(8000);
+    expect(global.fetch).toHaveBeenCalledTimes(5);
+  });
+
+  test.each([429, 503])('waits for the %i retry window and stops at a fresh empty board', async status => {
+    const fresh = { ...sync, stale: false, retryAfterSeconds: undefined };
+    global.fetch.mockResolvedValueOnce({ ok: false, status, json: async () => ({ sync: { asOf: null, stale: false, retryAfterSeconds: 7 } }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ period: 'weekly', players: [], sync: fresh }) });
+    click('Show standings');
+    await advance(0);
+    expect(screen.getByText(/Skirmesh is busy/)).toHaveTextContent('We’ll check again automatically.');
+    expect(screen.queryByText(/Last synced|No scores recorded/)).toBeNull();
+    await advance(6999);
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    await advance(1);
+    expect(screen.getByText(/Last synced/).querySelector('time')).toHaveAttribute('datetime', fresh.asOf);
+    expect(screen.getByText(/No scores recorded/)).toBeVisible();
+    await advance(600000);
+    expect(global.fetch).toHaveBeenCalledTimes(3);
+  });
+});

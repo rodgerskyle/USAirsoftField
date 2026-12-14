@@ -277,3 +277,104 @@ test('requires a matching revision to replace the saved identity and handles zer
   expect(desk.requests()[2]).toEqual({ action: 'confirm', revision: 'first', callSign: 'Scout', clanTag: null });
   expect(screen.queryByText('Blue Star')).toBeNull();
 });
+
+describe('Skirmesh totals synchronization', () => {
+  const asOf = '2026-12-14T20:14:00.000Z';
+  const saved = { ...linked, sync: { asOf, stale: true, retryAfterSeconds: 5 } };
+  const waiting = {
+    status: 'unavailable', callSign: preview.callSign, clanTag: preview.clanTag, revision: linked.revision,
+    sync: { asOf: null, stale: false, retryAfterSeconds: 2 },
+  };
+  const current = {
+    ...linked, player: { ...linked.player, points: 208 },
+    sync: { asOf: '2026-12-14T20:20:00.000Z', stale: false },
+  };
+  const advance = ms => act(async () => { jest.advanceTimersByTime(ms); });
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.restoreAllMocks(); jest.useRealTimers(); });
+
+  test('waits without inventing a score, preserves saved totals during a read, then stops once fresh', async () => {
+    let finish;
+    const desk = ownerDesk([response(waiting), response(saved), new Promise(resolve => { finish = resolve; })]);
+    await advance(0);
+    expect(screen.getByText(/Skirmesh is busy/)).toHaveTextContent('We’ll check again automatically.');
+    expect(screen.queryByText(/Last synced|Skirmesh points/)).toBeNull();
+    expect(button('Reload Skirmesh link')).toBeDisabled();
+    await advance(1999);
+    expect(desk.requests()).toEqual(['GET']);
+    await advance(1);
+    expect(screen.getByText(/Showing saved totals/).querySelector('time')).toHaveAttribute('datetime', asOf);
+    expect(screen.getByText('-14')).toBeVisible();
+    expect(button('Refresh totals')).toBeDisabled();
+    await advance(5000);
+    expect(desk.requests()).toEqual(['GET', 'GET', 'GET']);
+    expect(screen.getByText('-14')).toBeVisible();
+    await act(async () => finish(response(current)));
+    expect(screen.getByText('208')).toBeVisible();
+    expect(screen.queryByText(/Showing saved totals/)).toBeNull();
+    expect(screen.getByText(/Last synced/).querySelector('time')).toHaveAttribute('datetime', current.sync.asOf);
+    expect(button('Refresh totals')).toBeEnabled();
+    await advance(600000);
+    expect(desk.requests()).toHaveLength(3);
+  });
+
+  test('waits in the background, resumes once and clears private data on sign-out', async () => {
+    const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const desk = ownerDesk([response(saved), response(saved)]);
+    await advance(0);
+    hidden.mockReturnValue(true);
+    fireEvent(document, new Event('visibilitychange'));
+    await advance(6000);
+    expect(desk.requests()).toHaveLength(1);
+    hidden.mockReturnValue(false);
+    fireEvent(document, new Event('visibilitychange'));
+    fireEvent(document, new Event('visibilitychange'));
+    await advance(0);
+    expect(desk.requests()).toHaveLength(2);
+    desk.signOut();
+    await advance(12000);
+    expect(desk.requests()).toHaveLength(2);
+    expect(screen.queryByText(/Last synced|Blue Star|-14/)).toBeNull();
+  });
+
+  test('does not interrupt callsign changes, retry a write or retain a revoked identity', async () => {
+    const desk = ownerDesk([response(saved), response({ ...preview, revision: 'first' }),
+      response(current), response(saved), response(null, 403)]);
+    await advance(0);
+    click('Change callsign');
+    await advance(5100);
+    click('Find callsign');
+    await advance(6000);
+    expect(desk.requests()).toHaveLength(2);
+    click('Confirm callsign');
+    await advance(5000);
+    expect(screen.getByText(/Last synced/).querySelector('time')).toHaveAttribute('datetime', current.sync.asOf);
+    expect(desk.requests()).toHaveLength(3);
+    click('Refresh totals');
+    await advance(0);
+    click('Unlink');
+    await advance(6000);
+    expect(desk.requests()).toHaveLength(4);
+    click('Cancel');
+    await advance(5000);
+    expect(desk.requests().slice(3)).toEqual(['GET', 'GET']);
+    expect(screen.getByRole('alert')).toHaveTextContent(/sign in with your USAW player account/i);
+    expect(screen.queryByText(/Last synced|Blue Star|-14/)).toBeNull();
+  });
+
+  test('bounds retries, honors long cooldowns and leaves manual reload available', async () => {
+    const desk = ownerDesk([...Array(9).fill(response(waiting)),
+      response({ ...waiting, sync: { ...waiting.sync, retryAfterSeconds: 601 } }), response(current)]);
+    await advance(0);
+    for (let i = 0; i < 10; i++) await advance(2000);
+    expect(desk.requests()).toHaveLength(9);
+    expect(screen.getByText(/Skirmesh is busy/)).toHaveTextContent('Try refreshing later.');
+    click('Reload Skirmesh link');
+    await advance(0);
+    await advance(601000);
+    expect(desk.requests()).toHaveLength(10);
+    click('Reload Skirmesh link');
+    await advance(0);
+    expect(screen.getByText('208')).toBeVisible();
+  });
+});
