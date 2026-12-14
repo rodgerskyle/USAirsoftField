@@ -10,6 +10,7 @@ import { teamPagePath, usePlayerTeam } from '../constants/teamDirectory';
 import rankImages from '../constants/rankimgs';
 import rankNames from '../constants/ranks';
 import { PrestigeEmblem } from './PlayerPrestige';
+import MyGameDay from './MyGameDay';
 import { PlayerRoundCard } from './RoundParticipation';
 import { PlayerGameDayRecap } from './PlayerGameDayRecap';
 import { getSkirmeshSummary } from './PlayerSkirmeshStats';
@@ -162,6 +163,8 @@ function PlayerHubAccount({ firebase }) {
   }
   if (account) return (
     <>
+      {account.record?.showSkirmesh && firebase.auth.currentUser?.getIdToken &&
+        <MyGameDay key={'day-' + account.uid} auth={firebase.auth} uid={account.uid} />}
       <PlayerCard account={account} auth={firebase.auth} />
       <PlayerRoundCard key={'round-' + account.uid} firebase={firebase} uid={account.uid} />
       <PlayerGameDayRecap key={account.uid} firebase={firebase} playerId={account.uid} />
@@ -173,7 +176,7 @@ function PlayerHubAccount({ firebase }) {
       <div>
         <p className="ph-kicker">USAW player account</p>
         <h2 id="player-account-heading">Your profile and membership</h2>
-        <p>Sign in to see your USAW player card and stats.</p>
+        <p>Sign in for My Game Day, your USAW player card and stats.</p>
       </div>
       <Link className="ph-button ph-button-primary" to="/login">Sign in</Link>
     </section>
