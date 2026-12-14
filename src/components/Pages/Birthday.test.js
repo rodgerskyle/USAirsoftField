@@ -64,7 +64,9 @@ beforeEach(() => {
   });
   runTransaction.mockImplementation(async (location, update) => {
     if (location === 'rentals') {
-      desk = update(desk);
+      const updated = update(desk);
+      if (updated === undefined) return { committed: false };
+      desk = updated;
       guardListener?.();
       return { committed: Boolean(desk) };
     }

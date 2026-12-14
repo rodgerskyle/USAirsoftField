@@ -32,7 +32,9 @@ beforeEach(() => {
   });
   runTransaction.mockImplementation(async (ref, update) => {
     expect(ref).toBe('rentals');
-    desk = update(desk);
+    const next = update(desk);
+    if (next === undefined) return { committed: false };
+    desk = next;
     emit();
     return { committed: true };
   });
