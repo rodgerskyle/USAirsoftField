@@ -39,7 +39,7 @@ it('reserves additional units and releases a removed type in the same write, ret
 
 it('uses the newest stock on a Firebase retry and keeps new item IDs stable', async () => {
     runTransaction.mockImplementation(async (_, update) => {
-        expect(update(null)).toBeNull();
+        expect(update(null)).toBeUndefined();
         const first = update(base);
         const concurrent = {...base,options:{...base.options,m:{...base.options.m,stock:4}}};
         const next = update(concurrent);
@@ -78,7 +78,9 @@ it('keeps legacy bulk reservation quantities and other forms held stock consiste
     let desk={group:{old:form,other:{available:[{value:'mask',id:'catalog-mask',amount:2}]}},
         options:{mask:{value:'mask',id:'catalog-mask',max:5,stock:2}}};
     runTransaction.mockImplementation(async (_, update) => {
-        desk=update(desk);
+        const next = update(desk);
+        if (next === undefined) return { committed: false };
+        desk = next;
         return {committed:true,snapshot:snapshot(desk)};
     });
     await expect(editRentalInventory(rentalsRef,{key:'old',identity:rentalIdentity(form),available:[item]},{mask:4})).rejects.toThrow(/stock/i);
@@ -94,10 +96,38 @@ test('staff cannot give a walk-on gear reserved for a party by editing an existi
         items: [{ value: 'mask', quantity: 2 }] };
     let desk = { ...base, birthdayHolds: { party: hold } };
     runTransaction.mockImplementation(async (_, change) => {
-        desk = change(desk);
+        const next = change(desk);
+        if (next === undefined) return { committed: false };
+        desk = next;
         return { committed: true, snapshot: snapshot(desk) };
     });
     await expect(editRentalInventory(rentalsRef, review, { mask: 2, vest: 1 })).rejects.toThrow(/birthday/i);
     expect(desk.group.active).toEqual(base.group.active);
     expect(desk.options.m).toEqual(base.options.m);
+});
+
+it.each([0, 3])('keeps sparse rental and catalog slots when changing an unassigned quantity from 1 to %i', async count => {
+    // RTDB returns numeric slots 0 and 2 as an array with a hole, not an explicit null.
+    const group = [{ name: 'First', createRequestId: 'first', available: [{ value: 'mask', id: 'a' }] }];
+    group[2] = { name: 'Other', createRequestId: 'other', available: [{ value: 'mask', id: 'b' }] };
+    const options = [{ value: 'vest', stock: 0, max: 5 }];
+    options[2] = { value: 'mask', stock: 2, max: 5 };
+    let saved;
+    runTransaction.mockImplementation(async (_, update) => {
+        saved = update({ group, options });
+        return { committed: true, snapshot: snapshot(saved) };
+    });
+
+    await editRentalInventory(rentalsRef, {
+        key: '0', identity: rentalIdentity(group[0]), available: group[0].available, before: { mask: 1 },
+    }, { mask: count });
+
+    for (const rows of [saved.group, saved.options]) {
+        expect(Object.keys(rows)).toEqual(['0', '2']);
+        expect(Object.hasOwn(rows, '1')).toBe(false);
+    }
+    expect(saved.group[0].available).toHaveLength(count);
+    expect(saved.group[2]).toEqual(group[2]);
+    expect(saved.options[0]).toEqual(options[0]);
+    expect(saved.options[2].stock).toBe(count + 1);
 });

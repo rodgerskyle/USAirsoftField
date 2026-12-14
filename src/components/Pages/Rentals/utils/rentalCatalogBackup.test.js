@@ -61,7 +61,7 @@ test('compares a cold cache on the server and uses the higher of recorded stock 
     runTransaction.mockImplementationOnce(async (ref, change, flags) => {
         expect(ref).toBe('rentals');
         expect(flags).toEqual({applyLocally:false});
-        expect(change(null)).toEqual({options:[null,mask,vest]});
+        expect(change(null)).toBeUndefined();
         committed = change(desk);
         return {committed:true};
     });

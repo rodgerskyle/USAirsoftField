@@ -2,7 +2,8 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { withFirebase } from '../../Firebase';
 import * as ROLES from '../../constants/roles';
 import { withAuthorization } from '../../session';
-import { child, get, onValue, runTransaction } from 'firebase/database';
+import { child, get, onValue } from 'firebase/database';
+import { runRentalTransaction } from './utils/rentalTransaction';
 import { assertBirthdayCapacity, availableDeskUnits } from './utils/birthdayHolds';
 import { clearRepair, heldCount, rentalInventoryCount } from './utils/rentalGear';
 import { withCurrentTrialHolds } from './utils/restoreRentalCatalog';
@@ -101,11 +102,10 @@ const RentalOptions = (props) => {
                     (option.label || option.value) + ' maximum: ' + (savedByValue.get(option.value)?.max ?? 'unset') + ' → ' + option.max));
                 if (!approved) return;
                 let conflict;
-                const result = await runTransaction(firebase.rentals(), desk => {
-                    if (desk === null) return null;
+                const result = await runRentalTransaction(firebase.rentals(), desk => {
                     try {
                         const current = desk.options || {};
-                        const next = Array.isArray(current) ? [...current] : { ...current };
+                        const next = Array.isArray(current) ? current.slice() : { ...current };
                         for (const change of changes) {
                             const matches = Object.entries(current).filter(([, option]) => option?.value === change.value);
                             if (matches.length !== 1) throw new Error('Inventory changed. Review the current options.');
@@ -125,7 +125,7 @@ const RentalOptions = (props) => {
                         conflict = failure;
                         return undefined;
                     }
-                }, { applyLocally: false });
+                });
                 if (conflict) throw conflict;
                 if (!result.committed || !result.snapshot.exists()) throw new Error('Inventory unavailable.');
             }
@@ -146,13 +146,12 @@ const RentalOptions = (props) => {
             }
             if (!confirmInventoryChange('Recount reserved rental equipment?', changes.map(row =>
                 row.label + ' in use: ' + row.before + ' → ' + row.after + (row.trialHolds ? ' · update loaned item numbers' : '')))) return;
-            const result = await runTransaction(ref, desk => {
-                if (desk === null) return null;
+            const result = await runRentalTransaction(ref, desk => {
                 if (JSON.stringify(changes) !== JSON.stringify(recountChanges(desk))) return undefined;
-                const options = Array.isArray(desk.options) ? [...desk.options] : { ...desk.options };
+                const options = Array.isArray(desk.options) ? desk.options.slice() : { ...desk.options };
                 for (const row of changes) options[row.key] = { ...options[row.key], stock: row.after, ...(row.trialHolds && { trialHolds: row.trialHolds }) };
                 return { ...desk, options };
-            }, { applyLocally: false });
+            });
             if (!result.committed || !result.snapshot.exists()) throw new Error('The counts changed. Run the recount again to review the latest quantities.');
             setSuccess('Inventory recounted from open rentals, gear loans and items awaiting inspection.');
         } catch (err) {

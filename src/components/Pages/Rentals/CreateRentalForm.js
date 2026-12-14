@@ -5,7 +5,7 @@ import { TextField } from '@mui/material';
 import RentalCardEntry, { hostedRentalsEnabled } from './RentalCardEntry';
 import { hasVerifiedCard, cardCleanupMessage } from './utils/rentalHold';
 import { withFirebase } from '../../Firebase';
-import { runTransaction } from 'firebase/database';
+import { runRentalTransaction } from './utils/rentalTransaction';
 import GroupRentalPicker from './GroupRentalPicker';
 import StaffWaiverPicker from '../StaffWaiverPicker';
 import { searchRentalWaivers } from './utils/rentalWaiverProof';
@@ -53,11 +53,7 @@ async function saveRentalForm(firebase, form, reservations, player, proofReview,
     let key;
     let problem;
     let pendingMessage;
-    const result = await runTransaction(rentalRef, current => {
-        // A cold RTDB cache can call this with null before comparing against
-        // the server. A null proposal performs that comparison without
-        // creating inventory or resurrecting records if the desk is empty.
-        if (current === null) return null;
+    const result = await runRentalTransaction(rentalRef, current => {
         if (current.closedGear?.[form.createRequestId]) {
             problem = 'This rental was already returned. Open a new rental to reserve gear again.';
             existing = null;
@@ -123,7 +119,7 @@ async function saveRentalForm(firebase, form, reservations, player, proofReview,
             problem = error.message;
             return undefined;
         }
-    }, { applyLocally: false });
+    });
     const saved = result.committed && key !== undefined && result.snapshot.child('group/' + key).val();
     if (saved && saved.createRequestId === form.createRequestId) {
         return { key, pendingMessage, active: rentalPickupProgress(saved).ready > 0, partialMessage: partialPickupMessage(saved) };

@@ -29,12 +29,12 @@ jest.mock('./GroupRentalPicker', () => ({ onAdd }) => {
 const equipment = { id: 'mask', value: 'mask', label: 'Mask', stock: 0, max: 6, cost: 5 };
 
 function fixture({ canImportGroup = true, groups = {}, loseFirstReceipt = false, stock = 0, walkOn, verifyWalkOn, catalog, birthdayHolds, displayedHolds = birthdayHolds } = {}) {
-    let rentals = { group: groups, birthdayHolds, options: catalog || [{ ...equipment, stock }], unrelated: { active: true } };
+    let rentals = { group: groups, ...(birthdayHolds && { birthdayHolds }), options: catalog || [{ ...equipment, stock }], unrelated: { active: true } };
     const snapshot = () => ({ child: path => ({ val: () => path.split('/').reduce((value, key) => value?.[key], rentals) }) });
     runTransaction.mockImplementation(async (path, apply, options) => {
         expect(path).toBe('rentals');
         expect(options.applyLocally).toBe(false);
-        expect(apply(null)).toBeNull();
+        expect(apply(null)).toBeUndefined();
         const next = apply(rentals);
         if (next === undefined) return { committed: false, snapshot: snapshot() };
         rentals = next;

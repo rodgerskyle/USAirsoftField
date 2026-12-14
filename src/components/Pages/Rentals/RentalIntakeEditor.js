@@ -109,7 +109,7 @@ export default function RentalIntakeEditor({form, firebase, uid}) {
                 latest=await changeOpenRental(firebase.rentalGroup(form.key),current=>{
                     if (upgrade && !canUpgradeRental(current)) return undefined;
                     if (!upgrade && current.complete && !form.complete) return undefined;
-                    const participants=Array.isArray(current.participants) ? [...current.participants] : {...current.participants};
+                    const participants=Array.isArray(current.participants) ? current.participants.slice() : {...current.participants};
                     const next={...current};
                     if (!current.complete) next.armoryVersion=1;
                     for (const {original,fields,approve} of changed) {

@@ -1,12 +1,13 @@
 import { isCardCleanupStarted, needsHoldReview, paymentReviewMessage, usesHostedCard } from './rentalHold';
 import { readBirthdayGroupProof, verifyBirthdayGroup } from './birthdayGroupVerification';
 import { assertBirthdayCapacity, assertBirthdayHandoff } from './birthdayHolds';
-import { runTransaction, serverTimestamp } from 'firebase/database';
+import { serverTimestamp } from 'firebase/database';
+import { runRentalTransaction } from './rentalTransaction';
 import { v4 as uuid } from 'uuid';
 import { matchesRental, rentalIdentity, rentalParticipants, rentalRows } from './openRental';
 
 const entries = value => Object.entries(value || {}).filter(([, entry]) => entry);
-const copy = value => Array.isArray(value) ? [...value] : { ...value };
+const copy = value => Array.isArray(value) ? value.slice() : { ...value };
 export const tag = number => String(number ?? '').trim();
 const folded = number => tag(number).toUpperCase();
 const timestamp = value => Number.isSafeInteger(value) && value > 0;
@@ -352,8 +353,7 @@ export async function issueRentalGear(firebase, form, personKey, numbers, operat
     const at = serverTimestamp();
     const signature = JSON.stringify(['issue', reviewed.map(row => [row.owner,row.id,row.unitKey,row.value,folded(numbers[row.unitKey])]),
         admission ? [admission.date,admission.playerId,admission.checkedInAt] : null]);
-    const result = await runTransaction(firebase.rentals(), desk => {
-        if (desk === null) return null;
+    const result = await runRentalTransaction(firebase.rentals(), desk => {
         let current = desk.group?.[form.key];
         confirmIdentity(current, form);
         if (isReplay(current, operation, signature)) return desk;
@@ -410,7 +410,7 @@ export async function issueRentalGear(firebase, form, personKey, numbers, operat
         assertBirthdayHandoff(next, form.key, rows);
         assertBirthdayCapacity(desk, next);
         return next;
-    }, {applyLocally:false});
+    });
     const issuedAt = result.committed && result.snapshot.child('group/' + form.key + '/gearHistory/' + operation + '/at').val();
     if (!knownTime(issuedAt)) throw new Error('The handoff was not confirmed. Refresh the rental form.');
     return {issuedAt, operationId:operation};
@@ -432,9 +432,8 @@ export async function changeEquipment(firebase, form, rows, action, replacement 
     const at = serverTimestamp();
     const newNumber = tag(replacement);
     let saved = false;
-    const result = await runTransaction(firebase.rentals(), desk => {
+    const result = await runRentalTransaction(firebase.rentals(), desk => {
         saved = false;
-        if (desk === null) return null;
         let current = desk.group?.[form.key];
         confirmIdentity(current, form);
         if (action === 'assign' && !current.complete) throw new Error('Activate the rental form before issuing equipment.');
@@ -537,15 +536,14 @@ export async function changeEquipment(firebase, form, rows, action, replacement 
         if ((action === 'swap' && needsRepair) || (action === 'assign' && current.armoryVersion !== 1)) assertBirthdayCapacity(desk, next);
         saved = true;
         return next;
-    }, { applyLocally: false });
+    });
     if (!result.committed || !saved) throw new Error('The equipment change was not confirmed. Refresh the form.');
 }
 
 export async function clearRepair(firebase, type, id, review) {
     let found = false;
-    const result = await runTransaction(firebase.rentals(), desk => {
+    const result = await runRentalTransaction(firebase.rentals(), desk => {
         found = false;
-        if (desk === null) return null;
         const options = copy(desk.options);
         const [key, option] = entries(options).find(([, o]) => o.value === type && o.repairHolds?.[id]) || [];
         const item = option?.repairHolds?.[id];
@@ -560,6 +558,6 @@ export async function clearRepair(firebase, type, id, review) {
         options[key] = { ...option, repairHolds, stock: stock - release };
         found = true;
         return { ...desk, options };
-    }, { applyLocally: false });
+    });
     if (!result.committed || !found) throw new Error('That inspection hold changed. Review the current equipment before releasing it.');
 }

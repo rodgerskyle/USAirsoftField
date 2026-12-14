@@ -1,4 +1,4 @@
-import { runTransaction } from 'firebase/database';
+import { runRentalTransaction } from './rentalTransaction';
 import { v4 as uuid } from 'uuid';
 import { readBirthdayGroupProof, verifyBirthdayGroup } from './birthdayGroupVerification';
 import { applyBirthdayRentalChange, availableDeskUnits } from './birthdayHolds';
@@ -9,7 +9,7 @@ import { heldCount, rentalInventoryCount, reservationQuantity, tag } from './ren
 import { isCardCleanupStarted, needsHoldReview, paymentReviewMessage } from './rentalHold';
 import { verifyRentalWaivers } from './rentalWaiverProof';
 
-const copy = rows => Array.isArray(rows) ? [...rows] : { ...rows };
+const copy = rows => Array.isArray(rows) ? rows.slice() : { ...rows };
 const sameType = (a, b) => String(a) === String(b);
 const usable = unit => unit && !unit.checked && !unit.stockReleased && !unit.issuedAt && !tag(unit.number);
 const manualSelection = player => player?.isDigital === true && Boolean(player.waiverRef) && !player.groupId;
@@ -142,8 +142,7 @@ export async function assignLatePartyRental({ firebase, uid, form, player, selec
         readBirthdayGroupProof(firebase, form.checkInGroup, birthdayHolds),
     ]);
     if (!currentRentalProof(proof) || (manual && proof.ref !== player.waiverRef)) throw new Error('Verify a current signed waiver for ' + guest.name + ' before assigning gear.');
-    const result = await runTransaction(firebase.rentals(), desk => {
-        if (desk === null) return null;
+    const result = await runRentalTransaction(firebase.rentals(), desk => {
         if (firebase.auth?.currentUser?.uid !== uid) throw new Error('Sign in to the rental desk to assign equipment.');
         const current = desk.group?.[form.key];
         if (!matchesRental(current, rentalIdentity(form)) || (!form.createRequestId && current.transaction !== form.transaction)) {
@@ -173,6 +172,6 @@ export async function assignLatePartyRental({ firebase, uid, form, player, selec
         const group = copy(desk.group);
         group[form.key] = { ...current, available, participants, size: Math.max(Number(current.size) || 0, rentalRows(participants).length) };
         return applyBirthdayRentalChange(desk, { ...desk, group, options }, form.key);
-    }, { applyLocally: false });
+    });
     if (!result.committed || !result.snapshot.exists()) throw new Error('The party rental changed or closed. Refresh before trying again.');
 }

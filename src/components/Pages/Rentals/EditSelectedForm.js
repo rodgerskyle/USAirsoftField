@@ -625,7 +625,7 @@ const InventoryEditModal = ({ onClose, available, onSave, currentOptions, availa
 };
 
 function copyParticipants(participants) {
-    return participants.map(person => ({ ...person, rentals: [...(person.rentals || [])] }));
+    return participants.map(person => ({ ...person, rentals: (person.rentals || []).slice() }));
 }
 
 class EditSelectedForm extends Component {
@@ -1120,7 +1120,7 @@ class EditSelectedForm extends Component {
             if (fields.available && JSON.stringify(rentalRows(current.available)) !== JSON.stringify(form.available ?? [])) return;
             // Display rows are dense. Keep Firebase person and equipment keys so
             // movements recorded against legacy or sparse keys stay with their owner.
-            const people = Array.isArray(current.participants) || !current.participants ? [...(current.participants || [])] : { ...current.participants };
+            const people = Array.isArray(current.participants) || !current.participants ? (current.participants || []).slice() : { ...current.participants };
             const originalKeys = Object.keys(people).filter(key => people[key]);
             let index = 0;
             for (let i = 0; i < previous.length; i++) {
@@ -1129,7 +1129,7 @@ class EditSelectedForm extends Component {
                 const changed = fields.participants[index++];
                 const oldUnits = previous[i].rentals;
                 if (oldUnits.length === changed.rentals.length && oldUnits.every((unit, j) => unit === changed.rentals[j])) continue;
-                const units = Array.isArray(people[key].rentals) || !people[key].rentals ? [...(people[key].rentals || [])] : { ...people[key].rentals };
+                const units = Array.isArray(people[key].rentals) || !people[key].rentals ? (people[key].rentals || []).slice() : { ...people[key].rentals };
                 const keys = Object.keys(units).filter(k => units[k]);
                 oldUnits.forEach((unit, j) => { if (!changed.rentals.includes(unit)) delete units[keys[j]]; });
                 for (const unit of changed.rentals) {
@@ -1175,7 +1175,7 @@ class EditSelectedForm extends Component {
         };
 
         // Update state and firebase
-        const updatedParticipants = [...participants ?? [], newParticipant];
+        const updatedParticipants = (participants ?? []).concat(newParticipant);
         try {
             await this.saveRoster({
                 participants: updatedParticipants
@@ -1220,7 +1220,7 @@ class EditSelectedForm extends Component {
 
 
         // Return all rentals back to availableList
-        const updatedAvailableList = available ? [...available] : [];
+        const updatedAvailableList = available ? available.slice() : [];
         if (removedParticipant?.rentals && removedParticipant?.rentals?.length > 0) {
             // Add removed participant's rentals to the available list
             removedParticipant.rentals.forEach(rental => {
@@ -1263,7 +1263,7 @@ class EditSelectedForm extends Component {
         }
         try {
             const updatedParticipants = copyParticipants(participants);
-            let updatedAvailableList = available ? [...available] : [];
+            let updatedAvailableList = available ? available.slice() : [];
 
             // Get the rental to be removed
             const removedRental = updatedParticipants[participantIndex].rentals[rentalIndex];
@@ -1331,7 +1331,7 @@ class EditSelectedForm extends Component {
             participant.rentals = [];
         }
 
-        const updatedAvailableList = [...available];
+        const updatedAvailableList = available.slice();
         const similarItems = updatedAvailableList.filter(item => item.value === rental.value);
 
         if (similarItems.length > 0) {
@@ -1375,7 +1375,7 @@ class EditSelectedForm extends Component {
         }
         if (!participants?.length || !available?.length) return;
         const updatedParticipants = copyParticipants(participants);
-        const unassigned = [...available];
+        const unassigned = available.slice();
         const lines = [];
         for (const value of new Set(available.map(item => item.value))) {
             for (const person of updatedParticipants) {

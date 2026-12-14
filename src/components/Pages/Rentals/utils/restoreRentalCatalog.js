@@ -1,5 +1,5 @@
 import { assertBirthdayCapacity } from './birthdayHolds';
-import { runTransaction } from 'firebase/database';
+import { runRentalTransaction } from './rentalTransaction';
 import { rentalParticipants, rentalRows } from './openRental';
 import { rentalInventoryCount, reservationCounts, reservationQuantity, validGearTag } from './rentalGear';
 
@@ -30,7 +30,7 @@ function openTrialItems(loans) {
 // The open loan is authoritative. Rebuild the serial holds so restoring a
 // catalog neither releases a current loan nor revives a returned item.
 export function withCurrentTrialHolds(options, loans) {
-    const restored = Array.isArray(options) ? [...options] : { ...options };
+    const restored = Array.isArray(options) ? options.slice() : { ...options };
     const index = new Map();
     for (const [key, option] of Object.entries(restored)) {
         if (!option) continue;
@@ -163,16 +163,12 @@ export async function restoreRentalCatalog(firebase, rows) {
     const reviewed = reviewedRows(rows);
     let failure;
     let approvedStock;
-    const result = await runTransaction(firebase.rentals(), desk => {
-        // An empty cache must propose the catalog. During a server replay, use
-        // undefined to abort cleanly if another desk has already restored it.
+    const result = await runRentalTransaction(firebase.rentals(), desk => {
         try {
             const next = rebuildCatalog(desk, reviewed);
             approvedStock = next.options.every((option, index) =>
                 rows[index].stock === undefined || option.stock === rows[index].stock);
             if (!approvedStock) {
-                // A cold null cache needs a server comparison before declaring a conflict.
-                if (desk === null) return null;
                 throw new Error('Reserved quantities changed. Edit quantities and review the inventory again.');
             }
             return next;
@@ -180,6 +176,6 @@ export async function restoreRentalCatalog(firebase, rows) {
             failure = error;
             return undefined;
         }
-    }, { applyLocally: false });
+    }, { initialize: true });
     if (!result.committed || !approvedStock) throw failure || new Error('Inventory changed. Refresh the desk before trying again.');
 }

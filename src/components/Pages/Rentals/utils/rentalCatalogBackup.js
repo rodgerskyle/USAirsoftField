@@ -1,5 +1,6 @@
 import { assertBirthdayCapacity } from './birthdayHolds';
-import { get, runTransaction } from 'firebase/database';
+import { get } from 'firebase/database';
+import { runRentalTransaction } from './rentalTransaction';
 import { rentalInventoryCount } from './rentalGear';
 import { assertEmptyRentalCatalog, openRentalStock, withCurrentTrialHolds } from './restoreRentalCatalog';
 
@@ -151,12 +152,11 @@ export async function restoreRentalCatalogBackup(firebase, reviewed, confirm) {
     }
     let conflict;
     let matched = false;
-    const result = await runTransaction(ref, desk => {
+    const result = await runRentalTransaction(ref, desk => {
         try {
             const restored = backupOptions(desk, options);
             matched = !approved || Object.keys(approved).every(key => approved[key]?.stock === restored[key]?.stock);
             if (!matched) {
-                if (desk === null) return null;
                 throw new Error('Reserved quantities changed. Review the backup restore again.');
             }
             const next = { ...desk, options: restored };
@@ -166,7 +166,7 @@ export async function restoreRentalCatalogBackup(firebase, reviewed, confirm) {
             conflict = error;
             return undefined;
         }
-    }, { applyLocally: false });
+    }, { initialize: true });
     if (!result.committed || !matched) throw conflict || new Error('Inventory changed before the backup could be restored. Reopen Inventory.');
     return count;
 }

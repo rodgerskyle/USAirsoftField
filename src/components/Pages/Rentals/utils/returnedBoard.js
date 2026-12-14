@@ -1,4 +1,5 @@
-import { child, runTransaction, update } from 'firebase/database';
+import { child, update } from 'firebase/database';
+import { runRentalTransaction } from './rentalTransaction';
 import { v4 as uuid, v5 as digest } from 'uuid';
 import { armoryFieldDay } from './armoryQueue';
 import { armoryPeople } from './rentalGear';
@@ -32,8 +33,7 @@ function sameMarkers(first, second) {
 async function identifyLegacyRental(firebase, cards, day) {
     const form = cards[0].form;
     const id = uuid();
-    const receipt = await runTransaction(child(firebase.rentals(), 'group/' + form.key), current => {
-        if (current === null) return null; // Cold RTDB cache; await the server's current form.
+    const receipt = await runRentalTransaction(child(firebase.rentals(), 'group/' + form.key), current => {
         if (!matchesRental(current, rentalIdentity(form)) || current.transaction !== form.transaction || !current.complete) return;
         const people = armoryPeople(current);
         for (const card of cards) {
@@ -42,7 +42,7 @@ async function identifyLegacyRental(firebase, cards, day) {
                 returnMarkers({...card, form:{...current, key:form.key}, person}, day, ''))) return;
         }
         return current.returnListId ? current : {...current, returnListId:id};
-    }, {applyLocally:false});
+    });
     const saved = receipt.snapshot?.val()?.returnListId;
     if (!receipt.committed || !saved) throw new Error('The rental changed. Refresh the Returned list and try again.');
     return saved;

@@ -37,7 +37,8 @@ it('binds clear to the physical return across closure and reordering, and keeps 
 });
 
 it('gives an open legacy rental its own permanent identity before dismissing undated gear', async () => {
-    const legacy = {...form,createRequestId:undefined,participants:[{name:'Legacy',rentals:[{number:'R09',checked:true}]}]};
+    const legacy = {...form,participants:[{name:'Legacy',rentals:[{number:'R09',checked:true}]}]};
+    delete legacy.createRequestId;
     let current = legacy;
     runTransaction.mockImplementation(async (ref,apply) => {
         expect(ref).toBe('group/0');

@@ -25,7 +25,7 @@ function setup({preview = active, saved = preview, stock = 4, emailFails = false
     runTransaction.mockImplementation(async (path, fn, options) => {
         expect(path).toBe('rentals');
         expect(options.applyLocally).toBe(false);
-        expect(fn(null)).toBeNull();
+        expect(fn(null)).toBeUndefined();
         const next = fn(data);
         if (next === undefined) return {committed: false};
         data = next;

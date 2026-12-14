@@ -29,7 +29,7 @@ beforeEach(async () => {
     get.mockImplementation(async () => ({ val: () => data.birthdayHolds }));
     runTransaction.mockImplementation(async (ref, apply) => {
         expect(ref).toBe('rentals');
-        expect(apply(null)).toBeNull();
+        expect(apply(null)).toBeUndefined();
         data = apply(data);
         return { committed: true };
     });

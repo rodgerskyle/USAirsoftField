@@ -1,4 +1,4 @@
-import { runTransaction } from 'firebase/database';
+import { runRentalTransaction } from './rentalTransaction';
 import { v4 as uuid } from 'uuid';
 import { DateTime } from 'luxon';
 import { rentalRows } from './openRental';
@@ -236,13 +236,9 @@ function sameBooking(left, right) {
     return sameWindow(left, right) && (!left?.title || !right?.title || left.title === right.title);
 }
 
-async function changeDesk(ref, transform, allowEmpty = false) {
-    let reviewed = false;
-    const result = await runTransaction(ref, desk => {
-        reviewed = desk !== null || allowEmpty;
-        return reviewed ? transform(desk || {}) : null;
-    }, { applyLocally: false });
-    if (!result.committed || !reviewed) throw new Error('Could not confirm the rental reservation. Refresh the desk and try again.');
+async function changeDesk(ref, transform, rules) {
+    const result = await runRentalTransaction(ref, transform, rules);
+    if (!result.committed) throw new Error('Could not confirm the rental reservation. Refresh the desk and try again.');
 }
 
 function validId(id) {
@@ -331,7 +327,7 @@ export function releaseBirthdayHold(ref, bookingId, expectedRevision, checkRevie
             }
         }
         return {...desk, group, birthdayHolds};
-    });
+    }, { releaseHold: bookingId });
 }
 
 export function beginBirthdayCalendarChange(ref, {bookingId, oldBooking, newBooking, operationId, priorCalendarRevision, checkReview}) {
@@ -363,7 +359,7 @@ export function beginBirthdayCalendarChange(ref, {bookingId, oldBooking, newBook
         }
         if (desk && Object.keys(desk).length) checkReview?.(desk);
         return next;
-    }, true);
+    }, { initialize: true });
 }
 
 export function finishBirthdayCalendarChange(ref, {bookingId, operationId, committed, checkReview}) {
@@ -400,5 +396,5 @@ export function finishBirthdayCalendarChange(ref, {bookingId, operationId, commi
             if (next.group) next = {...next, group};
         }
         return next;
-    });
+    }, { releaseHold: committed ? bookingId : undefined });
 }
