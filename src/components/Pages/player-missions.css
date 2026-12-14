@@ -1,0 +1,148 @@
+.usaw-pm-card {
+  --pm-line: #364e68;
+  --pm-muted: #b9cce1;
+  --pm-blue: #89c9ff;
+  --pm-done: #75e2b1;
+  --pm-pad: clamp(16px, 3.3%, 28px);
+  container-type: inline-size;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #415a76;
+  border-radius: 16px;
+  color: #f9fbff;
+  background: #0d2036;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font: 500 .96rem/1.45 var(--font, system-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  scroll-margin-block-start: 6rem;
+}
+[data-player-missions] { max-width: 960px; }
+.usaw-pm-card, .usaw-pm-card * { box-sizing: border-box; }
+.usaw-pm-card [hidden] { display: none !important; }
+.usaw-pm-card :is(p, h2, h3, ol) { color: inherit; margin: 0; padding: 0; }
+.usaw-pm-card ol { list-style: none; }
+.usaw-pm-card .usaw-pm-header, .usaw-pm-card .usaw-pm-row,
+.usaw-pm-card .usaw-pm-controls, .usaw-pm-card .usaw-pm-message {
+  display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 9px 16px;
+}
+.usaw-pm-card .usaw-pm-header {
+  padding: 20px var(--pm-pad); border-left: 4px solid #ff5268;
+  background:
+    linear-gradient(105deg, #113452 10%, #0c2743 61%, #0c2440a6 90%),
+    repeating-linear-gradient(122deg,#254668 0 7px,#142e49 7px 14px);
+}
+.usaw-pm-card .usaw-pm-intro { flex: 1 1 18rem; }
+.usaw-pm-card .usaw-pm-title { font-size: 1.48rem; line-height: 1.2; letter-spacing: -.025em; font-weight: 820; }
+.usaw-pm-card .usaw-pm-subtitle { font-size: .92rem; color: #d4e7f9; margin-top: 4px; }
+.usaw-pm-card .usaw-pm-controls { gap: 8px; }
+.usaw-pm-card .usaw-pm-button {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 44px;
+  padding: 9px 14px; color: #fff; background: #0b2138; border: 1px solid #85a3c3;
+  font: inherit; font-size: .9rem; font-weight: 700; line-height: 1.25; border-radius: 9px; cursor: pointer;
+}
+.usaw-pm-card .usaw-pm-button[aria-expanded="false"] { background: #ebf4ff; color: #0b243d; }
+.usaw-pm-card .usaw-pm-button:enabled:hover { color: #081b31; background: var(--pm-blue); }
+.usaw-pm-card .usaw-pm-button:disabled { opacity: .7; cursor: wait; }
+.usaw-pm-card :is(button, a):focus-visible { outline: 3px solid #ffdc64; outline-offset: 3px; }
+.usaw-pm-card .usaw-pm-message { color: #ecf4ff; padding: var(--pm-pad); border-top: 1px solid var(--pm-line); }
+.usaw-pm-card .usaw-pm-message:empty { display: none; }
+.usaw-pm-card .usaw-pm-board { display: grid; border-top: 1px solid var(--pm-line); }
+.usaw-pm-card .usaw-pm-daily, .usaw-pm-card .usaw-pm-week, .usaw-pm-card .usaw-pm-previews {
+  padding: 21px var(--pm-pad); min-width: 0;
+}
+.usaw-pm-card .usaw-pm-label, .usaw-pm-card .usaw-pm-preview-state {
+  display: block; font-size: .75rem; color: var(--pm-blue); font-weight: 800; letter-spacing: .09em;
+  line-height: 1.4; text-transform: uppercase;
+}
+.usaw-pm-card .usaw-pm-total, .usaw-pm-card .usaw-pm-count, .usaw-pm-card .usaw-pm-complete {
+  font-size: .86rem; font-weight: 750; color: #e0eeff;
+}
+.usaw-pm-card .usaw-pm-complete, .usaw-pm-card .usaw-pm-finish { color: var(--pm-done); }
+.usaw-pm-card .usaw-pm-goal {
+  display: grid; grid-template-columns: 2.4rem minmax(0, 1fr); align-items: center; gap: 14px; padding-block: 16px;
+}
+.usaw-pm-card .usaw-pm-goal + .usaw-pm-goal { border-top: 1px solid #2a425d; }
+.usaw-pm-card .usaw-pm-goal:last-child { padding-bottom: 0; }
+.usaw-pm-card .usaw-pm-number {
+  display: grid; place-items: center; height: 2.65rem; color: #c4e6ff;
+  background: #1b4263; clip-path: polygon(50% 0,100% 21%,100% 75%,50% 100%,0 75%,0 21%);
+  font-size: 1rem; font-weight: 800; letter-spacing: -.03em;
+}
+.usaw-pm-card .usaw-pm-goal[data-done] .usaw-pm-number { background: #164c47; color: var(--pm-done); font-size: 1.25rem; }
+.usaw-pm-card .usaw-pm-name { display: block; font-size: 1.06rem; font-weight: 760; line-height: 1.25; }
+.usaw-pm-card .usaw-pm-desc, .usaw-pm-card .usaw-pm-note {
+  display: block; font-size: .9rem; color: var(--pm-muted); margin-top: 3px; line-height: 1.45;
+}
+.usaw-pm-card .usaw-pm-progress {
+  display: block; width: 100%; height: 6px; margin-top: 10px; border-radius: 6px; border: 0;
+  background: #344f6e; color: var(--pm-accent, var(--pm-blue)); appearance: none; overflow: hidden;
+}
+.usaw-pm-card .usaw-pm-progress::-webkit-progress-bar { background: #344f6e; }
+.usaw-pm-card .usaw-pm-progress::-webkit-progress-value { background: var(--pm-accent, var(--pm-blue)); }
+.usaw-pm-card .usaw-pm-progress::-moz-progress-bar { background: var(--pm-accent, var(--pm-blue)); }
+.usaw-pm-card .usaw-pm-goal[data-done] { --pm-accent: var(--pm-done); }
+.usaw-pm-card .usaw-pm-finish { margin-top: 1rem; }
+.usaw-pm-card .usaw-pm-week {
+  --pm-accent: #ffda75;
+  border-top: 1px solid var(--pm-line); background: radial-gradient(ellipse at top right,#1a3856,transparent 75%), #0c1b30;
+}
+.usaw-pm-card .usaw-pm-week .usaw-pm-label { color: var(--pm-accent); margin-bottom: 15px; }
+.usaw-pm-card .usaw-pm-week .usaw-pm-name { font-size: 1.2rem; }
+.usaw-pm-card .usaw-pm-dates { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; margin-top: 20px; }
+.usaw-pm-card .usaw-pm-date {
+  display: grid; gap: 6px; justify-items: center; padding: 7px 0; color: var(--pm-muted);
+  border: 1px solid transparent; border-radius: 8px; font-size: .72rem;
+}
+.usaw-pm-card .usaw-pm-date strong { font-size: .98rem; }
+.usaw-pm-card .usaw-pm-date[data-played] { background: #15423e; color: var(--pm-done); }
+.usaw-pm-card .usaw-pm-date[aria-current] { border-color: var(--pm-accent); color: #ffe4a2; }
+.usaw-pm-card .usaw-pm-caption {
+  padding: 10px var(--pm-pad); border-block: 1px solid var(--pm-line); background: #08182b;
+  display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 2px 18px;
+}
+.usaw-pm-card .usaw-pm-pending { flex-basis: 100%; font-size: .92rem; color: #ffe09c; }
+.usaw-pm-card .usaw-pm-note { font-size: .83rem; }
+.usaw-pm-card .usaw-pm-caption .usaw-pm-note { flex: 1 1 19rem; }
+.usaw-pm-card .usaw-pm-link {
+  display: inline-flex; align-items: center; min-height: 44px; text-underline-offset: 4px;
+  color: #a8d5ff; font-size: .94rem; font-weight: 680; text-decoration: underline;
+}
+.usaw-pm-card .usaw-pm-section-title { font-size: 1.24rem; font-weight: 800; line-height: 1.25; letter-spacing: -.02em; }
+.usaw-pm-card .usaw-pm-patches { display: grid; gap: 12px; margin-block: 16px 10px; }
+.usaw-pm-card .usaw-pm-patch {
+  display: flex; align-items: center; gap: 14px; min-width: 0;
+  border: 1px solid var(--pm-line); border-radius: 12px; padding: 15px;
+  background: radial-gradient(ellipse at 40% 0,#203e5b,transparent 86%),#0a1c32;
+}
+.usaw-pm-card .usaw-pm-patch[data-metric="captures"] { --pm-accent: #ffda75; }
+.usaw-pm-card .usaw-pm-patch[data-metric="propRecoveries"] { --pm-accent: #83e3c3; }
+.usaw-pm-card .usaw-pm-patch svg { width: 5.2rem; height: auto; max-width: 32%; flex: none; }
+.usaw-pm-card .usaw-pm-patch-copy { flex: 1; }
+.usaw-pm-card .usaw-pm-preview-state { font-size: .69rem; margin-top: 9px; color: var(--pm-accent, var(--pm-blue)); }
+@container (min-width: 600px) {
+  .usaw-pm-card .usaw-pm-patches { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .usaw-pm-card .usaw-pm-patch {
+    flex-direction: column; text-align: center; padding: 18px 10px;
+    background: radial-gradient(ellipse at 50% 22%,#264560,transparent 72%),#0a1c32;
+  }
+  .usaw-pm-card .usaw-pm-patch-copy { width: 100%; }
+  .usaw-pm-card .usaw-pm-patch svg { width: 7rem; max-width: 80%; }
+}
+@container (min-width: 740px) {
+  .usaw-pm-card .usaw-pm-board { grid-template-columns: minmax(0,1.22fr) minmax(0,1fr); }
+  .usaw-pm-card .usaw-pm-week { border-top: 0; border-left: 1px solid var(--pm-line); }
+  .usaw-pm-card .usaw-pm-week, .usaw-pm-card .usaw-pm-daily { padding: 23px 26px; }
+  .usaw-pm-card .usaw-pm-week .usaw-pm-label { margin-bottom: 30px; }
+  .usaw-pm-card .usaw-pm-week .usaw-pm-progress { margin-top: 20px; }
+  .usaw-pm-card .usaw-pm-dates { margin-top: 30px; }
+}
+@container (max-width: 355px) {
+  .usaw-pm-card .usaw-pm-goal { grid-template-columns: 1.8rem minmax(0,1fr); gap: 8px; }
+  .usaw-pm-card .usaw-pm-dates { gap: 1px; }
+  .usaw-pm-card .usaw-pm-number { height: 2.1rem; font-size: .85rem; }
+  .usaw-pm-card .usaw-pm-patch { padding: 11px; gap: 9px; }
+  .usaw-pm-card .usaw-pm-button { padding-inline: 11px; }
+  .usaw-pm-card .usaw-pm-row { gap: 4px 8px; }
+}
