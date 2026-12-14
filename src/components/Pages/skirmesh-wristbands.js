@@ -4,7 +4,30 @@ const team = side => side === 'camo' ? 'Camo · Yellow' : 'Solid · Blue';
 const flags = { saved: 'Callsign saved', review: 'Check callsign', none: 'No callsign' };
 const states = { needed: 'Rental needed', own: 'Own band', returned: 'Returned' };
 const holds = { missing: 'Missing', service: 'Out of service' };
-const status = row => row.status === 'rental' ? number(row.band) : states[row.status];
+// A saved preference is a prompt, never a confirmed handoff. Guests and
+// unanswered choices follow the usual rental workflow regardless of gear.
+function preference(row) {
+  if (row.membershipStatus === 'guest' || row.playerId?.startsWith('guest:')) return null;
+  return ['own', 'rental'].includes(row.wristbandPreference) ? row.wristbandPreference : null;
+}
+
+export function wristbandPreferenceLabel(row) {
+  const choice = preference(row);
+  return choice === 'own' ? 'Bringing own · verify' : choice === 'rental' ? 'Rental requested' : null;
+}
+
+// Staff previews are separate from the organizer's roster. Match the
+// account as well as the seat before showing the private check-in hint.
+export function groupWristbandPreferenceLabel(entry, assignment) {
+  if (!assignment || assignment.side || assignment.otherGroup || entry.kind === 'guest' ||
+      !entry.playerId || entry.playerId !== (assignment.memberId ?? assignment.playerId)) return null;
+  return wristbandPreferenceLabel(assignment);
+}
+
+function status(row) {
+  if (row.status === 'needed') return wristbandPreferenceLabel(row) || states.needed;
+  return row.status === 'rental' ? number(row.band) : states[row.status];
+}
 
 export function validWristbands(data) {
   if (!data || typeof data.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(data.date) ||
@@ -148,8 +171,11 @@ export function mountWristbands(root, { save, onRefresh }) {
       counts.append(el('span', 'Open to load inventory.'));
       return;
     }
+    const pending = data.players.filter(p => p.status === 'needed');
+    const verifyOwn = pending.filter(p => preference(p) === 'own').length;
     for (const [count, label] of [
-      [data.players.filter(p => p.status === 'needed').length, 'Need a rental'],
+      [pending.length - verifyOwn, 'Need a rental'],
+      ...(verifyOwn ? [[verifyOwn, 'Verify own']] : []),
       [available.length, 'Available'], [loans.size, 'Out'], [blocked.size, 'Set aside'],
     ]) {
       const cell = el('span');
@@ -203,9 +229,12 @@ export function mountWristbands(root, { save, onRefresh }) {
     const owner = who ? ' from ' + who : '';
     const isIssue = op === 'issue';
     const swap = isIssue && band;
+    const checkPlan = row?.status === 'needed' && preference(row) === 'own';
     const copy = {
-      issue: [swap ? 'Swap rental' : 'Issue rental', (swap ? 'Collect ' + previous + ' first. ' : '') + 'Check the printed number before handing it over.'],
-      own: ['Use personal band', band ? 'Collect ' + previous + ' before switching to a personal band.' : 'This player brought a wristband. No rental will be issued.'],
+      issue: [swap ? 'Swap rental' : 'Issue rental', checkPlan
+        ? 'This player planned to bring a band. Confirm they need a rental and check the printed number before handing it over.'
+        : (swap ? 'Collect ' + previous + ' first. ' : '') + 'Check the printed number before handing it over.'],
+      own: ['Use personal band', band ? 'Collect ' + previous + ' before switching to a personal band.' : 'Check that the player has their personal wristband. No rental will be issued.'],
       return: ['Return ' + previous, 'Confirm you collected ' + previous + owner + '. It will be available again.'],
       missing: ['Mark ' + previous + ' missing', 'Remove ' + previous + ' from available rentals until it is found.'],
       service: ['Set aside ' + previous, 'Keep ' + previous + ' out of service until it is ready to use.'],
@@ -325,8 +354,9 @@ export function mountWristbands(root, { save, onRefresh }) {
       } else if (playerView) {
         details.append(el('strong', displayName + ' · ' + status(row)), el('small', team(side) + ' · ' + flags[row.link]));
         if (band) add('Return', 'return', true);
-        add(band ? 'Swap' : 'Issue rental', 'issue', !band);
-        if (row.status !== 'own') add('Own band', 'own');
+        const checkOwn = row.status === 'needed' && preference(row) === 'own';
+        add(band ? 'Swap' : 'Issue rental', 'issue', !band && !checkOwn);
+        if (row.status !== 'own') add('Own band', 'own', checkOwn);
       } else {
         details.append(el('strong', name + ' · ' + (displayName || holds[held] || 'Available')));
         if (loan) {

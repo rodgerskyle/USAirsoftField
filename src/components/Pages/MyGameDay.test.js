@@ -31,6 +31,109 @@ function mount(player = day, rounds = board) {
 
 afterEach(() => { global.fetch = originalFetch; });
 
+const beforeArrival = { date, checkedIn: false, wristbandPlan: { choice: null, revision: null } };
+const rentalPlan = { choice: 'rental', revision: '117d9941-ca1f-4c34-ad86-d94be50633e7' };
+const ownPlan = { choice: 'own', revision: '7f624e20-518e-42e1-811a-786dea6a9a71' };
+const clearedPlan = { choice: null, revision: '29bb3aea-36aa-4760-a26c-0943a9ce7cca' };
+const ownButton = () => screen.getByRole('button', { name: 'I have my own wristband' });
+const rentalButton = () => screen.getByRole('button', { name: 'I need a rental' });
+
+test('a pre-arrival choice, change and reset each save only the choice and its current revision', async () => {
+  mount(beforeArrival);
+  expect(await screen.findByText(/Skirmesh wristband/)).toBeVisible();
+  expect(screen.getByText(/doesn’t check you in or reserve/)).toBeVisible();
+  expect(ownButton()).toHaveAttribute('aria-pressed', 'false');
+  expect(rentalButton()).toHaveAttribute('aria-pressed', 'false');
+  expect(screen.queryByText('Clear choice')).toBeNull();
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+  global.fetch.mockResolvedValueOnce(success({ wristbandPlan: rentalPlan }));
+  fireEvent.click(rentalButton());
+  expect(await screen.findByText(/Saved. Pick up/)).toBeVisible();
+  expect(rentalButton()).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.queryByText(/R0\d\d|Today’s team/)).toBeNull();
+  global.fetch.mockResolvedValueOnce(success({ wristbandPlan: ownPlan }));
+  fireEvent.click(ownButton());
+  expect(await screen.findByText(/Saved. Show your wristband/)).toBeVisible();
+  expect(ownButton()).toHaveAttribute('aria-pressed', 'true');
+  global.fetch.mockResolvedValueOnce(success({ wristbandPlan: clearedPlan }));
+  fireEvent.click(screen.getByRole('button', { name: 'Clear choice' }));
+  expect(await screen.findByText(/Choice cleared/)).toBeVisible();
+  expect(screen.queryByText('Clear choice')).toBeNull();
+  expect(global.fetch.mock.calls.slice(1).map(([path, options]) => {
+    expect(path).toBe(url);
+    expect(options).toMatchObject({ method: 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error',
+      headers: { Authorization: 'Bearer demo-token', 'Content-Type': 'application/json' } });
+    return JSON.parse(options.body);
+  })).toEqual([
+    { choice: 'rental', revision: null }, { choice: 'own', revision: rentalPlan.revision },
+    { choice: null, revision: ownPlan.revision },
+  ]);
+});
+
+test('a saved choice is loaded privately and a conflict rechecks without replaying the save', async () => {
+  mount({ ...beforeArrival, wristbandPlan: ownPlan });
+  await screen.findByText(/Saved. Show/);
+  global.fetch.mockResolvedValueOnce({ status: 409, ok: false })
+    .mockResolvedValueOnce(success({ ...beforeArrival, wristbandPlan: rentalPlan }));
+  fireEvent.click(screen.getByText('Clear choice'));
+  expect(await screen.findByText(/choice changed elsewhere/)).toBeVisible();
+  expect(rentalButton()).toHaveAttribute('aria-pressed', 'true');
+  expect(global.fetch.mock.calls.map(([, options]) => options.method || 'GET')).toEqual(['GET', 'POST', 'GET']);
+  expect(global.fetch.mock.calls[2][1].body).toBeUndefined();
+});
+
+test('staff check-in replaces choices with the assignment even during a conflicting save', async () => {
+  mount(beforeArrival);
+  await screen.findByText(/Skirmesh wristband/);
+  global.fetch.mockResolvedValueOnce({ status: 409, ok: false })
+    .mockResolvedValueOnce(success({ ...day, wristbandPlan: ownPlan }));
+  fireEvent.click(ownButton());
+  expect(await screen.findByText('R007', { selector: 'dd' })).toBeVisible();
+  expect(screen.queryByText('I need a rental')).toBeNull();
+  expect(screen.queryByText(/choice changed elsewhere/)).toBeNull();
+});
+
+test('polls and extra taps wait during a save and leaving aborts it', async () => {
+  const { unmount } = mount(beforeArrival);
+  await screen.findByText(/Skirmesh wristband/);
+  let finish;
+  global.fetch.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  fireEvent.click(ownButton());
+  expect(screen.getByText('Saving your choice…')).toBeVisible();
+  expect(rentalButton()).toBeDisabled();
+  fireEvent.click(rentalButton());
+  act(() => { window.dispatchEvent(new Event('online')); });
+  await act(async () => {});
+  expect(global.fetch).toHaveBeenCalledTimes(2);
+  unmount();
+  expect(global.fetch.mock.calls[1][1].signal.aborted).toBe(true);
+  await act(async () => finish(success({ wristbandPlan: ownPlan })));
+  expect(screen.queryByText(/Saved. Show/)).toBeNull();
+});
+
+test.each([
+  [{ ok: false, status: 503 }, /Couldn’t confirm/],
+  [success({ wristbandPlan: ownPlan }), /Couldn’t confirm/],
+  [{ ok: false, status: 401 }, /Sign in again/],
+  [{ ok: false, status: 403 }, /Use your USAW player account/],
+])('save failures do not falsely confirm the pending choice %#', async (failure, message) => {
+  mount(beforeArrival);
+  await screen.findByText(/Skirmesh wristband/);
+  global.fetch.mockResolvedValueOnce(failure);
+  fireEvent.click(rentalButton());
+  expect(await screen.findByText(message)).toBeVisible();
+  expect(screen.queryByText(/Saved\./)).toBeNull();
+  expect(global.fetch).toHaveBeenCalledTimes(2);
+});
+
+test.each([undefined, { choice: 'rental', revision: null }, { choice: 'invalid', revision: ownPlan.revision }])(
+  'legacy or incomplete plans keep the existing check-in instructions %#', async wristbandPlan => {
+    mount({ ...beforeArrival, wristbandPlan });
+    expect(await screen.findByText(/Check in at the field/)).toBeVisible();
+    expect(screen.queryByText('I need a rental')).toBeNull();
+  }
+);
+
 test('shows a private rental assignment, USAW record, briefing and vote with a public clock', async () => {
   mount(day, { ...board, poll: { closesAt: time('19:06') }, skirmeshReminder: { gameId: 'one', until: time('19:20') } });
   expect(await screen.findByText('Hivefall')).toBeVisible();
