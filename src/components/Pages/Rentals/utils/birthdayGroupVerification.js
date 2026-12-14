@@ -1,4 +1,5 @@
-import { get, runTransaction } from 'firebase/database';
+import { get } from 'firebase/database';
+import { runRentalTransaction } from './rentalTransaction';
 import { v4 as uuid } from 'uuid';
 import { requestStaffFieldTool } from '../../../constants/fieldStaffApi';
 import { partyBookingKey } from '../../../constants/partyBookingKey';
@@ -110,9 +111,8 @@ export async function synchronizeBirthdayGroup(firebase, group) {
     const oldLinks = holds.filter(hold => hold.groupId === group.id && hold.bookingId !== proof.bookingId);
     if (!oldLinks.length && (!proof.bookingId || holds.some(hold => hold.bookingId === proof.bookingId && hold.groupId === group.id))) return;
     let reviewed = false;
-    const result = await runTransaction(firebase.rentals(), desk => {
+    const result = await runRentalTransaction(firebase.rentals(), desk => {
         reviewed = Boolean(desk);
-        if (!desk) return null;
         const next = { ...desk, birthdayHolds: { ...desk.birthdayHolds } };
         for (const old of oldLinks) {
             const hold = next.birthdayHolds[old.bookingId];
@@ -123,6 +123,6 @@ export async function synchronizeBirthdayGroup(firebase, group) {
             next.birthdayHolds[hold.bookingId] = replacement;
         }
         return verifyBirthdayGroup(next, group, proof);
-    }, { applyLocally: false });
+    });
     if (!result.committed || !reviewed) throw changed();
 }

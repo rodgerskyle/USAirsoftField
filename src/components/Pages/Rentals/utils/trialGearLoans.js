@@ -1,10 +1,11 @@
-import { runTransaction, serverTimestamp } from 'firebase/database';
+import { serverTimestamp } from 'firebase/database';
+import { runRentalTransaction } from './rentalTransaction';
 import { assertBirthdayCapacity, availableDeskUnits } from './birthdayHolds';
 import { rentalRows } from './openRental';
 import { checkNumber, heldCount, operationKey, rentalInventoryCount, tag, validGearTag } from './rentalGear';
 import { rentalFieldDay } from './rentalActivation';
 
-const copy = rows => Array.isArray(rows) ? [...rows] : { ...rows };
+const copy = rows => Array.isArray(rows) ? rows.slice() : { ...rows };
 const sameNumber = (a, b) => tag(a).toUpperCase() === tag(b).toUpperCase();
 const validType = value => (typeof value === 'string' && value.trim()) || Number.isSafeInteger(value);
 const activeKey = (id, index) => id + '_' + index;
@@ -23,12 +24,11 @@ async function changeLoans(firebase, uid, change) {
     };
     checkActor();
     let reviewed = false;
-    const result = await runTransaction(firebase.rentals(), desk => {
+    const result = await runRentalTransaction(firebase.rentals(), desk => {
         reviewed = desk !== null;
-        if (!reviewed) return null;
         checkActor();
         return change(desk);
-    }, { applyLocally: false });
+    });
     if (!reviewed || !result.committed) throw new Error('The loan could not be confirmed. Refresh and try again.');
 }
 

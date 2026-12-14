@@ -1,5 +1,5 @@
 import { isCardCleanupStarted } from './rentalHold';
-import { runTransaction } from 'firebase/database';
+import { runRentalTransaction } from './rentalTransaction';
 import { appendRentalRow, matchesRental, rentalIdentity } from './openRental';
 
 // Keep the exact form that was chosen at the time of selection. A numeric
@@ -13,9 +13,8 @@ export function selectWaiverRental(forms, key) {
 export async function appendWaiverParticipant(firebase, selection, participant) {
     if (!selection) throw new Error('Select a current rental group or clear the group selection.');
     let reviewed = false;
-    const result = await runTransaction(firebase.rentalGroup(selection.key), form => {
+    const result = await runRentalTransaction(firebase.rentalGroup(selection.key), form => {
         reviewed = Boolean(form);
-        if (!form) return null; // A cold local cache may precede the server copy.
         if (isCardCleanupStarted(form) || !matchesRental(form, selection.identity) ||
             (!selection.identity.requestId && (form.transaction || null) !== selection.transaction)) {
             throw new Error('That rental group has changed. Select it again.');
@@ -26,9 +25,9 @@ export async function appendWaiverParticipant(firebase, selection, participant) 
         if (alreadyAdded) return form;
         if (form.size != null && String(form.size).trim() && rows.length >= Number(form.size)) throw new Error('That rental group is already full.');
         // Preserve even sparse/person-specific keys referenced by gear history.
-        const participants = Array.isArray(people) ? [...people] : { ...people };
+        const participants = Array.isArray(people) ? people.slice() : { ...people };
         appendRentalRow(participants, participant);
         return { ...form, participants };
-    }, { applyLocally: false });
+    });
     if (!result.committed || !reviewed) throw new Error('The selected rental group is no longer available. Select it again.');
 }

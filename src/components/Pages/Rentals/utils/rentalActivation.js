@@ -170,7 +170,7 @@ export function activateVerifiedRental(form, review, now = Date.now()) {
     const {ready} = reviewWaivers(form, entries, review, now);
     if (!ready.size) return form;
     const allocated = allocateRequestedGear({...form, participants:allocationPeople(entries)});
-    const participants = Array.isArray(form.participants) ? [...form.participants] : {...form.participants};
+    const participants = Array.isArray(form.participants) ? form.participants.slice() : {...form.participants};
     for (const [key, person] of entries) {
         const staged = allocated.participants[key] || person;
         const proof = ready.get(key);

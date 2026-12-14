@@ -2,7 +2,7 @@ import { isCardCleanupStarted } from './rentalHold';
 import { v4 as uuid } from 'uuid';
 import { verifyBirthdayGroup } from './birthdayGroupVerification';
 import { applyBirthdayRentalChange } from './birthdayHolds';
-import { runTransaction } from 'firebase/database';
+import { runRentalTransaction } from './rentalTransaction';
 import { mergeRentalRoster, rentalGroupSource } from './groupRentalRoster';
 
 export function rentalRows(value) {
@@ -27,10 +27,10 @@ export function matchesRental(current, expected) {
 }
 
 export async function changeOpenRental(ref, transform, expected) {
-    const result = await runTransaction(ref, current => {
+    const result = await runRentalTransaction(ref, current => {
         if (isCardCleanupStarted(current) || !matchesRental(current, expected)) return undefined;
         return transform(current);
-    }, { applyLocally: false });
+    });
     if (!result.committed) throw new Error('The rental form changed or was returned. Reopen it and try again.');
     return result.snapshot.val();
 }
@@ -62,7 +62,7 @@ export function renameRentalParticipant(ref, form, index, reviewed, enteredName)
         if (person.name !== reviewed.name && person.name !== name) {
             throw new Error('Another staff member changed this name. Cancel to review their change.');
         }
-        const participants = Array.isArray(current.participants) ? [...current.participants] : { ...current.participants };
+        const participants = Array.isArray(current.participants) ? current.participants.slice() : { ...current.participants };
         participants[key] = { ...person, name };
         return { ...current, participants };
     }, rentalIdentity(form));
@@ -101,9 +101,8 @@ export function previewGroupClaim(desk, key, group, proof) {
 export async function importRentalParticipants(rentalsRef, key, group, entries, expected, groupProof, reviewedClaim = null) {
     const source = rentalGroupSource(group);
     let linked = false;
-    const result = await runTransaction(rentalsRef, desk => {
+    const result = await runRentalTransaction(rentalsRef, desk => {
         linked = false;
-        if (desk === null) return null;
         desk = verifyBirthdayGroup(desk, source, groupProof);
         const forms = desk.group || {};
         const current = forms[key];
@@ -116,9 +115,9 @@ export async function importRentalParticipants(rentalsRef, key, group, entries, 
         if (alreadyLinked) throw new Error('This group already has another open rental form.');
         const previous = rentalRows(current.participants);
         const merged = mergeRentalRoster(previous, group, entries);
-        const participants = Array.isArray(current.participants) || !current.participants ? [...(current.participants || [])] : { ...current.participants };
+        const participants = Array.isArray(current.participants) || !current.participants ? (current.participants || []).slice() : { ...current.participants };
         for (const person of merged.slice(previous.length)) appendRentalRow(participants, person);
-        const next = Array.isArray(forms) ? [...forms] : { ...forms };
+        const next = Array.isArray(forms) ? forms.slice() : { ...forms };
         next[key] = { ...current, checkInGroup: source, participants, size: Math.max(Number(current.size) || 0, merged.length) };
         const updated = applyBirthdayRentalChange(desk, { ...desk, group: next }, key);
         if (JSON.stringify(groupClaimChange(desk, updated, key)) !== JSON.stringify(reviewedClaim)) {
@@ -126,6 +125,6 @@ export async function importRentalParticipants(rentalsRef, key, group, entries, 
         }
         linked = true;
         return updated;
-    }, { applyLocally: false });
+    });
     if (!result.committed || !linked) throw new Error('This rental form was returned or removed. Reopen the rental desk.');
 }

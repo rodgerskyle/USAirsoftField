@@ -1,7 +1,7 @@
 import { runTransaction } from 'firebase/database';
 import { assertEmptyRentalCatalog, openRentalStock, rentalCatalogHistory, restoreRentalCatalog } from './restoreRentalCatalog';
 
-jest.mock('firebase/database', () => ({ runTransaction: jest.fn() }));
+jest.mock('firebase/database', () => ({ runTransaction: jest.fn(), onValue: (_, receive) => receive({ exists: () => false }) }));
 
 const firebase = { rentals: () => 'rentals' };
 const mask = { id: 'original-mask', value: 'mask', label: 'Face Mask', cost: '35.50', max: '12' };
@@ -33,7 +33,7 @@ test.each([false, 0, '', 'damaged', { broken: false }, [null]])('leaves a malfor
 test('a concurrent restore discovered after a cold cache aborts rather than replacing a winner’s stock', async () => {
     const winner = { options: { mask: { ...mask, stock: 3 } }, other: { stable: true } };
     runTransaction.mockImplementationOnce(async (ref, update) => {
-        expect(update(null).options[0].stock).toBe(0);
+        expect(update(null)).toBeUndefined();
         expect(update(winner)).toBeUndefined();
         return { committed: false };
     });
@@ -52,7 +52,7 @@ test('retries against latest reservations, preserving typed IDs, all other data,
         closedGear: { first: { keep: true } }, returnListClears: { marker: { keep: true } }
     };
     runTransaction.mockImplementationOnce(async (_, transform) => {
-        expect(transform(null).options[0].stock).toBe(0);
+        expect(transform(null)).toBeUndefined();
         server = transform(latest);
         return { committed: true };
     });

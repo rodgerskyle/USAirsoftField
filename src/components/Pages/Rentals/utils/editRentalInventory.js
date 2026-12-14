@@ -1,12 +1,12 @@
 import { isCardCleanupStarted } from './rentalHold';
 import { readBirthdayGroupProof, verifyBirthdayGroup } from './birthdayGroupVerification';
-import { runTransaction } from 'firebase/database';
+import { runRentalTransaction } from './rentalTransaction';
 import { v4 as uuid } from 'uuid';
 import { matchesRental, rentalRows } from './openRental';
 import { applyBirthdayRentalChange } from './birthdayHolds';
 import { heldCount, reservationQuantity } from './rentalGear';
 
-const copyCollection = collection => Array.isArray(collection) ? [...collection] : { ...collection };
+const copyCollection = collection => Array.isArray(collection) ? collection.slice() : { ...collection };
 
 function inventorySignature(items) {
     return JSON.stringify(rentalRows(items), (key, value) =>
@@ -40,10 +40,7 @@ export async function editRentalInventory(rentalsRef, review, quantities, verifi
         }
     }
 
-    const result = await runTransaction(rentalsRef, desk => {
-        // A cold Firebase cache can initially be empty. Compare against the server
-        // before deciding that an open form is missing.
-        if (desk === null) return null;
+    const result = await runRentalTransaction(rentalsRef, desk => {
         const form = desk.group?.[review.key];
         if (isCardCleanupStarted(form) || !matchesRental(form, review.identity) || inventorySignature(form.available) !== signature) return undefined;
         const available = rentalRows(form.available);
@@ -89,6 +86,6 @@ export async function editRentalInventory(rentalsRef, review, quantities, verifi
         const group = copyCollection(desk.group);
         group[review.key] = { ...group[review.key], available: nextAvailable };
         return applyBirthdayRentalChange(desk, { ...desk, options, group }, review.key);
-    }, { applyLocally: false });
+    });
     if (!result.committed || !result.snapshot.exists()) throw new Error('The rental form or its available gear changed. Reopen Edit Inventory to review it.');
 }

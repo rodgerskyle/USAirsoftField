@@ -23,7 +23,7 @@ beforeEach(() => {
     runTransaction.mockImplementation(async (path, fn, config) => {
         expect(path).toBe('rentals');
         expect(config.applyLocally).toBe(false);
-        expect(fn(null)).toBeNull();
+        expect(fn(null)).toBeUndefined();
         const next = fn(db);
         if (next !== undefined) db = next;
         return { committed: next !== undefined, snapshot: { child: path => ({ val: () => path.split('/').reduce((row, key) => row[key], db) }) } };
@@ -268,8 +268,8 @@ test('a server retry rejects a competing assignment without claiming the second 
         const proposal=update(original);
         expect(proposal.group[0].participants.alpha.rentals.v.number).toBe(numbers.v);
         db=competing;
-        update(competing);
-        throw new Error('The conflicting handoff should have been rejected.');
+        expect(update(competing)).toBeUndefined();
+        return { committed: false };
     });
     await expect(issueRentalGear(firebase,selected,'alpha',numbers,'parallelDesk',visit)).rejects.toThrow(/already issued/);
     expect(db).toBe(competing);

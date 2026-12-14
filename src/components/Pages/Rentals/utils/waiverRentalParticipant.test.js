@@ -15,7 +15,7 @@ beforeEach(() => {
     latest = base;
     runTransaction.mockImplementation(async (ref, apply) => {
         expect(ref).toBe('rentals/group/0');
-        expect(apply(null)).toBeNull();
+        expect(apply(null)).toBeUndefined();
         latest = apply(latest);
         return { committed: true };
     });

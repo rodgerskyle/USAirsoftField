@@ -41,7 +41,7 @@ beforeEach(() => {
     runTransaction.mockImplementation(async (path, update, config) => {
         expect(path).toBe('rentals');
         expect(config?.applyLocally).toBe(false);
-        expect(update(null)).toBeNull();
+        expect(update(null)).toBeUndefined();
         const updated = update(desk);
         if (updated !== undefined) desk = updated;
         return {committed:updated !== undefined, snapshot:snapshot(desk)};

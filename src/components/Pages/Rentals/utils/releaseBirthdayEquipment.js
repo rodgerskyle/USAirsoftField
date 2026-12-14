@@ -2,7 +2,7 @@ import { rentalRows } from './openRental';
 import { gearRows, heldCount, rentalInventoryCount, reservationQuantity, tag } from './rentalGear';
 
 const entries = rows => Object.entries(rows || {}).filter(([, row]) => row);
-const copyRows = rows => Array.isArray(rows) ? [...rows] : {...rows};
+const copyRows = rows => Array.isArray(rows) ? rows.slice() : {...rows};
 
 function hasMovement(unit) {
     return Boolean(unit.checked || unit.stockReleased || unit.issuedAt || unit.pickedUpAt || unit.returnedAt ||
