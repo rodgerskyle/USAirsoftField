@@ -33,6 +33,9 @@ function playerRecord(record) {
     username: readText(record.username),
     team: readText(record.team),
     renewal: readText(record.renewal),
+    // A staff sign-in can have roles and an Auth display name without a
+    // player identity. Match the Companion's player check for private reads.
+    hasPlayerName: Boolean(readText(record.name) || readText(record.username)),
     showSkirmesh: !record.roles?.[WAIVER],
     points: count(record.points),
     wins: count(record.wins),
@@ -148,7 +151,7 @@ function PlayerCard({ account, auth }) {
               {record.renewal && <div><dt>Membership renewal</dt><dd>{record.renewal}</dd></div>}
             </dl>
           )}
-          {record.showSkirmesh && <SkirmeshStatus key={account.uid} uid={account.uid} auth={auth} />}
+          {record.showSkirmesh && record.hasPlayerName && <SkirmeshStatus key={account.uid} uid={account.uid} auth={auth} />}
         </>
       ) : <p role="status">Your player stats are currently unavailable.</p>}
     </section>
@@ -163,8 +166,17 @@ function PlayerHubAccount({ firebase }) {
   }
   if (account) return (
     <>
-      {account.record?.showSkirmesh && firebase.auth.currentUser?.getIdToken &&
-        <MyGameDay key={'day-' + account.uid} auth={firebase.auth} uid={account.uid} />}
+      {account.record?.showSkirmesh && firebase.auth.currentUser?.getIdToken && (
+        account.record.hasPlayerName
+          ? <MyGameDay key={'day-' + account.uid} auth={firebase.auth} uid={account.uid} />
+          : <section className="ph-account" aria-labelledby="day-account-heading">
+            <div>
+              <h2 id="day-account-heading">My Game Day</h2>
+              <p>Use a USAW player account with a name or username to see your team, wristband and rounds.</p>
+            </div>
+            <Link className="ph-button ph-button-secondary" to="/map">Field map</Link>
+          </section>
+      )}
       <PlayerCard account={account} auth={firebase.auth} />
       <PlayerRoundCard key={'round-' + account.uid} firebase={firebase} uid={account.uid} />
       <PlayerGameDayRecap key={account.uid} firebase={firebase} playerId={account.uid} />

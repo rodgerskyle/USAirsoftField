@@ -132,3 +132,15 @@ test('clears band details when a player navigates away and rechecks on back navi
   expect(await screen.findByText('Returned')).toBeVisible();
   expect(screen.queryByText('R007')).toBeNull();
 });
+
+test.each([[401, /Sign in again/], [403, /Use your USAW player account/], [503, /Refresh to try again/]])(
+  'a %i on refresh clears the last assignment and gives the right next step', async (status, guidance) => {
+    mount();
+    await screen.findByText('Hivefall');
+    global.fetch.mockResolvedValueOnce({ ok: false, status });
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh my game day' }));
+    expect(await screen.findByText(guidance)).toBeVisible();
+    expect(screen.queryByText('R007')).toBeNull();
+    expect(screen.queryByRole('timer')).toBeNull();
+  }
+);

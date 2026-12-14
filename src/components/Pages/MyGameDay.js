@@ -90,7 +90,7 @@ function MyRound({ date, side, band }) {
 // Only the server can select the player. Keep the private response in this mount.
 export default function MyGameDay({ auth, uid }) {
   const [day, setDay] = useState(null);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const pending = useRef(null);
   const refresh = useCallback(async () => {
@@ -109,15 +109,22 @@ export default function MyGameDay({ auth, uid }) {
         headers: { Accept: 'application/json', Authorization: 'Bearer ' + token },
         signal: request.signal, cache: 'no-store', credentials: 'omit', redirect: 'error',
       });
+      if (!stillHere()) return;
+      if (response.status === 401 || response.status === 403) {
+        setDay(null);
+        setError(response.status === 401 ? 'Sign in again to see your game day.'
+          : 'Use your USAW player account to see your team, wristband and rounds.');
+        return;
+      }
       const data = response.ok && await response.json();
       if (!stillHere()) return;
       if (request.signal.aborted || data?.date !== todayAtField() || typeof data?.checkedIn !== 'boolean') {
         throw new Error('Game day unavailable');
       }
       setDay(data);
-      setError(false);
+      setError('');
     } catch {
-      if (stillHere()) { setDay(null); setError(true); }
+      if (stillHere()) { setDay(null); setError('Couldn’t check your game day. Refresh to try again.'); }
     } finally {
       clearTimeout(timeout);
       if (stillHere()) setBusy(false);
@@ -169,7 +176,7 @@ export default function MyGameDay({ auth, uid }) {
       </dl>
       <MyRound date={day.date} side={side} band={band} />
       {rental && <footer>Before you leave, return band <strong>{band}</strong> to staff.</footer>}
-    </> : <p className="mgd-info" role="status">{error ? 'Couldn’t check your game day. Refresh to try again.'
-      : !day ? 'Checking your field check-in…' : 'Check in at the field to see your team and wristband here. Bring your own band or pick one up at the desk.'}</p>}
+    </> : <p className="mgd-info" role="status">{error || (!day ? 'Checking your field check-in…'
+      : 'Check in at the field to see your team and wristband here. Bring your own band or pick one up at the desk.')}</p>}
   </section>;
 }
