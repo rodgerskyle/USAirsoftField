@@ -11,6 +11,7 @@ import rankImages from '../constants/rankimgs';
 import rankNames from '../constants/ranks';
 import { PrestigeEmblem } from './PlayerPrestige';
 import MyGameDay from './MyGameDay';
+import PlayerBattleReports from './PlayerBattleReports';
 import { PlayerRoundCard } from './RoundParticipation';
 import { PlayerGameDayRecap } from './PlayerGameDayRecap';
 import { getSkirmeshSummary } from './PlayerSkirmeshStats';
@@ -168,7 +169,10 @@ function PlayerHubAccount({ firebase }) {
     <>
       {account.record?.showSkirmesh && firebase.auth.currentUser?.getIdToken && (
         account.record.hasPlayerName
-          ? <MyGameDay key={'day-' + account.uid} auth={firebase.auth} uid={account.uid} />
+          ? <React.Fragment key={'day-' + account.uid}>
+            <MyGameDay auth={firebase.auth} uid={account.uid} />
+            <PlayerBattleReports auth={firebase.auth} uid={account.uid} />
+          </React.Fragment>
           : <section className="ph-account" aria-labelledby="day-account-heading">
             <div>
               <h2 id="day-account-heading">My Game Day</h2>
