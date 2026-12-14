@@ -426,8 +426,8 @@ function Loadouts({ planner, updatePlanner, storageError }) {
   );
 }
 
-function focusLoadouts() {
-  const tool = document.getElementById('player-loadouts');
+function focusTool(id) {
+  const tool = document.getElementById(id);
   if (!tool) return;
   tool.focus({ preventScroll: true });
   tool.scrollIntoView();
@@ -468,11 +468,12 @@ export default function PlayerHub() {
           <h1>Player Hub</h1>
           <p className="ph-hero-copy">Your player account, your squad, and your next game day.</p>
           <div className="ph-actions">
-            <button className="ph-button ph-button-secondary" type="button" onClick={focusLoadouts}>Pack your kit <Icon name="arrow" size={18} /></button>
+            <button className="ph-button ph-button-primary" type="button" onClick={() => focusTool('my-game-day')}>My Game Day <Icon name="arrow" size={18} /></button>
+            <button className="ph-button ph-button-secondary" type="button" onClick={() => focusTool('player-loadouts')}>Pack your kit <Icon name="arrow" size={18} /></button>
           </div>
         </div><PlayerHubInstall /></div>
       </header>
-      <div className="ph-wrap ph-content">
+      <div className="ph-wrap ph-content" id="my-game-day" tabIndex={-1}>
         <PlayerHubAccount />
         <SkirmeshLeaderboard />
         <section aria-labelledby="player-field-links">

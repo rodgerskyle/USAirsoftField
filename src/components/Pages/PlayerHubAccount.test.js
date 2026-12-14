@@ -164,7 +164,10 @@ test.each([
   expect(screen.getByRole('link', { name: action })).toHaveAttribute('href', '/account?section=skirmesh');
   receiveRecord(0, { name: 'Account', team: 'Rebels', points: 3 });
   expect(screen.queryByText(/Private Name|never display/)).toBeNull();
-  expect(global.fetch).toHaveBeenCalledTimes(1);
+  expect(global.fetch.mock.calls.map(([url]) => url).sort()).toEqual([
+    'https://app.usairsoftfield.com/api/my-game-day',
+    'https://app.usairsoftfield.com/api/skirmesh/link?summary=1',
+  ]);
   expect(global.fetch).toHaveBeenCalledWith('https://app.usairsoftfield.com/api/skirmesh/link?summary=1',
     expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer fixture' }), cache: 'no-store', credentials: 'omit' }));
   setPlayer(null);
@@ -172,16 +175,16 @@ test.each([
 });
 
 test('drops a late saved status on an account change and skips waiver accounts', async () => {
-  let reply;
-  global.fetch.mockImplementation(() => new Promise(resolve => { reply = resolve; }));
+  const replies = [];
+  global.fetch.mockImplementation(() => new Promise(resolve => { replies.push(resolve); }));
   const setPlayer = renderAccount();
   setPlayer({ ...firstPlayer, getIdToken: async () => 'fixture' });
   receiveRecord(0, { name: 'Player', team: 'Rebels' });
   await act(async () => {});
   setPlayer({ ...secondPlayer, getIdToken: async () => 'other' });
   receiveRecord(1, { name: 'Other', team: 'Rebels', roles: { WAIVER: true } });
-  expect(global.fetch.mock.calls[0][1].signal.aborted).toBe(true);
-  await act(async () => reply({ ok: true, json: async () => ({ status: 'saved' }) }));
-  expect(global.fetch).toHaveBeenCalledTimes(1);
-  expect(screen.queryByText(/Skirmesh|Callsign saved/)).toBeNull();
+  expect(global.fetch).toHaveBeenCalledTimes(2);
+  expect(global.fetch.mock.calls.every(([, options]) => options.signal.aborted)).toBe(true);
+  await act(async () => { replies.forEach(resolve => resolve({ ok: true, json: async () => ({ status: 'saved' }) })); });
+  expect(screen.queryByText(/Skirmesh|Callsign saved|My Game Day/)).toBeNull();
 });
