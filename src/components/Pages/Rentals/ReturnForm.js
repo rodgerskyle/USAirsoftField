@@ -5,7 +5,7 @@ import { TextField, Typography, Button, Paper, CircularProgress, Snackbar } from
 import { ArrowBack } from '@mui/icons-material';
 import MuiAlert from '@mui/lab/Alert';
 import { v4 as uuid } from 'uuid';
-import { runTransaction } from 'firebase/database';
+import { runRentalTransaction } from './utils/rentalTransaction';
 import RentalFinder, { matchesGear } from './RentalFinder';
 import RentalIssueReview from './RentalIssueReview';
 import { QuickGearDesk } from './QuickGearDesk';
@@ -37,11 +37,10 @@ async function closeRental(firebase, key, expected, discard, review) {
     let receipt;
     let cleanup;
     let reason;
-    const result = await runTransaction(firebase.rentals(), rentals => {
+    const result = await runRentalTransaction(firebase.rentals(), rentals => {
         receipt = null;
         reason = '';
-        // Null on a cold client still needs a compare against the server.
-        if (rentals === null) return null;
+
         const form = rentals.group?.[key];
         if (!isSelected(form, expected)) {
             reason = 'This rental form changed or was already closed. Reopen the rental desk.';
@@ -117,7 +116,7 @@ async function closeRental(firebase, key, expected, discard, review) {
             last4: usesHostedCard(form) ? null : String(form.cc?.last4 || form.cc?.number || '').replace(/\D/g, '').slice(-4) || null };
         const next = { ...rentals, ...archive, group: groups, ...(release.size && { options }) };
         return discard ? releaseUnissuedBirthdayClaim(rentals, next, key) : next;
-    }, { applyLocally: false });
+    }, { closeForm: key });
     if (!result.committed || !receipt) throw new Error(reason || 'The rental form could not be closed. Refresh the rental desk.');
     return { receipt, cleanup };
 }
