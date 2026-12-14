@@ -188,3 +188,20 @@ test('drops a late saved status on an account change and skips waiver accounts',
   await act(async () => { replies.forEach(resolve => resolve({ ok: true, json: async () => ({ status: 'saved' }) })); });
   expect(screen.queryByText(/Skirmesh|Callsign saved|My Game Day/)).toBeNull();
 });
+
+test('staff without a player profile get guidance without loading private game day data', async () => {
+  const setPlayer = renderAccount();
+  setPlayer({ ...firstPlayer, displayName: 'Staff desk', getIdToken: async () => 'demo' });
+  receiveRecord(0, { roles: { ADMIN: true }, username: '   ', name: '', team: 'Rebels', points: 37 });
+  await act(async () => {});
+  expect(screen.getByText(/Use a USAW player account with a name/)).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Field map' })).toHaveAttribute('href', '/map');
+  expect(screen.queryByText(/Refresh|Status unavailable|Set up Skirmesh/)).toBeNull();
+  expect(screen.getByText('37')).toBeVisible();
+  expect(global.fetch).not.toHaveBeenCalled();
+
+  // A staff member who also plays keeps full access to their own dashboard.
+  receiveRecord(0, { roles: { ADMIN: true }, username: 'demo-player' });
+  expect(await screen.findByRole('button', { name: 'Refresh my game day' })).toBeVisible();
+  expect(global.fetch).toHaveBeenCalledWith('https://app.usairsoftfield.com/api/my-game-day', expect.any(Object));
+});
