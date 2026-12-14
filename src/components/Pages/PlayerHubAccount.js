@@ -11,6 +11,7 @@ import rankImages from '../constants/rankimgs';
 import rankNames from '../constants/ranks';
 import { PrestigeEmblem } from './PlayerPrestige';
 import MyGameDay from './MyGameDay';
+import PlayerMissions from './PlayerMissions';
 import PlayerBattleReports from './PlayerBattleReports';
 import { PlayerRoundCard } from './RoundParticipation';
 import { PlayerGameDayRecap } from './PlayerGameDayRecap';
@@ -171,6 +172,7 @@ function PlayerHubAccount({ firebase }) {
         account.record.hasPlayerName
           ? <React.Fragment key={'day-' + account.uid}>
             <MyGameDay auth={firebase.auth} uid={account.uid} />
+            <PlayerMissions auth={firebase.auth} uid={account.uid} />
             <PlayerBattleReports auth={firebase.auth} uid={account.uid} />
           </React.Fragment>
           : <section className="ph-account" aria-labelledby="day-account-heading">
