@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { Link } from 'react-router-dom';
+import { SkirmeshSync, useSkirmeshRetry } from './SkirmeshSync';
 import PlayerHubAccount from './PlayerHubAccount';
 import { SkirmeshGameDay } from './PlayerSkirmeshStats';
 import PlayerHubInstall from './PlayerHubInstall';
@@ -115,6 +116,14 @@ function SkirmeshStandings({ period }) {
   const [result, setResult] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const [expanded, setExpanded] = useState(false);
+  const [busy, setBusy] = useState(true);
+  const reload = useCallback(() => {
+    setBusy(true);
+    setAttempt(n => n + 1);
+  }, []);
+  const { automatic, retry } = useSkirmeshRetry(
+    result?.pending || result?.sync?.stale ? result.sync : null, busy, reload,
+  );
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
@@ -130,12 +139,16 @@ function SkirmeshStandings({ period }) {
           setResult({ message: 'USAW’s Skirmesh leaderboard is not connected yet.' });
         } else if (response.ok && data?.period === period && Array.isArray(data.players) &&
           data.players.length <= 25 && data.players.every(validStanding)) {
-          setResult({ players: data.players });
+          setResult({ players: data.players, sync: data.sync });
+        } else if ([429, 503].includes(response.status) && data?.sync?.retryAfterSeconds) {
+          setResult({ pending: true, sync: data.sync });
         } else {
           throw new Error('Standings unavailable');
         }
       } catch {
         if (!controller.signal.aborted) setResult({ message: 'Standings are temporarily unavailable. Please try again later.' });
+      } finally {
+        if (!controller.signal.aborted) setBusy(false);
       }
     }
     load();
@@ -143,16 +156,23 @@ function SkirmeshStandings({ period }) {
   }, [period, attempt]);
 
   if (!result) return <p className="ph-empty" role="status">Loading standings…</p>;
-  if (result.message) return (
-    <div className="ph-empty">
-      <p role="status">{result.message}</p>
-      <button className="ph-text-button" type="button" onClick={() => { setResult(null); setAttempt(n => n + 1); }}>Retry standings</button>
-    </div>
-  );
-  if (!result.players.length) return <p className="ph-empty" role="status">No scores recorded for this period yet.</p>;
+  const summary = <>
+    <SkirmeshSync sync={result.sync} automatic={automatic} busy={busy} pending={result.pending}
+      label="standings" className="ph-description" />
+    {busy && <p role="status" className="ph-description">Updating standings…</p>}
+    {result.message && <p role="status">{result.message}</p>}
+    {!automatic && (result.message || result.pending || result.sync?.stale) &&
+      <button className="ph-text-button" type="button" disabled={busy} onClick={retry}>Retry standings</button>}
+  </>;
+  if (!result.players) return <div className="ph-empty">{summary}</div>;
+  if (!result.players.length) return <>
+    {summary}
+    <p className="ph-empty" role="status">No scores recorded for this period yet.</p>
+  </>;
 
   const rows = expanded ? result.players : result.players.filter(row => row.rank <= 5);
   return <>
+    {summary}
     <table className="ph-standings" aria-label={skirmeshPeriods[period][0] + ' Skirmesh standings'}>
       <thead>
         <tr><th scope="col">Rank</th><th scope="col">Callsign</th><th scope="col">Games</th><th scope="col">Points</th></tr>

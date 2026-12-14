@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
+import { SkirmeshSync, useSkirmeshRetry } from './SkirmeshSync';
 import { playerIdPattern } from '../constants/playerExperience';
 
 const metrics = [
@@ -111,7 +112,7 @@ function Callsign({ identity }) {
   </div>;
 }
 
-function PersonalTotals({ player, checkedAt }) {
+function PersonalTotals({ player }) {
   const actions = Object.entries(player.actions).sort(([a, x], [b, y]) => y - x || a.localeCompare(b));
   return <>
     <Callsign identity={player} />
@@ -129,9 +130,6 @@ function PersonalTotals({ player, checkedAt }) {
           <div key={label}><dt>{label}</dt><dd>{numberFormat.format(value)}</dd></div>)}
       </dl>
     </>}
-    <p className="player-profile__muted">Last checked <time dateTime={checkedAt.toISOString()}>
-      {checkedAt.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}
-    </time> · Totals can take up to 5 minutes to refresh.</p>
   </>;
 }
 
@@ -167,7 +165,7 @@ function SkirmeshAccountLink({ auth, playerId, startSetup }) {
       }
       const openEditor = result.status === 'not_found' || (initialSetup.current && result.status === 'unlinked');
       initialSetup.current = false;
-      setRecord(result.status === 'linked' ? { ...result, checkedAt: new Date() } : result);
+      setRecord(result);
       setCallSign(result.player?.callSign || result.callSign || '');
       setCandidate(result.status === 'reconfirm' ? result : null);
       setStage(result.status === 'reconfirm' ? 'confirm' : openEditor ? 'edit' : '');
@@ -220,6 +218,12 @@ function SkirmeshAccountLink({ auth, playerId, startSetup }) {
   const saved = Boolean(record?.revision);
   const setup = record?.status === 'unconfigured';
   const review = ['reconfirm', 'not_found'].includes(record?.status);
+  const linked = record?.status === 'linked';
+  const waiting = record?.status === 'unavailable' && Boolean(record.sync?.retryAfterSeconds);
+  const { automatic, retry } = useSkirmeshRetry(
+    waiting || (linked && record.sync?.stale) ? record.sync : null,
+    !signedIn || busy || Boolean(stage || error), run,
+  );
   const linkText = saved ? 'Change callsign' : 'Link my Skirmesh account';
   function changeStage(next) {
     setCandidate(null);
@@ -232,12 +236,16 @@ function SkirmeshAccountLink({ auth, playerId, startSetup }) {
         {review || stage === 'confirm' ? 'Check your callsign' : saved ? 'Callsign saved' : 'Optional callsign setup'}
       </h3>}
       {stage !== 'player-required' && <p className="player-profile__muted">Only you see your all-game totals here. The check-in desk sees your link status. Saving a callsign won’t change USAW scores.</p>}
-      {signedIn && record?.status === 'linked' && !stage &&
-        <PersonalTotals player={record.player} checkedAt={record.checkedAt} />}
+      {signedIn && linked && !stage && <PersonalTotals player={record.player} />}
+      {signedIn && !stage && (linked || waiting) && (
+        record.sync ? <SkirmeshSync sync={record.sync} automatic={automatic} busy={busy} pending={waiting}
+          label="totals" className="player-profile__muted" /> :
+          <p className="player-profile__muted">Totals can take up to 5 minutes to refresh.</p>
+      )}
       {signedIn && saved && record.status !== 'linked' && record.status !== 'reconfirm' && <Callsign identity={record} />}
       {signedIn && record?.status === 'not_found' && !error && stage !== 'confirm' && <p role="status">{missing}</p>}
       {signedIn && setup && <p role="status">{unconfigured}</p>}
-      {signedIn && record?.status === 'unavailable' && <p role="status">{unavailable}</p>}
+      {signedIn && record?.status === 'unavailable' && !waiting && <p role="status">{unavailable}</p>}
       {signedIn && error && <p role="alert">{error}</p>}
       {busy && <p role="status">Checking Skirmesh…</p>}
       <div className="sk-profile__buttons">
@@ -246,7 +254,7 @@ function SkirmeshAccountLink({ auth, playerId, startSetup }) {
             aria-controls="skirmesh-link-details" disabled={busy}
             onClick={() => changeStage(stage === 'edit' ? '' : 'edit')}>{stage === 'edit' ? 'Close setup' : linkText}</button>}
         {signedIn && (saved || !record || setup || record.status === 'unavailable') && !stage &&
-          <button type="button" className="player-profile__link" disabled={busy} onClick={() => run()}>
+          <button type="button" className="player-profile__link" disabled={busy || automatic} onClick={retry}>
             {saved && record.status === 'linked' ? 'Refresh totals' : 'Reload Skirmesh link'}
           </button>}
         {signedIn && saved && stage !== 'unlink' &&
