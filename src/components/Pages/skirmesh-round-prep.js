@@ -1,6 +1,35 @@
 // Shared by both Round Controls desks. All checks are manual staff confirmations.
 const time = new Intl.DateTimeFormat('en-US', {timeZone:'America/Los_Angeles',hour:'numeric',minute:'2-digit'});
 
+function registerSummary(counts) {
+  const unknown = {status:'Register unavailable', tests:'Equipment counts unavailable. Check the register before play.', notes:''};
+  const labels = {hub:'Hub', station:'Stations', tag:'Prop tags', hopper:'Hopper'};
+  let total = 0, received = 0, tested = 0;
+  const groups = [];
+  for (const [key, label] of Object.entries(labels)) {
+    const item = counts?.[key];
+    if (!item || ![item.total, item.received, item.tested].every(Number.isSafeInteger) ||
+        item.tested < 0 || item.received < item.tested || item.total < item.received ||
+        (key !== 'hopper' && !item.total)) return unknown;
+    if (!item.total) continue;
+    groups.push(label + ' ' + item.tested + '/' + item.total);
+    total += item.total;
+    received += item.received;
+    tested += item.tested;
+  }
+  const missing = counts.missingIds;
+  if (!Number.isSafeInteger(missing) || missing < 0 || missing > received) return unknown;
+  return {
+    status: tested < total || missing ? 'Review equipment' : '',
+    tests: groups.join(' · '),
+    notes: [
+      total > received && (total - received) + ' awaiting delivery',
+      received > tested && (received - tested) + ' awaiting tests',
+      missing && missing + (missing === 1 ? ' received device needs an ID' : ' received devices need IDs'),
+    ].filter(Boolean).join(' · '),
+  };
+}
+
 export function mountSkirmeshPrep(section, submit) {
   const panel = document.createElement('details');
   panel.className = 'round-skirmesh';
@@ -14,7 +43,15 @@ export function mountSkirmeshPrep(section, submit) {
         <label class="field">Skirmesh game name (optional, staff only)
           <input type="text" autocomplete="off" maxlength="64" data-config>
         </label>
-        <p>Use the Skirmesh controls to set up the game. Confirm each step here by hand. USAW can’t see wristband taps.</p>
+        <div class="round-desk-heading">
+          <strong>Staff test records</strong>
+          <a class="btn btn-secondary" href="https://app.usairsoftfield.com/#staff-skirmesh" target="_blank" rel="noopener noreferrer">Open equipment register</a>
+        </div>
+        <div>
+          <p data-tests></p>
+          <p data-equipment-notes hidden></p>
+        </div>
+        <p>Check connections and team registration in Skirmesh before confirming below. USAW can’t see live device status or wristband taps.</p>
         <div class="round-skirmesh-list">
           <label><input type="checkbox" value="game">Game loaded in Skirmesh</label>
           <label><input type="checkbox" value="devices">Hub and stations tested</label>
@@ -35,7 +72,7 @@ export function mountSkirmeshPrep(section, submit) {
   const fields = find('fieldset'), use = find('[data-use]'), config = find('[data-config]');
   const checks = Array.from(panel.querySelectorAll('.round-skirmesh-list input'));
   const tv = find('[data-tv]'), save = find('[data-save]');
-  let game, prep, locked, key, showing, tvBlocked;
+  let game, prep, locked, key, showing, tvBlocked, equipmentStatus;
   const ticked = () => checks.filter(item => item.checked).map(item => item.value);
 
   function refresh() {
@@ -45,8 +82,8 @@ export function mountSkirmeshPrep(section, submit) {
       (prep?.revised || config.value.trim() !== prep?.configLabel ||
         checks.some(item => item.checked !== prep?.checks.includes(item.value))));
     find('[data-steps]').hidden = !enabled;
-    const saved = !enabled ? 'Off' : count === checks.length ? 'Ready' : count + ' of 4 checked';
-    find('[data-progress]').textContent = [saved, showing && 'TV on', dirty && 'Unsaved'].filter(Boolean).join(' · ');
+    const manual = enabled ? count + ' of ' + checks.length + ' checked' : 'Off';
+    find('[data-progress]').textContent = [manual, dirty && 'Unsaved', enabled && equipmentStatus, showing && 'TV on'].filter(Boolean).join(' · ');
     save.disabled = locked || !dirty;
     save.textContent = enabled || !prep?.enabled ? 'Save setup' : 'Turn off and clear setup';
     tv.hidden = !enabled;
@@ -72,6 +109,9 @@ export function mountSkirmeshPrep(section, submit) {
     config.value = '';
     use.checked = false;
     for (const check of checks) check.checked = false;
+    equipmentStatus = '';
+    find('[data-tests]').textContent = '';
+    find('[data-equipment-notes]').textContent = '';
     find('[data-bands]').textContent = '';
     find('[data-tv-state]').textContent = '';
     find('[data-progress]').textContent = '';
@@ -95,6 +135,12 @@ export function mountSkirmeshPrep(section, submit) {
       find('[data-revised]').hidden = !prep?.revised;
     }
     for (const item of checks) item.disabled = future && (item.value === 'camo' || item.value === 'solid');
+    // A register refresh must not replace unsaved setup edits for this game.
+    const register = registerSummary(board.skirmeshEquipment);
+    equipmentStatus = register.status;
+    find('[data-tests]').textContent = register.tests;
+    find('[data-equipment-notes]').textContent = register.notes;
+    find('[data-equipment-notes]').hidden = !register.notes;
     const stats = board.skirmeshBands;
     find('[data-bands]').hidden = !!future;
     find('[data-bands]').textContent = stats

@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { Link } from 'react-router-dom';
 import { SkirmeshSync, useSkirmeshRetry } from './SkirmeshSync';
+import { boardRefreshLimit, scheduleBoardRefresh } from './skirmesh-board-refresh';
 import PlayerHubAccount from './PlayerHubAccount';
 import { SkirmeshGameDay } from './PlayerSkirmeshStats';
 import PlayerHubInstall from './PlayerHubInstall';
@@ -117,6 +118,7 @@ function SkirmeshStandings({ period }) {
   const [attempt, setAttempt] = useState(0);
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(true);
+  const refreshes = useRef(0);
   const reload = useCallback(() => {
     setBusy(true);
     setAttempt(n => n + 1);
@@ -139,7 +141,12 @@ function SkirmeshStandings({ period }) {
           setResult({ message: 'USAW’s Skirmesh leaderboard is not connected yet.' });
         } else if (response.ok && data?.period === period && Array.isArray(data.players) &&
           data.players.length <= 25 && data.players.every(validStanding)) {
-          setResult({ players: data.players, sync: data.sync });
+          // This request's signal also cancels its timer when the period changes or the board closes.
+          const scheduled = refreshes.current < boardRefreshLimit && scheduleBoardRefresh(controller.signal, data.sync, () => {
+            refreshes.current += 1;
+            reload();
+          });
+          setResult({ players: data.players, sync: data.sync, scheduled: !!scheduled });
         } else if ([429, 503].includes(response.status) && data?.sync?.retryAfterSeconds) {
           setResult({ pending: true, sync: data.sync });
         } else {
@@ -153,14 +160,17 @@ function SkirmeshStandings({ period }) {
     }
     load();
     return () => controller.abort();
-  }, [period, attempt]);
+  }, [period, attempt, reload]);
 
   if (!result) return <p className="ph-empty" role="status">Loading standings…</p>;
   const summary = <>
     <SkirmeshSync sync={result.sync} automatic={automatic} busy={busy} pending={result.pending}
       label="standings" className="ph-description" />
+    {result.scheduled && !busy && <p className="ph-description">This board checks for updates about every five minutes while the tab is visible.</p>}
     {busy && <p role="status" className="ph-description">Updating standings…</p>}
     {result.message && <p role="status">{result.message}</p>}
+    {result.players && !result.sync?.stale && refreshes.current >= boardRefreshLimit &&
+      <button className="ph-text-button" type="button" disabled={busy} onClick={retry}>Refresh standings</button>}
     {!automatic && (result.message || result.pending || result.sync?.stale) &&
       <button className="ph-text-button" type="button" disabled={busy} onClick={retry}>Retry standings</button>}
   </>;
@@ -217,7 +227,7 @@ function SkirmeshLeaderboard() {
             <button key={key} type="button" className={'ph-button ph-button-' + (period === key ? 'primary' : 'secondary')}
               aria-pressed={period === key} onClick={() => setPeriod(key)}>{label}</button>)}
         </div>
-        <p className="ph-description">{skirmeshPeriods[period][1]}</p>
+        <p className="ph-description">Skirmesh posts scores after games end. {skirmeshPeriods[period][1]}</p>
         {open && <SkirmeshStandings key={period} period={period} />}
       </div>
     </section>

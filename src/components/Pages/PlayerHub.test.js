@@ -168,10 +168,11 @@ describe('Skirmesh standings synchronization', () => {
     expect(global.fetch).toHaveBeenCalledTimes(5);
   });
 
-  test.each([429, 503])('waits for the %i retry window and stops at a fresh empty board', async status => {
-    const fresh = { ...sync, stale: false, retryAfterSeconds: undefined };
+  test.each([429, 503])('uses the %i retry window, then checks the fresh empty board on a normal schedule', async status => {
+    const fresh = { asOf: new Date(Date.now() + 7000).toISOString(), stale: false };
     global.fetch.mockResolvedValueOnce({ ok: false, status, json: async () => ({ sync: { asOf: null, stale: false, retryAfterSeconds: 7 } }) })
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ period: 'weekly', players: [], sync: fresh }) });
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ period: 'weekly', players: [], sync: fresh }) })
+      .mockResolvedValueOnce(standingsReply('weekly', leaders));
     click('Show standings');
     await advance(0);
     expect(screen.getByText(/Skirmesh is busy/)).toHaveTextContent('We’ll check again automatically.');
@@ -181,7 +182,79 @@ describe('Skirmesh standings synchronization', () => {
     await advance(1);
     expect(screen.getByText(/Last synced/).querySelector('time')).toHaveAttribute('datetime', fresh.asOf);
     expect(screen.getByText(/No scores recorded/)).toBeVisible();
+    await advance(300000);
+    expect(global.fetch).toHaveBeenCalledTimes(3);
+    await advance(12000);
+    expect(global.fetch).toHaveBeenCalledTimes(4);
+    expect(screen.getByText('1,450')).toBeVisible();
+  });
+
+  const board = (period = 'weekly', age = 0) => ({ ok: true, json: async () => ({
+    period, players: leaders, sync: { asOf: new Date(Date.now() - age).toISOString(), stale: false },
+  }) });
+
+  test('rechecks the public board when its original snapshot expires and stops on authorization failure', async () => {
+    let finish;
+    global.fetch.mockResolvedValueOnce(board('weekly', 120000))
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    click('Show standings');
+    await advance(0);
+    expect(screen.getByText(/Skirmesh posts scores after games end/)).toBeVisible();
+    expect(screen.getByText(/about every five minutes/)).toBeVisible();
+    click('Show all 7 players');
+    await advance(180000);
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    await advance(12000);
+    expect(screen.getByText('Cascade')).toBeVisible();
+    expect(screen.getByText('Updating standings…')).toBeVisible();
+    expect(global.fetch).toHaveBeenLastCalledWith(boardUrl + 'weekly&limit=25', expect.objectContaining({
+      signal: expect.any(AbortSignal), credentials: 'omit', cache: 'no-store', redirect: 'error',
+    }));
+    await act(async () => finish({ ok: false, status: 401, json: async () => ({ sync: { retryAfterSeconds: 1 } }) }));
+    expect(screen.queryByText('Cascade')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Retry standings' })).toBeVisible();
     await advance(600000);
     expect(global.fetch).toHaveBeenCalledTimes(3);
+  });
+
+  test('pauses in a hidden tab, resumes once and clears scheduled reads on period changes and close', async () => {
+    const visibility = jest.spyOn(document, 'visibilityState', 'get');
+    try {
+      global.fetch.mockResolvedValueOnce(board()).mockResolvedValueOnce(board('daily')).mockResolvedValueOnce(board('daily'));
+      click('Show standings');
+      await advance(0);
+      click('Daily');
+      await advance(0);
+      visibility.mockReturnValue('hidden');
+      fireEvent(document, new Event('visibilitychange'));
+      await advance(900000);
+      expect(global.fetch).toHaveBeenCalledTimes(3);
+      visibility.mockReturnValue('visible');
+      fireEvent(document, new Event('visibilitychange'));
+      fireEvent(document, new Event('visibilitychange'));
+      await advance(0);
+      expect(global.fetch).toHaveBeenCalledTimes(4);
+      expect(global.fetch.mock.calls[3][0]).toBe(boardUrl + 'daily&limit=25');
+      click('Hide standings');
+      await advance(600000);
+      expect(global.fetch).toHaveBeenCalledTimes(4);
+    } finally {
+      visibility.mockRestore();
+    }
+  });
+
+  test('caps unattended rechecks and leaves a manual refresh on the open board', async () => {
+    global.fetch.mockResolvedValue(board());
+    click('Show standings');
+    await advance(0);
+    for (let check = 0; check < 24; check += 1) await advance(312000);
+    expect(global.fetch).toHaveBeenCalledTimes(26);
+    expect(screen.queryByText(/about every five minutes/)).toBeNull();
+    await advance(600000);
+    expect(global.fetch).toHaveBeenCalledTimes(26);
+    click('Refresh standings');
+    await advance(0);
+    expect(global.fetch).toHaveBeenCalledTimes(27);
+    expect(global.fetch.mock.calls.slice(1).every(([url]) => url === boardUrl + 'weekly&limit=25')).toBe(true);
   });
 });
