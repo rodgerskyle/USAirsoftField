@@ -515,3 +515,66 @@ test('maps the live partner category names and keeps station events separate', a
   expect(screen.getByText('1 / 6')).toBeVisible();
   expect(screen.queryByText('4.0')).toBeNull();
 });
+
+const gameReport = {
+  id: 811, name: 'Demo game', startTime: '2026-12-16T18:01:00Z', endTime: '2026-12-16T18:31:00Z',
+  team: 'Blue', points: 11, rank: 2, actions: { Medics: 4, Capture: 2 },
+  objectives: 2, assists: 1, impact: 7, locations: [{ name: 'Example corner', count: 2 }], patches: ['objective-mvp'],
+};
+const reviewed = {
+  status: 'linked', callSign: 'Blue Star', wristbands: 2,
+  games: [gameReport, { ...gameReport, id: 810, name: 'Previous', points: 8, impact: 6, actions: {}, locations: [], patches: [] }], next: 810,
+  missions: [{ period: 'daily', name: 'Capture 2', count: 2, target: 2 }],
+  bests: { points: 11, objectives: 2, rank: 2 },
+};
+test('private game reports are opt-in, paged, and removed on sign-out', async () => {
+  const desk = ownerDesk([
+    response({ ...linked, player: { ...linked.player, wristbands: 2 } }),
+    response(reviewed),
+    response({ ...reviewed, games: [{ ...gameReport, id: 809, name: 'Earlier game' }], next: null }),
+  ]);
+  expect(await screen.findByText('2 linked wristbands')).toBeVisible();
+  expect(desk.requests()).toEqual(['GET']);
+  fireEvent.click(screen.getByText('My Skirmesh games'));
+  fireEvent.click(await screen.findByText('Demo game'));
+  expect(screen.getByText('Example corner')).toBeVisible();
+  expect(screen.getByText('Respawns')).toBeVisible();
+  expect(screen.getByText('Objective MVP')).toBeVisible();
+  expect(screen.getByText('+3 pts · +1 impact')).toBeVisible();
+  expect(screen.getByText('Today · Capture 2')).toBeVisible();
+  click('Older games');
+  expect(await screen.findByText('Earlier game')).toBeVisible();
+  expect(desk.privateRequests[2][0]).toBe('https://app.usairsoftfield.com/api/skirmesh/history?before=810');
+  expect(desk.privateRequests[2][1]).toMatchObject({
+    headers: { Authorization: 'Bearer fixture' }, cache: 'no-store', credentials: 'omit', redirect: 'error',
+  });
+  desk.signOut();
+  expect(screen.queryByText('2 linked wristbands')).toBeNull();
+  expect(screen.queryByText('Example corner')).toBeNull();
+  expect(screen.queryByText('Earlier game')).toBeNull();
+});
+
+test('a changed callsign including case never exposes a previous or mismatched report', async () => {
+  ownerDesk([response(linked), response({ ...reviewed, callSign: 'Blue star' })]);
+  fireEvent.click(await screen.findByText('My Skirmesh games'));
+  expect(await screen.findByText(/Couldn’t load your games/)).toBeVisible();
+  expect(screen.queryByText('Demo game')).toBeNull();
+});
+
+test('the report shortcut opens a linked report instead of callsign setup and drops a late read on logout', async () => {
+  const original = window.location.href;
+  try {
+    window.history.replaceState(null, '', '/account?section=skirmesh&reports=1');
+    let resolve;
+    const desk = ownerDesk([response(linked), new Promise(done => { resolve = done; })]);
+    expect(await screen.findByText('Loading your games…')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Find callsign' })).toBeNull();
+    expect(desk.privateRequests[1][0]).toBe('https://app.usairsoftfield.com/api/skirmesh/history');
+    desk.signOut();
+    expect(desk.privateRequests[1][1].signal.aborted).toBe(true);
+    await act(async () => resolve(response(reviewed)));
+    expect(screen.queryByText('Demo game')).toBeNull();
+  } finally {
+    window.history.replaceState(null, '', original);
+  }
+});

@@ -1,3 +1,4 @@
+import { mountSkirmeshGames } from './skirmesh-games-desk.js';
 import { mountSkirmeshPrep } from './skirmesh-round-prep.js';
 import { mountRoundLineup } from './round-lineup-desk.js';
 
@@ -17,7 +18,7 @@ export function roundConsoleNotice(body) {
     ? 'Round ended and MVP nominations are open.' : roundConsoleNotices[body.phase];
 }
 
-export function mountRoundConsole(root, { save, timingUrl, requestLineup, scoresUrl }) {
+export function mountRoundConsole(root, { save, timingUrl, requestGames, requestLineup, scoresUrl }) {
   const section = document.createElement('section');
   section.className = 'card lg-round-ops field-rounds-panel round-run-desk';
   section.setAttribute('aria-label', 'Run the next round');
@@ -46,9 +47,11 @@ export function mountRoundConsole(root, { save, timingUrl, requestLineup, scores
     finally {sending=false; if(root.isConnected)update(board,now,disabled);}
   }
   const skirmesh = mountSkirmeshPrep(section, submit);
+  const gameDesk = requestGames && mountSkirmeshGames(section, requestGames);
   function update(nextBoard, currentTime, locked = false) {
     board = nextBoard; now = currentTime; disabled = locked;
     section.hidden = !board?.isStaff;
+    gameDesk?.update(board?.isStaff, locked || sending);
     lineup?.update(board?.isStaff, locked || sending);
     if(section.hidden) return skirmesh.clear();
     const today = day.format(new Date(now));
@@ -127,5 +130,5 @@ export function mountRoundConsole(root, { save, timingUrl, requestLineup, scores
     }
     await submit(body);
   });
-  return { update, reviewLineup: gameId => lineup?.open(gameId, true), destroy() { lineup?.destroy(); section.remove(); } };
+  return { update, reviewLineup: gameId => lineup?.open(gameId, true), destroy() { gameDesk?.destroy(); lineup?.destroy(); section.remove(); } };
 }

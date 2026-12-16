@@ -24,6 +24,7 @@ const staffEndpoints = new Set([
   '/api/staff-player-accounts/email-service',
   '/api/game-day-check-in',
   '/api/round-roster',
+  '/api/skirmesh/games',
   '/api/hivefall/awards',
   '/api/live-games',
   '/api/member-card/verify',

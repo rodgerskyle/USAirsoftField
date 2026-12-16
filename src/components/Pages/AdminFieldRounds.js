@@ -53,6 +53,7 @@ function RoundConsole({ board, now, disabled, save, request, finishedRound }) {
             save: body => saver.current(body),
             timingUrl: 'https://app.usairsoftfield.com/#staff/tool/game-timing',
             scoresUrl: '/admin/scores',
+            requestGames: (body, signal) => request('/api/skirmesh/games', {method:'POST',body,signal}),
             requestLineup: (body, signal) => request('/api/round-roster', {method:'POST',body,signal}),
         });
         return () => panel.current.destroy();
