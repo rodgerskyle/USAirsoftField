@@ -132,6 +132,28 @@ test('opens the grouped switcher, marks the current tool, and returns focus on E
   expect(screen.getByRole('link', { name: 'Round Controls' })).toHaveAttribute('aria-current', 'page');
 });
 
+test('opens Companion tools in a separate tab from the staff menu', () => {
+  openPage('/admin/field/operations', { roles: { ADMIN: true } });
+  fireEvent.click(screen.getByRole('button', { name: 'All tools' }));
+  for (const [name, path] of [
+    ['Operation Series TV', '/operation-series-tv.html'],
+    ['Operation Hivefall', '/#staff/tool/hivefall'],
+    ['Skirmesh Equipment', '/index.html#staff-skirmesh'],
+  ]) {
+    const link = screen.getByRole('link', { name });
+    expect(link).toHaveAttribute('href', 'https://app.usairsoftfield.com' + path);
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  }
+  expect(screen.getByRole('link', { name: 'Event desk' })).toHaveAttribute('aria-current', 'page');
+});
+
+test('hides Operation Series TV on the static waiver kiosk', () => {
+  openPage('/admin/rentalform', { roles: { ADMIN: true, WAIVER: true, STATIC: true } });
+  fireEvent.click(screen.getByRole('button', { name: 'All tools' }));
+  expect(screen.queryByRole('link', { name: 'Operation Series TV' })).toBeNull();
+});
+
 test('keeps every waiver desk link under the dashboard alias and hides admin-only destinations', () => {
   openPage('/dashboard/rentalform', { roles: { WAIVER: true } });
   const toggle = screen.getByRole('button', { name: 'All tools' });

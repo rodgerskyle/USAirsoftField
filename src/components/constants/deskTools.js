@@ -9,6 +9,7 @@ import { officialAccountRoles } from './roles';
 export const operationLinks = {
   rounds: fieldStaffPaths.rounds,
   briefing: fieldStaffPaths.missionTools,
+  seriesTV: 'https://app.usairsoftfield.com/operation-series-tv.html',
   hivefall: 'https://app.usairsoftfield.com/#staff/tool/hivefall',
   tv: fieldStaffPaths.tv,
   hivefallTV: fieldStaffPaths.tv + '?event=hivefall',
@@ -37,6 +38,7 @@ export const adminToolGroups = [
     actions: [
       { title: 'Event desk', path: fieldStaffPaths.operations, icon: faCalendarDays },
       { title: 'Series history', path: fieldStaffPaths.operations + '?view=history', icon: faTrophy },
+      { title: 'Operation Series TV', path: operationLinks.seriesTV, icon: faTv },
       { title: 'Operation Hivefall', path: operationLinks.hivefall, icon: faMapMarkedAlt },
       { title: 'Hivefall TV', path: operationLinks.hivefallTV, icon: faTv },
     ],
