@@ -72,6 +72,112 @@ function ownerDesk(results, publicResult = response(pending), startSetup = false
 }
 const button = name => screen.getByRole('button', { name });
 const click = name => fireEvent.click(button(name));
+
+test('keeps verified field titles and categories separate from linked private activity, including after sign-out', async () => {
+  const desk = ownerDesk([response({
+    ...linked, player: { ...linked.player, careerTitles: ['Sample private title'], actions: { 'Private action': 7 } },
+  })], response({
+    ...ready, careerTitles: ['Sample field title', 'Second title'], actions: { 'Field action': 0, 'New category': 3 },
+  }));
+  expect(await screen.findByText('Sample private title')).toBeVisible();
+  expect(screen.getByLabelText('Private career titles')).toHaveTextContent('Sample private title');
+  expect(screen.getByLabelText('Verified USAW career titles')).toHaveTextContent('Second title');
+  expect(screen.getByLabelText('Actions across all games')).toHaveTextContent('Private action7');
+  expect(screen.getByLabelText('Verified USAW actions')).toHaveTextContent('New category3100.00%Field action00.00%');
+  expect(screen.queryByText('Captures')).toBeNull();
+  expect(screen.getByText('1,200')).toBeVisible();
+  desk.signOut();
+  expect(screen.queryByText('Private action')).toBeNull();
+  expect(screen.queryByText('Sample private title')).toBeNull();
+  expect(screen.getByText('Sample field title')).toBeVisible();
+  expect(screen.getByText('Field action')).toBeVisible();
+});
+
+test('shows action shares and confirmed career cards with the Skirmesh ratios', async () => {
+  ownerDesk([response({ ...linked, player: { ...linked.player,
+    careerTitles: ['Assaulter', 'Deathwish', 'Nomad'],
+    actions: { Capture: 1, Control: 1, Death: 24, 'Sites visited': 1 },
+  } })]);
+  expect(await screen.findByText('3 titles earned')).toBeVisible();
+  const cards = within(screen.getByLabelText('Private career titles'));
+  for (const text of ['Capture to Control', '100.0%', '1 / 1', 'Deaths per game', '4.0', '24 / 6',
+    'Sites visited per game', '0.2', '1 / 6']) expect(cards.getByText(text)).toBeVisible();
+  expect(screen.queryByText('Title stats')).toBeNull();
+  expect(screen.getByText('88.89%')).toBeVisible();
+});
+
+test('separates calculated statistics from earned titles and excludes summary metrics from shares', async () => {
+  global.fetch.mockResolvedValue(response({ ...ready, stats: {
+    gamesPlayed: 6, survivalPoints: 40, points: 370, interactions: 8, deaths: 6, captures: 2,
+  } }));
+  render(<PlayerSkirmeshStats playerId={firstId} />);
+  expect(await screen.findByText('75.00%')).toBeVisible();
+  expect(screen.getByText('1.0')).toBeVisible();
+  expect(screen.getByText(/Skirmesh hasn’t confirmed these titles/)).toBeVisible();
+  expect(screen.queryByText(/titles earned/)).toBeNull();
+});
+
+test('keeps zero categories and a title guide available without invented progress', async () => {
+  ownerDesk([response({ ...linked, player: { ...linked.player, gamesPlayed: 0,
+    actions: { Capture: 0, Control: 0, Death: 0, Example: 0, Assist: 0 },
+  } })]);
+  expect(await screen.findByText('No actions recorded yet.')).toBeVisible();
+  expect(screen.getByText('Captures')).not.toBeVisible();
+  fireEvent.click(screen.getByText('Other categories (5)'));
+  expect(screen.getByText('Captures')).toBeVisible();
+  fireEvent.click(screen.getByText('View career titles'));
+  expect(screen.getByText('Assaulter')).toBeVisible();
+  expect(screen.queryByText(/%/)).toBeNull();
+});
+
+test('distinguishes unavailable title data from no titles earned and never guesses from points', async () => {
+  const desk = ownerDesk([response(linked), response({ ...linked, player: { ...linked.player, careerTitles: [] } })]);
+  expect(await screen.findByText(/Skirmesh hasn’t shared career titles yet/)).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Skirmesh player guide' })).toHaveAttribute('href', 'https://play.skirmesh.net/public/player-info');
+  expect(screen.getAllByText('Career titles')).toHaveLength(1);
+  expect(screen.getAllByText('Action breakdown')).toHaveLength(1);
+  click('Refresh totals');
+  expect(await screen.findByText(/No titles earned yet/)).toBeVisible();
+  expect(desk.requests()).toEqual(['GET', 'GET']);
+});
+
+test('pending profiles load only public category names on demand and retry without inventing player counts', async () => {
+  global.fetch.mockResolvedValueOnce(response(pending))
+    .mockResolvedValueOnce(response(null, 503))
+    .mockResolvedValueOnce(response({ actionNames: ['Action A', 'Medics', 'Respawns', 'Action A'] }));
+  render(<PlayerSkirmeshStats playerId={firstId} />);
+  expect(await screen.findByText('Career titles')).toBeVisible();
+  expect(screen.getByText('Action breakdown')).toBeVisible();
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+  click('View action categories');
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry categories' }));
+  expect(await screen.findByText('Respawns')).toBeVisible();
+  expect(screen.queryByText('Medics')).toBeNull();
+  expect(screen.getByText('Action A')).toBeVisible();
+  expect(screen.queryByRole('definition')).toBeNull();
+  for (const [url, options] of global.fetch.mock.calls.slice(1)) {
+    expect(url).toBe('https://app.usairsoftfield.com/api/skirmesh/actions');
+    expect(options.credentials).toBe('omit');
+    expect(options.headers).toEqual({ Accept: 'application/json' });
+  }
+  click('Hide action categories');
+  expect(screen.queryByText('Action A')).toBeNull();
+  click('View action categories');
+  expect(screen.getByText('Action A')).toBeVisible();
+  expect(global.fetch).toHaveBeenCalledTimes(3);
+});
+
+test('unlinked owner can browse categories without creating a link and setup cancels the lookup', async () => {
+  const desk = ownerDesk([response(unlinked), new Promise(() => {})]);
+  fireEvent.click(await screen.findByRole('button', { name: 'View action categories' }));
+  expect(desk.privateRequests[1][0]).toBe('https://app.usairsoftfield.com/api/skirmesh/actions');
+  expect(desk.privateRequests[1][1].headers.Authorization).toBeUndefined();
+  click('Link my Skirmesh account');
+  expect(desk.privateRequests[1][1].signal.aborted).toBe(true);
+  expect(screen.getByRole('textbox', { name: 'Skirmesh callsign' })).toBeVisible();
+  expect(screen.queryByRole('definition')).toBeNull();
+});
+
 async function findCallsign(name = ' Blue Star ') {
   fireEvent.click(await screen.findByRole('button', { name: 'Link my Skirmesh account' }));
   fireEvent.change(screen.getByRole('textbox', { name: 'Skirmesh callsign' }), { target: { value: name } });
@@ -90,11 +196,11 @@ test('previews a callsign, requires confirmation, shows dynamic private totals a
   expect(screen.getByText('Callsign saved')).toBeVisible();
   expect(screen.getByText(/Totals can take up to 5 minutes/)).toBeVisible();
   expect(screen.getByText('Verified USAW field totals')).toBeVisible();
-  expect(screen.getByLabelText('Actions across all games')).toHaveTextContent('New objective5Capture0');
+  expect(screen.getByLabelText('Actions across all games')).toHaveTextContent('New objective5100.00%Captures00.00%');
   expect(screen.getByText('-14')).toBeVisible();
   expect(screen.getByText('Dec 6, 2026')).toBeVisible();
   expect(screen.getByText('1,200')).toBeVisible();
-  expect(within(screen.getByText('Capture').parentElement).getByText('0')).toBeVisible();
+  expect(within(within(screen.getByLabelText('Actions across all games')).getByText('Captures').parentElement).getByText('0')).toBeVisible();
   click('Unlink');
   expect(desk.requests()).toHaveLength(3);
   click('Confirm unlink');
@@ -377,4 +483,35 @@ describe('Skirmesh totals synchronization', () => {
     await advance(0);
     expect(screen.getByText('208')).toBeVisible();
   });
+});
+
+test('shows Medics as Respawns in verified and private breakdowns without changing counts or shares', async () => {
+  const actions = { Captures: 1, Medics: 24, 'Sites visited': 1 };
+  ownerDesk([response({ ...linked, player: { ...linked.player, actions } })], response({ ...ready, actions }));
+  await screen.findByLabelText('Actions across all games');
+  await screen.findByLabelText('Verified USAW actions');
+  expect(screen.getAllByText('Respawns')).toHaveLength(2);
+  for (const label of screen.getAllByText('Respawns')) {
+    const card = within(label.parentElement);
+    expect(card.getByText('24')).toBeVisible();
+    expect(card.getByText('92.31%')).toBeVisible();
+  }
+  expect(screen.queryByText('Medics')).toBeNull();
+  expect(actions.Medics).toBe(24);
+});
+
+test('an empty action map keeps the verified legacy activity visible', async () => {
+  global.fetch.mockResolvedValue(response({ ...ready, actions: {}, stats: { captures: 1 } }));
+  render(<PlayerSkirmeshStats playerId={firstId} />);
+  expect(await screen.findByText('Captures')).toBeVisible();
+  expect(screen.getByText('100.00%')).toBeVisible();
+});
+
+test('maps the live partner category names and keeps station events separate', async () => {
+  const actions = { RESPAWN: 24, CAPTURE: 1, VISITED: 1, 'ADD RESPAWN': 0 };
+  ownerDesk([response({ ...linked, player: { ...linked.player, actions } })]);
+  const cards = within(await screen.findByLabelText('Actions across all games'));
+  for (const label of ['Respawns','Captures','Sites visited','ADD RESPAWN','92.31%']) expect(cards.getByText(label)).toBeVisible();
+  expect(screen.getByText('1 / 6')).toBeVisible();
+  expect(screen.queryByText('4.0')).toBeNull();
 });

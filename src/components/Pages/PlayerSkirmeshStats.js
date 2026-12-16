@@ -1,11 +1,17 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { faCompass, faCrosshairs, faSkull, faStar } from '@fortawesome/free-solid-svg-icons';
+import { careerCards, actionCards, actionLabel } from './skirmesh-career';
 import { SkirmeshSync, useSkirmeshRetry } from './SkirmeshSync';
 import { playerIdPattern } from '../constants/playerExperience';
 
-const metrics = [
-  ['gamesPlayed', 'Games played'], ['points', 'Skirmesh points'], ['interactions', 'Interactions'],
-  ['deaths', 'Deaths'], ['respawns', 'Respawns'], ['survivalPoints', 'Survival points'],
+const totalMetrics = [
+  ['gamesPlayed', 'Games played'], ['points', 'Skirmesh points'], ['interactions', 'Interactions'], ['survivalPoints', 'Survival points'],
+];
+const activityMetrics = [
+  ['deaths', 'Deaths'], ['respawns', 'Respawns'],
+  ['controls', 'Controls'], ['sitesVisited', 'Sites visited'],
   ['captureAttempts', 'Capture attempts'], ['captures', 'Captures'], ['stabilizations', 'Stabilizations'], ['assists', 'Assists'],
   ['medicCheckIns', 'Medic check-ins'], ['medicCheckOuts', 'Medic check-outs'], ['loot', 'Loot'], ['propRecoveries', 'Prop recoveries'],
   ['bombPlants', 'Bomb plants'], ['bombDefuses', 'Bomb defuses'], ['bombDetonations', 'Bomb detonations'],
@@ -13,6 +19,28 @@ const metrics = [
 const fieldResults = 'https://play.skirmesh.net/public/past-games?field=530';
 const updatedDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'America/Los_Angeles' });
 const numberFormat = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 17 });
+const counted = value => Number.isSafeInteger(value) && value >= 0;
+const validLabel = value => typeof value === 'string' && value.trim().length > 0 && value.length <= 128;
+const byCount = ([a, x], [b, y]) => y - x || a.localeCompare(b);
+
+function validActions(actions) {
+  return actions && typeof actions === 'object' && !Array.isArray(actions) &&
+    Object.entries(actions).every(([label, count]) => validLabel(label) && counted(count));
+}
+
+function fieldRows(stats, metrics) {
+  const rows = [];
+  for (const [key, label] of metrics) {
+    const value = stats[key];
+    if (value == null) continue;
+    const isScore = key === 'points' || key === 'survivalPoints';
+    if (isScore ? !Number.isFinite(value) || Math.abs(value) > Number.MAX_SAFE_INTEGER : !counted(value)) {
+      throw new Error('Invalid Skirmesh stat');
+    }
+    rows.push([label, value]);
+  }
+  return rows;
+}
 
 async function getStats(playerId, signal) {
   const query = new URLSearchParams({ playerId });
@@ -25,17 +53,15 @@ async function getStats(playerId, signal) {
   if (data?.fieldId === 530) {
     if (data.status === 'pending' && data.stats === null && data.updatedAt === null) return { status: 'pending' };
     if (data.status === 'ready' && data.stats && typeof data.updatedAt === 'string' && Number.isFinite(Date.parse(data.updatedAt))) {
-      const rows = [];
-      for (const [key, label] of metrics) {
-        const value = data.stats[key];
-        if (value == null) continue;
-        const isScore = key === 'points' || key === 'survivalPoints';
-        const valid = isScore ? Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER
-          : Number.isSafeInteger(value) && value >= 0;
-        if (!valid) throw new Error('Invalid Skirmesh stat');
-        rows.push([label, value]);
+      const rows = fieldRows(data.stats, totalMetrics);
+      // Older verified snapshots carried action counts in the field metrics.
+      const legacy = fieldRows(data.stats, activityMetrics);
+      if (data.actions != null && !validActions(data.actions)) throw new Error('Invalid Skirmesh actions');
+      const explicit = Object.entries(data.actions || {});
+      const actions = explicit.length ? explicit : legacy;
+      if (rows.length || actions.length) {
+        return { status: 'ready', rows, actions, careerTitles: data.careerTitles, stats: data.stats, updatedAt: data.updatedAt };
       }
-      if (rows.length) return { status: 'ready', rows, updatedAt: data.updatedAt };
     }
   }
   throw new Error('Invalid Skirmesh results');
@@ -43,7 +69,6 @@ async function getStats(playerId, signal) {
 
 const privateLink = 'https://app.usairsoftfield.com/api/skirmesh/link';
 const utcDate = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', dateStyle: 'medium' });
-const counted = value => Number.isSafeInteger(value) && value >= 0;
 const validIdentity = data => typeof data?.callSign === 'string' && data.callSign.trim() &&
   (data.clanTag === null || typeof data.clanTag === 'string');
 
@@ -58,7 +83,7 @@ function validLink(data, preview) {
   return data.status === 'linked' && validIdentity(p) && counted(p.gamesPlayed) && Number.isFinite(p.points) &&
     (p.lastPlayed === null || (typeof p.lastPlayed === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.lastPlayed) &&
       Number.isFinite(Date.parse(p.lastPlayed)))) &&
-    p.actions && typeof p.actions === 'object' && !Array.isArray(p.actions) && Object.values(p.actions).every(counted);
+    validActions(p.actions);
 }
 
 export function getSkirmeshSummary(auth, playerId, signal) {
@@ -112,8 +137,150 @@ function Callsign({ identity }) {
   </div>;
 }
 
+function PlayerGuide() {
+  return <a href="https://play.skirmesh.net/public/player-info" className="sk-profile__guide"
+    target="_blank" rel="noopener noreferrer">Skirmesh player guide</a>;
+}
+
+const titleIcons = { crosshair: faCrosshairs, skull: faSkull, compass: faCompass, star: faStar };
+
+function TitleCards({ cards, label }) {
+  return <ul className="sk-profile__titles" aria-label={label}>
+    {cards.map(({ name, subtitle, icon, value, ratio, bar }) =>
+      <li key={name}>
+        <div className="sk-profile__title-main">
+          <span className="sk-profile__insignia" aria-hidden="true">
+            <FontAwesomeIcon icon={titleIcons[icon] || faStar} />
+          </span>
+          <div><strong>{name}</strong>{subtitle && <span>{subtitle}</span>}</div>
+        </div>
+        {bar != null && <div className="sk-profile__meter" aria-hidden="true"><span style={{width: bar + '%'}} /></div>}
+        {(value != null || ratio != null) && <div className="sk-profile__title-data">
+          <strong>{value}</strong><span>{ratio}</span>
+        </div>}
+      </li>)}
+  </ul>;
+}
+
+function TitleStats({ cards, personal }) {
+  if (!cards.length) return null;
+  if (cards.every(card => card.value == null)) {
+    return <details className="sk-profile__more">
+      <summary>View career titles</summary>
+      <TitleCards cards={cards} label="Title guide" />
+    </details>;
+  }
+  return <>
+    <div className="sk-profile__heading"><h4>Title stats</h4></div>
+    <p className="player-profile__muted">{personal ? 'Calculated from your stats.' : 'Calculated from verified USAW stats.'} Skirmesh hasn’t confirmed these titles.</p>
+    <TitleCards cards={cards} label={personal ? 'Private title stats' : 'USAW title stats'} />
+  </>;
+}
+
+function ActionGrid({ cards, label }) {
+  return <dl className="sk-profile__actions" aria-label={label}>
+    {cards.map(({ name, count, share, bar }) =>
+      <div key={name}>
+        <dt>{name}</dt>
+        <dd>{numberFormat.format(count)}</dd>
+        {share != null && <dd className="sk-profile__share">{share}</dd>}
+        {bar != null && <dd className="sk-profile__meter" aria-hidden="true"><span style={{width: bar + '%'}} /></dd>}
+      </div>)}
+  </dl>;
+}
+
+function Career({ careerTitles, actions, gamesPlayed, stats, personal = false }) {
+  const titles = Array.isArray(careerTitles) && careerTitles.every(validLabel)
+    ? [...new Set(careerTitles.map(title => title.trim()))] : undefined;
+  const cards = careerCards({ titles, actions, gamesPlayed, stats });
+  const earned = cards.filter(card => card.earned);
+  const progress = cards.filter(card => !card.earned);
+  const categories = actionCards([...actions].sort(byCount));
+  const zeros = categories.filter(card => card.count === 0);
+  const compact = zeros.length > 4;
+  const visible = compact ? categories.filter(card => card.count > 0) : categories;
+  return <>
+    <div className="sk-profile__heading">
+      <h4>Action breakdown</h4>
+      {categories.some(card => card.share != null) && <span>Share of all actions</span>}
+    </div>
+    {visible.length ? (
+      <ActionGrid cards={visible} label={personal ? 'Actions across all games' : 'Verified USAW actions'} />
+    ) : <p className="player-profile__muted">{personal ? 'No actions recorded yet.' : 'No verified actions yet.'}</p>}
+    {compact && <details className="sk-profile__more">
+      <summary>Other categories ({zeros.length})</summary>
+      <ActionGrid cards={zeros} label="Other categories" />
+    </details>}
+    <div className="sk-profile__heading">
+      <h4>Career titles</h4>
+      {titles && <span>{earned.length} {earned.length === 1 ? 'title' : 'titles'} earned</span>}
+    </div>
+    {earned.length ? (
+      <TitleCards cards={earned} label={personal ? 'Private career titles' : 'Verified USAW career titles'} />
+    ) : <p className="player-profile__muted">{titles ? 'No titles earned yet.' : 'Skirmesh hasn’t shared career titles yet.'}
+      {personal && <> <PlayerGuide /></>}</p>}
+    <TitleStats cards={progress} personal={personal} />
+  </>;
+}
+
+function ActionCategories() {
+  const [open, setOpen] = useState(false);
+  const [names, setNames] = useState(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!open || names || failed) return;
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const response = await fetch('https://app.usairsoftfield.com/api/skirmesh/actions', {
+          credentials: 'omit', cache: 'no-store', redirect: 'error',
+          headers: { Accept: 'application/json' }, signal: controller.signal,
+        });
+        if (!response.ok) throw new Error('Categories unavailable');
+        const { actionNames } = await response.json();
+        if (!Array.isArray(actionNames) || !actionNames.every(validLabel)) {
+          throw new Error('Invalid categories');
+        }
+        if (!controller.signal.aborted) setNames([...new Set(actionNames.map(actionLabel))]);
+      } catch {
+        if (!controller.signal.aborted) setFailed(true);
+      }
+    }
+    load();
+    return () => controller.abort();
+  }, [open, names, failed]);
+  return <>
+    <button type="button" className="player-profile__link" aria-expanded={open}
+      onClick={() => setOpen(!open)}>{open ? 'Hide action categories' : 'View action categories'}</button>
+    {open && names?.length === 0 && <p role="status">No action categories available yet.</p>}
+    {open && names?.length !== 0 && (names ? (
+      <ul className="sk-profile__categories" aria-label="Skirmesh action categories">
+        {names.map(name => <li key={name}>{name}</li>)}
+      </ul>
+    ) : failed ? <>
+      <p role="status">Action categories are temporarily unavailable.</p>
+      <button type="button" className="player-profile__link" onClick={() => setFailed(false)}>Retry categories</button>
+    </> : <p role="status">Loading action categories…</p>)}
+  </>;
+}
+
+function PendingCareer({ personal = false }) {
+  return <div className="sk-profile__pending">
+    <div>
+      <h3 className="sk-profile__verified">Action breakdown</h3>
+      <p className="player-profile__muted">{personal ? 'Link your callsign to see actions across all your games.' :
+        'Stats will appear here once a USAW Skirmesh game result is verified for this player.'}</p>
+      <ActionCategories />
+    </div>
+    <div>
+      <h3 className="sk-profile__verified">Career titles</h3>
+      <p className="player-profile__muted">Titles appear when Skirmesh shares them. {personal && <PlayerGuide />}</p>
+      <TitleStats cards={careerCards({ actions: [] })} personal={personal} />
+    </div>
+  </div>;
+}
+
 function PersonalTotals({ player }) {
-  const actions = Object.entries(player.actions).sort(([a, x], [b, y]) => y - x || a.localeCompare(b));
   return <>
     <Callsign identity={player} />
     <p className="player-profile__muted">Private · All Skirmesh games
@@ -123,13 +290,7 @@ function PersonalTotals({ player }) {
       <div><dt>Skirmesh points</dt><dd>{numberFormat.format(player.points)}</dd></div>
       <div><dt>Games played</dt><dd>{numberFormat.format(player.gamesPlayed)}</dd></div>
     </dl>
-    {actions.length > 0 && <>
-      <h4 className="sk-profile__verified">Actions across all games</h4>
-      <dl className="player-profile__stats" aria-label="Actions across all games">
-        {actions.map(([label, value]) =>
-          <div key={label}><dt>{label}</dt><dd>{numberFormat.format(value)}</dd></div>)}
-      </dl>
-    </>}
+    <Career careerTitles={player.careerTitles} actions={Object.entries(player.actions)} gamesPlayed={player.gamesPlayed} personal />
   </>;
 }
 
@@ -137,7 +298,7 @@ const missing = 'Check your current callsign and select USAirsoft (US Airsoft Wo
 const unavailable = 'Skirmesh is temporarily unavailable. Please try again later.';
 const unconfigured = 'USAW is setting up the Skirmesh connection. Please check back soon.';
 
-function SkirmeshAccountLink({ auth, playerId, startSetup }) {
+function SkirmeshAccountLink({ auth, playerId, startSetup, hasFieldResults }) {
   const [record, setRecord] = useState(null);
   const [callSign, setCallSign] = useState('');
   const [candidate, setCandidate] = useState(null);
@@ -236,6 +397,7 @@ function SkirmeshAccountLink({ auth, playerId, startSetup }) {
         {review || stage === 'confirm' ? 'Check your callsign' : saved ? 'Callsign saved' : 'Optional callsign setup'}
       </h3>}
       {stage !== 'player-required' && <p className="player-profile__muted">Only you see your all-game totals here. The check-in desk sees your link status. Saving a callsign won’t change USAW scores.</p>}
+      {signedIn && record?.status === 'unlinked' && !stage && !hasFieldResults && <PendingCareer personal />}
       {signedIn && linked && !stage && <PersonalTotals player={record.player} />}
       {signedIn && !stage && (linked || waiting) && (
         record.sync ? <SkirmeshSync sync={record.sync} automatic={automatic} busy={busy} pending={waiting}
@@ -331,20 +493,21 @@ export default function PlayerSkirmeshStats({ playerId, isOwner = false, firebas
   return (
     <section ref={panel} tabIndex={-1} className="player-profile__panel player-profile__skirmesh" aria-labelledby="skirmesh-stats-title">
       <h2 id="skirmesh-stats-title">Skirmesh stats</h2>
-      {isOwner && <SkirmeshAccountLink key={playerId} playerId={playerId} auth={firebase?.auth} startSetup={startSetup} />}
+      {isOwner && <SkirmeshAccountLink key={playerId} playerId={playerId} auth={firebase?.auth}
+        startSetup={startSetup} hasFieldResults={status === 'ready'} />}
       {owner && <SkirmeshGameDay />}
       {status === 'loading' && <p role="status">Loading USAW field stats…</p>}
       {status === 'error' && <>
         <p role="status">USAW field stats are temporarily unavailable.</p>
         <button type="button" className="player-profile__link" onClick={() => setAttempt(n => n + 1)}>Retry Skirmesh stats</button>
       </>}
-      {status === 'pending' && <p className="player-profile__muted">{owner ? 'No verified USAW field results yet.' :
-        'Stats will appear here once a USAW Skirmesh game result is verified for this player.'}</p>}
+      {status === 'pending' && (owner ? <p className="player-profile__muted">No verified USAW field results yet.</p> : <PendingCareer />)}
       {status === 'ready' && <>
         <h3 className="sk-profile__verified">Verified USAW field totals</h3>
-        <dl className="player-profile__stats">
+        {record.rows.length > 0 && <dl className="player-profile__stats">
           {record.rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{numberFormat.format(value)}</dd></div>)}
-        </dl>
+        </dl>}
+        <Career careerTitles={record.careerTitles} actions={record.actions} gamesPlayed={record.stats.gamesPlayed} stats={record.stats} />
         <p className="player-profile__muted">Updated <time dateTime={record.updatedAt}>{updatedDate.format(new Date(record.updatedAt))}</time></p>
       </>}
       {(status === 'pending' || status === 'ready') && <a className="player-profile__link" href={fieldResults}>View USAW game results on Skirmesh</a>}
