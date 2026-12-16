@@ -95,10 +95,18 @@ test('has a dedicated Operation Series section separate from regular game day', 
   for (const [name, url] of [
     ['Event desk', '/admin/field/operations'],
     ['Series history', '/admin/field/operations?view=history'],
+    ['Operation Series TV', 'https://app.usairsoftfield.com/operation-series-tv.html'],
     ['Operation Hivefall', 'https://app.usairsoftfield.com/#staff/tool/hivefall'],
     ['Hivefall TV', '/barracks-tv?event=hivefall'],
   ]) {
-    expect(series.getByRole('link', { name })).toHaveAttribute('href', url);
+    const link = series.getByRole('link', { name });
+    expect(link).toHaveAttribute('href', url);
+    if (url.startsWith('https://')) {
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    } else {
+      expect(link).not.toHaveAttribute('target');
+    }
   }
 });
 
