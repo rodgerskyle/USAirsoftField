@@ -7,11 +7,18 @@ import { adminGroupsFor, waiverToolGroups } from './deskTools';
 
 const waiverShortcuts = ['waiverlookup', 'signup', 'renewal', 'rentalform'];
 
+export function DeskToolLink({ to, children, ...props }) {
+  if (to.startsWith('https://app.usairsoftfield.com/')) {
+    return <a {...props} href={to} target="_blank" rel="noopener noreferrer" title="Opens in a new tab">{children}</a>;
+  }
+  return <Link {...props} to={to}>{children}</Link>;
+}
+
 function ToolLink({ tool, current }) {
-  return <Link to={tool.path} aria-current={tool === current ? 'page' : undefined} className={tool === current ? 'active' : undefined}>
+  return <DeskToolLink to={tool.path} aria-current={tool === current ? 'page' : undefined} className={tool === current ? 'active' : undefined}>
     <FontAwesomeIcon icon={tool.icon} fixedWidth aria-hidden="true" />
     <span>{tool.shortTitle || tool.title}</span>
-  </Link>;
+  </DeskToolLink>;
 }
 
 export default function DeskNavigation({ admin = false, base = '/admin' }) {

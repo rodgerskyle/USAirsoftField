@@ -2,6 +2,8 @@
 // state, including the timer, comes from the authenticated event service.
 const sides = {camo:'Camo',solid:'Solid',draw:'Draw',skip:'Skipped'};
 const phases = {planned:'Planned',live:'Live',finished:'Final',cancelled:'Cancelled'};
+const seriesTV = 'https://app.usairsoftfield.com/operation-series-tv.html';
+const tvDisclosure = 'Anyone with the TV link can see the event name and date, current and past round names, clock, points, results and all-time series wins and draws. Staff notes and referee briefings stay private.';
 const formatDay = new Intl.DateTimeFormat('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
 const eventDate = item => formatDay.format(new Date(item.date+'T12:00:00Z'));
 const escapeText = text => String(text??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -50,8 +52,22 @@ function fieldTools(links) {
     '<div class="ops-actions">'+tools.filter(([key])=>links[key]).map(([key,label])=>'<a class="ops-btn" href="'+e(links[key])+
     '" target="_blank" rel="noopener noreferrer">'+label+'</a>').join('')+'</div></aside>';
 }
-function empty(photo) {
-  return hero('USAW  /  Event planning','Plan your first operation','Set the round order, run the clock and track Camo vs. Solid.',
+function television(item,otherLive,url=seriesTV) {
+  const onAir=item?.onAir===true;
+  const live=item?.status==='live';
+  const control=(mode,label,kind='')=>button('broadcast',label,kind,'data-id="'+e(item.id)+'" data-value="'+mode+'"');
+  const link=(href,label)=>'<a class="ops-btn" href="'+e(href)+'" target="_blank" rel="noopener noreferrer">'+label+'</a>';
+  const help=onAir?(live?'The public display follows the clock and results.':'The final result stays public for up to 60 minutes after the event ends.'):
+    live?'Start TV to share this event publicly.':otherLive?'Select the live event to start TV.':'Activate an event, then choose Start TV to share it publicly.';
+  return '<section class="ops-block ops-broadcast" aria-label="Operation Series TV"><div class="ops-flex"><h3>Operation Series TV</h3>'+
+    '<span class="ops-air" data-on-air="'+onAir+'">'+(onAir?'On air':'Off')+'</span></div>'+
+    '<p>'+(item?'<strong>'+e(item.title)+'</strong> · ':'')+help+'</p>'+
+    group(onAir?control('stop','Stop TV','ops-primary'):live?control('start','Start TV','ops-primary'):'',
+      onAir&&live?control('replay','Replay intro'):'',link(url,'Open TV'),link(url+'?demo=1','Local demo'))+
+    '<small>Both links open in new tabs without changing the broadcast. The local demo uses sample scores.</small></section>';
+}
+function empty(photo,hasHistory) {
+  return hero('USAW  /  Event planning',hasHistory?'Plan your next operation':'Plan your first operation','Set the round order, run the clock and track Camo vs. Solid.',
     button('new','New event','ops-primary'),photo)+
     '<section class="ops-block"><h3>Start with a series format</h3><p>Choose a starting point, then edit the rounds and pick a field date.</p>'+
     '<div class="ops-formats">'+[['cold','Cold Start','Three rounds with a deciding finale'],['hive','Hivefall','Five sectors · First to three']].map(([key,title,detail])=>
@@ -101,7 +117,7 @@ function activeRound(item,index) {
       '<div class="ops-rule"><h4>Record round result</h4>'+resultOptions(index)+'</div>':
       group(button('start','Start round','ops-primary',indexAttr(index)),button('result','Skip round','ops-link',indexAttr(index)+' data-value="skip"')))+'</section>';
 }
-function detail(item,otherLive,photo) {
+function detail(item,otherLive,photo,tv) {
   const planned=item.status==='planned',live=item.status==='live',completed=item.status==='finished';
   const index=item.rounds.findIndex(r=>!r.result), n=item.rounds.length, total=item.rounds.reduce((s,r)=>s+r.minutes,0);
   const outcome=completed?(item.winner==='draw'?'Draw':sides[item.winner]+' won')+' · ':'';
@@ -114,7 +130,7 @@ function detail(item,otherLive,photo) {
   return hero(phases[item.status]+'  /  '+eventDate(item),item.title,outcome+unit(n,'round')+' · '+total+' min of play',
     planned&&!otherLive?button('activate','Activate event','ops-primary'):'',photo)+
     (otherLive&&(planned||completed)?'<p class="ops-alert">Finish '+e(otherLive.title)+' before '+(planned?'activating':'reopening')+' this event.</p>':'')+
-    (live||completed?scoreStrip(tally(item)):'')+(live?activeRound(item,index):'')+
+    (live||completed?scoreStrip(tally(item)):'')+(live?activeRound(item,index):'')+tv+
     (item.notes?'<details class="ops-block" '+(planned?'open':'')+'><summary>Event notes</summary>'+notes(item.notes)+'</details>':'')+
     group(...actions)+roundList(item,index);
 }
@@ -153,14 +169,18 @@ function confirmCopy(item,action,index,value) {
   const round=item?.rounds[index];
   const subject=item?item.title+' · '+eventDate(item):'';
   switch(action) {
-    case 'activate':return ['Activate this event?',subject+'. Staff can run rounds from this desk. The first clock starts when you choose Start round.','Activate event'];
-    case 'deactivate':return ['Return to planning?',subject+'. You can edit the plan and activate it again later.','Return to planning'];
+    case 'broadcast':
+      if(value==='start')return ['Start a public broadcast?',subject+'. '+tvDisclosure+' TV turns off 60 minutes after the event ends or when you stop it.','Start TV'];
+      if(value==='replay')return ['Replay the intro?',subject+'. Every connected TV will play the intro again. The event clock and scores stay unchanged.','Replay intro'];
+      return ['Stop the public broadcast?',subject+'. All connected TVs will return to standby. The event clock and results stay unchanged.','Stop TV'];
+    case 'activate':return ['Activate this event?',subject+'. Choose Start round to start the first clock. Activation ends any previous broadcast and leaves TV off.','Activate event'];
+    case 'deactivate':return ['Return to planning?',subject+'. You can edit the plan and activate it again later.'+(item.onAir?' This stops the public broadcast.':''),'Return to planning'];
     case 'cancel':return ['Cancel this event?',subject+'. It will move to Series history, where you can restore it.','Cancel event'];
     case 'restore':return ['Restore this event?',subject+'. It will return to your schedule as a plan.','Restore plan'];
-    case 'reopen':return ['Reopen for correction?',subject+'. This removes the event from the series standings until you confirm its final result again.','Reopen event'];
+    case 'reopen':return ['Reopen for correction?',subject+'. This removes the event from the series standings until you confirm its final result again. TV turns off.','Reopen event'];
     case 'finish': {
       const score=tally(item);
-      return [value==='draw'?'Finish as a draw?':'Declare '+sides[value]+' the winner?',subject+'. Camo '+score.camo+' · Solid '+score.solid+'. This result will count in Series history.','Finish event'];
+      return [value==='draw'?'Finish as a draw?':'Declare '+sides[value]+' the winner?',subject+'. Camo '+score.camo+' · Solid '+score.solid+'. This result will count in Series history.'+(item.onAir?' The public final stays on TV for 60 minutes unless you stop it sooner.':''),'Finish event'];
     }
     case 'correct':return ['Correct round '+(index+1),round.title+' · Current result is '+sides[round.result]+'. Choose a replacement.'];
     case 'result':
@@ -221,14 +241,21 @@ export function mountOperationSeries(root,{view='events',request,links={}}) {
     } else if(!loaded) body.replaceChildren();
     else {
       const other=live();
+      // A final can remain public even after its event leaves the active desk.
+      const airing=events.find(x=>x.onAir===true && (x.status==='live'||x.status==='finished'));
+      const source=airing||(item?.status==='live'?item:null);
+      const tv=history&&!airing?'':television(source,other,links.seriesTV);
       let html='';
-      if(history&&!item)html=historyScreen(items,photo);
+      if(history&&!item)html=tv+historyScreen(items,photo);
       else if(item) {
         if(history)html+=group(button('history','All past events','ops-link'));
         else if(items.length>1)html+='<label class="ops-switch">Event<select data-event>'+items.map(ev=>'<option value="'+e(ev.id)+'" '+(ev.id===selection?'selected':'')+'>'+e(ev.title)+' · '+eventDate(ev)+' · '+phases[ev.status]+'</option>').join('')+'</select></label>';
-        html+=detail(item,other?.id!==item.id?other:null,photo);
+        html+=detail(item,other?.id!==item.id?other:null,photo,tv);
         if(!history&&items.length>1)html+=listEvents(items,selection,false);
-      } else html=empty(photo);
+      } else {
+        const planning=empty(photo,events.length>0);
+        html=airing?tv+planning:planning+tv;
+      }
       body.innerHTML=html+(!history?fieldTools(links):'');
       tick();
     }
@@ -246,10 +273,10 @@ export function mountOperationSeries(root,{view='events',request,links={}}) {
     if(returnFocus?.isConnected)returnFocus.focus({preventScroll:true});
     returnFocus=null;
   }
-  function ask(action,index,value) {
+  function ask(action,index,value,target=event()) {
     if(!review)returnFocus=document.activeElement;
-    review={action,index,value};
-    const [title,text,ok]=confirmCopy(event(),action,index,value);
+    review={action,index,value,target};
+    const [title,text,ok]=confirmCopy(target,action,index,value);
     dialog.innerHTML='<h3>'+e(title)+'</h3><p>'+e(text)+'</p>'+(ok?'':resultOptions(index,true))+
       group(button('dismiss','Go back'),ok?button('confirm',ok,'ops-primary'):'');
     if(!dialog.open) {
@@ -299,19 +326,27 @@ export function mountOperationSeries(root,{view='events',request,links={}}) {
           (command&&response.changedId!==command.id))throw Error('Invalid event response.');
       delta=Date.parse(response.serverNow)-Date.now();
       if(quiet&&(draft||review))return;
-      const changed=events.length!==response.events.length||response.events.some(x=>!events.some(v=>v.id===x.id&&v.revision===x.revision));
+      const changed=events.length!==response.events.length||response.events.some(x=>!events.some(v=>v.id===x.id&&v.revision===x.revision&&v.onAir===x.onAir));
       events=response.events;
       loaded=true;
       if(quiet&&!changed){tick();if(feedback.dataset.delayed)message('');delete feedback.dataset.delayed;return;}
       delete feedback.dataset.delayed;
-      if(command) {
+      const broadcast=command?.action==='broadcast';
+      if(command&&!broadcast) {
         clearDraft();
         selection=response.changedId;
         view=event()&&isHistory(event())?'history':'events';
       } else if(quiet&&live()&&!activeTab()&&event()?.status!=='planned')selection=live().id;
-      message(command?'Saved.':quiet?'Updated from another staff device.':'');
+      const notice=broadcast&&(events.some(x=>x.id===command.id&&x.onAir===true)
+        ?(command.mode==='replay'?'Intro replay requested.':'TV is on air.'):'This event is off air.');
+      message(notice||(command?'Saved.':quiet?'Updated from another staff device.':''));
       draw();
-      if(command)focusTop();
+      if(broadcast) {
+        enable(true);
+        const target=find('.ops-broadcast h3')||feedback;
+        target.tabIndex=-1;
+        target.focus();
+      } else if(command)focusTop();
     } catch(error) {
       if(!current()||pending!==controller)return;
       if([401,403].includes(error.status)) {
@@ -346,11 +381,12 @@ export function mountOperationSeries(root,{view='events',request,links={}}) {
     if(item)void sync({action,id:item.id,revision:item.revision,...extra});
   }
   function commitReview() {
-    const {action,index,value}=review;
+    const {action,index,value,target}=review;
     dismiss();
     if(action==='remove')adjust(action,index);
     else if(action==='discard'){clearDraft();message('');draw();void sync();}
     else if(action==='template')openPlan(templates[value]());
+    else if(action==='broadcast')void sync({action,id:target.id,revision:target.revision,mode:value});
     else if(action==='result'||action==='change')write(action==='change'?'correct':'result',{index,result:value});
     else if(action==='finish')write(action,{winner:value});
     else write(action);
@@ -398,6 +434,10 @@ export function mountOperationSeries(root,{view='events',request,links={}}) {
     }
     const item=event();
     if(op==='new')openPlan(emptyPlan());
+    else if(op==='broadcast') {
+      const source=events.find(x=>x.id===id);
+      if(source)ask(op,index,value,source);
+    }
     else if(op==='refresh')void sync();
     else if(op==='edit')openPlan(planOf(item),item.id,item.revision);
     else if(op==='copy')openPlan({...planOf(item),date:''});

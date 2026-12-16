@@ -1,6 +1,6 @@
 import React, { useContext, useEffect, useMemo, useState } from 'react';
 import { Form, Spinner } from 'react-bootstrap/';
-import { Link, useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import { onValue } from 'firebase/database';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -9,6 +9,7 @@ import { faArrowRight, faAward, faChevronRight, faSearch } from '@fortawesome/fr
 import { withFirebase } from '../Firebase';
 import { AuthUserContext, withAuthorization } from '../session';
 import * as ROLES from '../constants/roles';
+import { DeskToolLink } from '../constants/DeskNavigation';
 import { adminGroupsFor } from '../constants/deskTools';
 import UserTable from '../constants/usertable';
 import AdminBadgeAwards from './AdminBadgeAwards';
@@ -35,7 +36,7 @@ function ActionGroup({ group, featured = false }) {
       <ul className="staff-dashboard__actions">
         {group.actions.map(({ title, path, icon, description }) => (
           <li key={path}>
-            <Link to={path} className="staff-dashboard__action" aria-label={title}
+            <DeskToolLink to={path} className="staff-dashboard__action" aria-label={title}
               aria-describedby={featured ? `staff-action-${title.replace(/\W+/g, "-")}` : undefined}>
               <span className="staff-dashboard__action-icon"><FontAwesomeIcon icon={icon} aria-hidden="true" /></span>
               <span className="staff-dashboard__action-text">{title}
@@ -43,7 +44,7 @@ function ActionGroup({ group, featured = false }) {
               </span>
               <FontAwesomeIcon className="staff-dashboard__action-arrow"
                 icon={featured ? faArrowRight : faChevronRight} aria-hidden="true" />
-            </Link>
+            </DeskToolLink>
           </li>
         ))}
       </ul>
