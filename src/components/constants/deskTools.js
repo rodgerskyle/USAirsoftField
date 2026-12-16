@@ -4,6 +4,20 @@ import {
   faUserGear, faUserPen, faUserPlus, faScrewdriverWrench,
 } from '@fortawesome/free-solid-svg-icons';
 import { fieldStaffPaths } from './fieldStaffApi';
+import { officialAccountRoles } from './roles';
+
+export const operationLinks = {
+  rounds: fieldStaffPaths.rounds,
+  briefing: fieldStaffPaths.missionTools,
+  hivefall: 'https://app.usairsoftfield.com/#staff/tool/hivefall',
+  tv: fieldStaffPaths.tv,
+  hivefallTV: fieldStaffPaths.tv + '?event=hivefall',
+};
+
+export function canUseOperations(roles) {
+  const { ADMIN, STATIC, WAIVER } = officialAccountRoles(roles);
+  return Boolean(ADMIN && !(STATIC && WAIVER));
+}
 
 export const adminToolGroups = [
   {
@@ -15,6 +29,16 @@ export const adminToolGroups = [
       { title: 'Rentals', description: 'Find a player, assign gear, record pickup or take a return.', path: '/admin/rentalform', icon: faBoxOpen, waiverDesk: true },
       { title: 'Round Controls', description: 'Run the briefing, review the lineup and score the round.', path: fieldStaffPaths.rounds, icon: faStopwatch },
       { title: 'Wins & Losses', description: 'Look up or correct an individual player’s result.', path: '/admin/scores', icon: faTrophy },
+    ],
+  },
+  {
+    id: 'operation-series',
+    title: 'USAW Operation Series',
+    actions: [
+      { title: 'Event desk', path: fieldStaffPaths.operations, icon: faCalendarDays },
+      { title: 'Series history', path: fieldStaffPaths.operations + '?view=history', icon: faTrophy },
+      { title: 'Operation Hivefall', path: operationLinks.hivefall, icon: faMapMarkedAlt },
+      { title: 'Hivefall TV', path: operationLinks.hivefallTV, icon: faTv },
     ],
   },
   {
@@ -58,6 +82,10 @@ export const adminToolGroups = [
     ],
   },
 ];
+
+export function adminGroupsFor(roles) {
+  return canUseOperations(roles) ? adminToolGroups : adminToolGroups.filter(group => group.id !== 'operation-series');
+}
 
 // The same waiver tools are mounted under two route prefixes.
 export function waiverToolGroups(base) {

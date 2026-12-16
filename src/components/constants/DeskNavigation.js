@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faChevronDown, faGrip, faHouse, faMedal, faUser, faUsers } from '@fortawesome/free-solid-svg-icons';
-import { adminToolGroups, waiverToolGroups } from './deskTools';
+import AuthUserContext from '../session/context';
+import { adminGroupsFor, waiverToolGroups } from './deskTools';
 
 const waiverShortcuts = ['waiverlookup', 'signup', 'renewal', 'rentalform'];
 
@@ -18,7 +19,8 @@ export default function DeskNavigation({ admin = false, base = '/admin' }) {
   const [open, setOpen] = useState(false);
   const nav = useRef(null);
   const trigger = useRef(null);
-  const groups = admin ? adminToolGroups : waiverToolGroups(base);
+  const roles = useContext(AuthUserContext)?.roles;
+  const groups = admin ? adminGroupsFor(roles) : waiverToolGroups(base);
   const tools = groups.flatMap(group => group.actions);
   const quick = admin ? groups[0].actions : waiverShortcuts.map(route =>
     tools.find(tool => tool.path === base + '/' + route));
