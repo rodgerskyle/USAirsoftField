@@ -268,3 +268,97 @@
 .round-skirmesh-list label { background: var(--desk-surface); padding: .4rem .65rem; border-radius: .45rem; border-inline-start: 5px solid var(--desk-line); }
 .round-skirmesh-list [data-team="camo"] { border-color: var(--desk-yellow); }
 .round-skirmesh-list [data-team="solid"] { border-color: var(--desk-blue); }
+
+/* Staff Skirmesh report controls share the desk theme across both clients. */
+.round-run-desk .sg-desk {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--desk-line);
+  border-radius: .75rem;
+  background: var(--desk-surface);
+  color: var(--desk-text);
+}
+.round-run-desk .sg-desk summary {
+  cursor: pointer;
+  border: none;
+  padding: .75rem .9rem;
+  color: inherit;
+  font-weight: 700;
+}
+.round-run-desk .sg-desk fieldset, .sg-desk .sg-content, .sg-desk .sg-proposal {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+  gap: .8rem;
+  border: 0;
+  padding: 0;
+}
+.round-run-desk .sg-desk fieldset { padding: 0 .85rem .85rem; }
+.round-run-desk .sg-desk :is(h3, h4, p, ul, ol) { margin: 0; }
+.round-run-desk .sg-desk :is(h3, h4) { font-size: 1.06rem; font-weight: 750; }
+.round-run-desk .sg-desk :is(small, .sg-meta) { display: block; font-size: .9rem; line-height: 1.5; }
+.sg-desk .sg-controls, .sg-desk .sg-list li, .sg-desk .sg-player {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .55rem;
+}
+.sg-desk .sg-controls[role=group] button { flex: 1 1 8rem; }
+.sg-desk .sg-controls button[aria-pressed=true] {
+  background: var(--desk-inset);
+  color: var(--desk-text);
+  box-shadow: inset 0 -3px 0 var(--desk-mark);
+  border-color: var(--desk-line);
+}
+.sg-desk .sg-content:empty, .sg-desk .sg-controls:empty { display: none; }
+.sg-desk .sg-state { color: var(--desk-focus); }
+.sg-desk .sg-teams {
+  display: grid;
+  gap: .55rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+}
+.sg-desk .sg-teams > div {
+  display: grid;
+  gap: .2rem;
+  padding: .65rem .85rem;
+  background: var(--desk-inset);
+  border-inline-start: .35rem solid var(--desk-line);
+  border-radius: .45rem;
+}
+.sg-desk .sg-teams b { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.round-run-desk .sg-desk :is(ul,ol) { list-style: none; padding: 0; }
+.round-run-desk .sg-desk li {
+  margin: 0;
+  padding: .7rem 0;
+  border-top: 1px solid var(--desk-line);
+  justify-content: space-between;
+}
+.sg-desk .sg-player span { flex: 1 1 10rem; }
+.round-run-desk .sg-desk :is(.sg-player label,.sg-check) {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  gap: .55rem;
+  min-height: 44px;
+  margin: 0;
+  font-size: 1rem;
+  color: inherit;
+}
+.round-run-desk .sg-desk input[type=checkbox] {
+  flex: none;
+  height: 1.3rem;
+  width: 1.3rem;
+  margin: 0;
+  accent-color: var(--desk-mark);
+}
+.round-run-desk .sg-desk li summary { padding: .65rem 0; font-size: .91rem; }
+.sg-desk .sg-proposal {
+  background: var(--desk-inset);
+  padding: .8rem;
+  border-inline-start: 4px solid var(--desk-focus);
+  border-radius: .5rem;
+}
+.round-run-desk .sg-desk [role=status]:not(:empty) { padding: .2rem .9rem .9rem; }
+.sg-desk [data-error] { color: var(--desk-error); }
+.sg-desk .sg-a11y { position: absolute; height: 1px; width: 1px; clip-path: inset(50%); overflow: hidden; }

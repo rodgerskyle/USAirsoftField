@@ -7,6 +7,8 @@ import {
   runningBarracksClock, useLiveFieldBoard,
 } from './FieldRoundsShared';
 import { roundPinLocation, RoundMapViewer } from './FieldRoundMap';
+import ReportNotice from './ReportNotice';
+import SkirmeshReports from './SkirmeshReports';
 import './MyGameDay.css';
 
 const endpoint = 'https://app.usairsoftfield.com/api/my-game-day';
@@ -117,7 +119,8 @@ function MyRound({ date, side, band }) {
 
 // Only the server can select the player. Keep the private response in this mount.
 export default function MyGameDay({ auth, uid }) {
-  const [day, setDay] = useState(null);
+  const [storedDay, setDay] = useState(null);
+  const day = storedDay?.owner === uid ? storedDay : null;
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
@@ -132,7 +135,7 @@ export default function MyGameDay({ auth, uid }) {
     const timeout = setTimeout(() => request.abort(), 10000);
     setBusy(true);
     if (change) setFeedback('Saving your choice…');
-    setDay(old => old?.date === todayAtField() ? old : null);
+    setDay(old => old?.owner === uid && old?.date === todayAtField() ? old : null);
     try {
       const token = await user.getIdToken();
       if (!stillHere()) return;
@@ -169,7 +172,7 @@ export default function MyGameDay({ auth, uid }) {
         setDay(old => old && { ...old, wristbandPlan: plan });
         setFeedback(plan.choice ? '' : 'Choice cleared. You can decide at check-in.');
       } else if (data?.date === todayAtField() && typeof data?.checkedIn === 'boolean') {
-        setDay(data);
+        setDay({ ...data, owner: uid });
         setFeedback(conflict ? 'Your choice changed elsewhere. Review the latest choice above.' : '');
       } else {
         throw new Error('Game day unavailable');
@@ -238,5 +241,7 @@ export default function MyGameDay({ auth, uid }) {
         ? requestDay({ choice, revision: day.wristbandPlan.revision }) : refresh()} />
       : <p className="mgd-info" role="status">{error || (!day ? 'Checking your field check-in…'
       : 'Check in at the field to see your team and wristband here. Bring your own band or pick one up at the desk.')}</p>}
+    <ReportNotice uid={uid} report={day?.latestReport} />
+    {day && <SkirmeshReports day auth={auth} uid={uid} key={uid} />}
   </section>;
 }

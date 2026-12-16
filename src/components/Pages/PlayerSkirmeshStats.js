@@ -3,6 +3,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faCompass, faCrosshairs, faSkull, faStar } from '@fortawesome/free-solid-svg-icons';
 import { careerCards, actionCards, actionLabel } from './skirmesh-career';
+import SkirmeshReports from './SkirmeshReports';
+import { bandHelp, bandText } from './skirmesh-history';
 import { SkirmeshSync, useSkirmeshRetry } from './SkirmeshSync';
 import { playerIdPattern } from '../constants/playerExperience';
 
@@ -280,16 +282,19 @@ function PendingCareer({ personal = false }) {
   </div>;
 }
 
-function PersonalTotals({ player }) {
+function PersonalTotals({ player, auth, playerId }) {
   return <>
     <Callsign identity={player} />
     <p className="player-profile__muted">Private · All Skirmesh games
       {player.gamesPlayed === 0 ? ' · No games recorded yet' : player.lastPlayed &&
         <> · Last played <time dateTime={player.lastPlayed}>{utcDate.format(new Date(player.lastPlayed))}</time></>}</p>
+    {bandText(player.wristbands) && <p className="player-profile__muted">
+      <strong>{bandText(player.wristbands)}</strong> · {bandHelp}</p>}
     <dl className="player-profile__stats sk-profile__totals" aria-label="All Skirmesh games">
       <div><dt>Skirmesh points</dt><dd>{numberFormat.format(player.points)}</dd></div>
       <div><dt>Games played</dt><dd>{numberFormat.format(player.gamesPlayed)}</dd></div>
     </dl>
+    <SkirmeshReports auth={auth} uid={playerId} callSign={player.callSign} />
     <Career careerTitles={player.careerTitles} actions={Object.entries(player.actions)} gamesPlayed={player.gamesPlayed} personal />
   </>;
 }
@@ -398,7 +403,7 @@ function SkirmeshAccountLink({ auth, playerId, startSetup, hasFieldResults }) {
       </h3>}
       {stage !== 'player-required' && <p className="player-profile__muted">Only you see your all-game totals here. The check-in desk sees your link status. Saving a callsign won’t change USAW scores.</p>}
       {signedIn && record?.status === 'unlinked' && !stage && !hasFieldResults && <PendingCareer personal />}
-      {signedIn && linked && !stage && <PersonalTotals player={record.player} />}
+      {signedIn && linked && !stage && <PersonalTotals key={record.revision} player={record.player} auth={auth} playerId={playerId} />}
       {signedIn && !stage && (linked || waiting) && (
         record.sync ? <SkirmeshSync sync={record.sync} automatic={automatic} busy={busy} pending={waiting}
           label="totals" className="player-profile__muted" /> :
@@ -426,7 +431,7 @@ function SkirmeshAccountLink({ auth, playerId, startSetup, hasFieldResults }) {
         {!signedIn ? <p>Sign in to your USAW account to link a callsign.</p> : <>
           <ol>
             <li><a href="https://play.skirmesh.net/" target="_blank" rel="noopener noreferrer">Sign in to Skirmesh</a> and choose <strong>USAirsoft</strong> (US Airsoft World) as your home field.</li>
-            <li>Copy your Skirmesh callsign from your profile and paste it below.</li>
+            <li>Copy your Skirmesh callsign from your profile and paste it below. Capitalization matters.</li>
             <li>Select <strong>Find callsign</strong>. Check your callsign and clan, then confirm to save.</li>
           </ol>
           <form className="sk-profile__buttons" onSubmit={event => {

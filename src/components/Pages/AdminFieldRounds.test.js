@@ -1028,3 +1028,26 @@ test('staff prepares Skirmesh on one selected round and can show or hide the reg
     expect(enabled).not.toBeChecked();
     expect(panel.getByLabelText(/Skirmesh game name/)).toHaveValue('');
 });
+
+test('uses the staff endpoint only when Skirmesh games are open and keeps linked counts distinct from rentals', async () => {
+    const request = jest.fn(async (path, options) => {
+        if (path === ROUND_CATALOG_PATH) return catalog;
+        if (path === '/api/skirmesh/games') {
+            if (options.body.action === 'live') return {live:false,game:null,sync:{asOf:serverNow,stale:false}};
+            if (options.body.action === 'bands') return {players:[{callSign:'Example',wristbands:0}],next:null,sync:null};
+            throw Error('Unexpected Skirmesh request');
+        }
+        return { serverNow, isStaff:true, poll:null, games:[scheduled] };
+    });
+    render(<AdminFieldRounds request={request} />);
+    const summary = await screen.findByText('Skirmesh games & reports');
+    expect(request.mock.calls.some(([path]) => path === '/api/skirmesh/games')).toBe(false);
+    const desk = summary.closest('details');
+    desk.open = true;
+    fireEvent(desk, new Event('toggle'));
+    expect(await within(desk).findByText('No game running')).toBeInTheDocument();
+    fireEvent.click(within(desk).getByRole('button', {name:'Wristbands'}));
+    expect(await within(desk).findByText('0 linked')).toBeInTheDocument();
+    expect(within(desk).getByText(/offer a rental/)).toBeInTheDocument();
+    expect(request).toHaveBeenCalledWith('/api/skirmesh/games', expect.objectContaining({method:'POST',body:{action:'bands'}}));
+});

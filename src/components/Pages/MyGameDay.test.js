@@ -247,3 +247,42 @@ test.each([[401, /Sign in again/], [403, /Use your USAW player account/], [503, 
     expect(screen.queryByRole('timer')).toBeNull();
   }
 );
+
+test('live team counts are anonymous and separate from members’ registration and reports', async () => {
+  mount(beforeArrival);
+  const teams = await screen.findByText('Live Skirmesh teams');
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+  global.fetch.mockResolvedValueOnce(success({
+    live: true, game: { id: 7, name: 'Demo game', isPaused: true, teams: [{ name: 'Blue', players: 3, color: '#0000FF' }] },
+    sync: { stale: false, asOf: '2026-12-16T18:00:00Z' },
+  }));
+  fireEvent.click(teams);
+  expect(await screen.findByText('Paused · Demo game')).toBeVisible();
+  expect(screen.getByText('3 players')).toBeVisible();
+  const [path, options] = global.fetch.mock.calls[1];
+  expect(path).toBe('https://app.usairsoftfield.com/api/skirmesh/live');
+  expect(options.headers.Authorization).toBeUndefined();
+  expect(options.credentials).toBe('omit');
+  global.fetch.mockResolvedValueOnce(success({
+    status: 'linked', callSign: 'Example', wristbands: 0, games: [], missions: [], bests: null, next: null,
+  }));
+  fireEvent.click(screen.getByText('My Skirmesh games'));
+  expect(await screen.findByText('0 linked wristbands')).toBeVisible();
+  expect(screen.getByText(/No reviewed USAW games yet/)).toBeVisible();
+  expect(global.fetch.mock.calls[2][1].headers.Authorization).toBe('Bearer demo-token');
+  expect(rentalButton()).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('the private game alert and report are cleared immediately when membership changes', async () => {
+  const local = { ...auth };
+  global.fetch = jest.fn(async () => success({
+    ...beforeArrival, latestReport: { id: 681, name: 'Review alert', reviewedAt: '2026-12-16T18:00:00Z' },
+  }));
+  const view = render(<MemoryRouter><MyGameDay auth={local} uid="demo" /></MemoryRouter>);
+  expect(await screen.findByText(/Review alert/)).toBeVisible();
+  fireEvent.click(screen.getByText('My Skirmesh games'));
+  local.currentUser = null;
+  view.rerender(<MemoryRouter><MyGameDay auth={local} uid="demo" /></MemoryRouter>);
+  expect(screen.queryByText(/Review alert/)).toBeNull();
+  expect(screen.queryByText('My Skirmesh games')).toBeNull();
+});
