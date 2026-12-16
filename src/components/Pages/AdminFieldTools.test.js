@@ -7,6 +7,7 @@ import { FirebaseContext } from '../Firebase';
 import { AuthUserContext } from '../session';
 import AdminFieldTools from './AdminFieldTools';
 import AdminLayout from '../constants/admindrawer';
+import { mountOperationSeries } from './operation-series';
 
 jest.mock('../Firebase', () => {
   const context = jest.requireActual('../Firebase/context');
@@ -23,6 +24,7 @@ jest.mock('./AdminFieldMembership', () => ({ request }) => (
   </button>
 ));
 jest.mock('./AdminFieldReports', () => () => null);
+jest.mock('./operation-series', () => ({ mountOperationSeries: jest.fn() }));
 
 const admin = { uid: 'field-admin', roles: { ADMIN: true } };
 const sessionEndpoint = 'https://app.usairsoftfield.com/api/staff-session';
@@ -51,6 +53,7 @@ function openCheckIn(user, { verify = true, path = '/admin/field/check-in', reau
           <HelmetProvider>
             <Routes>
               <Route path="/admin" element={<AdminLayout />}>
+                <Route index element={<h1>Staff overview</h1>} />
                 <Route path="field/:tool" element={<AdminFieldTools />} />
               </Route>
               <Route path="/login" element={<h1>Sign in</h1>} />
@@ -67,6 +70,7 @@ function openCheckIn(user, { verify = true, path = '/admin/field/check-in', reau
 
 beforeEach(() => {
   global.fetch = jest.fn();
+  mountOperationSeries.mockReset();
 });
 
 afterEach(() => {
@@ -256,4 +260,59 @@ test('only offers the independent private monitor after staff unlock', async () 
   expect(screen.getByRole('link', { name: /simulated players/ }))
     .toHaveAttribute('href', 'https://app.usairsoftfield.com/#live-map-demo');
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([sessionEndpoint, sessionEndpoint]);
+});
+
+test('opens history after staff unlock, switches views and unmounts the event desk on lock', async () => {
+  const cleanup = jest.fn();
+  const operationEndpoint = 'https://app.usairsoftfield.com/api/operation-series';
+  mountOperationSeries.mockReturnValue(cleanup);
+  fetch.mockResolvedValueOnce(reply({ available: true, accountStatus: 'staff', isStaff: false }))
+    .mockResolvedValueOnce(reply({ isStaff: true, expiresAt: expiry() }))
+    .mockResolvedValueOnce(reply({ events: [] }))
+    .mockResolvedValueOnce(reply({ error: 'Unlock staff access.' }, 401));
+  openCheckIn({ ...admin, email: 'field@example.com' }, { path: '/admin/field/operations?view=history' });
+  const unlock = await screen.findByRole('button', { name: 'Use my admin account' });
+  expect(mountOperationSeries).not.toHaveBeenCalled();
+  fireEvent.click(unlock);
+  await waitFor(() => expect(mountOperationSeries).toHaveBeenCalledTimes(1));
+  expect(screen.getByRole('heading', { name: 'USAW Operation Series' })).toBeVisible();
+  const history = mountOperationSeries.mock.calls[0][1];
+  expect(history.view).toBe('history');
+  expect(history.links).toMatchObject({
+    rounds: '/admin/field/rounds', briefing: '/admin/field/mission-tools',
+    hivefall: 'https://app.usairsoftfield.com/#staff/tool/hivefall',
+    tv: '/barracks-tv', hivefallTV: '/barracks-tv?event=hivefall',
+  });
+  const { signal } = new AbortController();
+  await expect(history.request(null, signal)).resolves.toEqual({ events: [] });
+  expect(fetch).toHaveBeenLastCalledWith(operationEndpoint, expect.objectContaining({
+    method: 'GET', credentials: 'include', cache: 'no-store', body: undefined, signal,
+    headers: expect.objectContaining({ Authorization: 'Bearer firebase-field-id-token' }),
+  }));
+  fireEvent.click(screen.getByRole('button', { name: 'All tools' }));
+  expect(screen.getByRole('link', { name: 'Series history' })).toHaveAttribute('aria-current', 'page');
+  fireEvent.click(screen.getByRole('link', { name: 'Event desk' }));
+  expect(cleanup).toHaveBeenCalledTimes(1);
+  const events = mountOperationSeries.mock.calls[1][1];
+  expect(events.view).toBe('events');
+  const body = { action: 'create', name: 'Sample event' };
+  await act(async () => {
+    await expect(events.request(body, signal)).rejects.toMatchObject({ status: 401 });
+  });
+  expect(fetch).toHaveBeenLastCalledWith(operationEndpoint, expect.objectContaining({
+    method: 'POST', credentials: 'include', body: JSON.stringify(body), signal,
+  }));
+  expect(cleanup).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole('heading', { name: 'Unlock field tools' })).toBeVisible();
+});
+
+test.each([
+  [{}, 'Sign in'],
+  [{ WAIVER: true }, 'Sign in'],
+  [{ ADMIN: true, STATIC: true, WAIVER: true }, 'Staff overview'],
+])('prevents unauthorized direct Operation Series access for %j', (roles, heading) => {
+  openCheckIn({ uid: 'desk-test', roles }, { path: '/admin/field/operations' });
+  expect(screen.getByRole('heading', { name: heading })).toBeVisible();
+  expect(mountOperationSeries).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
 });

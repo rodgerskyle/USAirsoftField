@@ -1,11 +1,14 @@
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { Link, Navigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 
 import { withFirebase } from '../Firebase';
 import { AuthUserContext, withAuthorization } from '../session';
 import { ADMIN } from '../constants/roles';
 import { fieldStaffPaths, requestStaffFieldTool } from '../constants/fieldStaffApi';
+import { canUseOperations, operationLinks } from '../constants/deskTools';
+import { mountOperationSeries } from './operation-series';
+import './operation-series.css';
 import AdminFieldCheckIn from './AdminFieldCheckIn';
 import AdminFieldGroups from './AdminFieldGroups';
 import AdminFieldRounds from './AdminFieldRounds';
@@ -18,6 +21,23 @@ import AdminAccountUnlock from './AdminAccountUnlock';
 import '../constants/admin.css';
 import './AdminDashboard.css';
 import './AdminFieldTools.css';
+
+function OperationSeries({ request }) {
+  const root = useRef(null);
+  const { search } = useLocation();
+  const view = new URLSearchParams(search).get('view') === 'history' ? 'history' : 'events';
+  useEffect(() => {
+    const destroy = mountOperationSeries(root.current, {
+      view,
+      request: (body, signal) => request('/api/operation-series', {
+        method: body ? 'POST' : 'GET', body: body || undefined, signal,
+      }),
+      links: operationLinks,
+    });
+    return destroy;
+  }, [request, view]);
+  return <div ref={root} />;
+}
 
 function TeamRoundResults({ request }) {
   const root = useRef(null);
@@ -57,6 +77,7 @@ const fieldTools = [
   { id: 'check-in', title: 'Player Check-In', path: fieldStaffPaths.checkIn, Panel: AdminFieldCheckIn },
   { id: 'groups', title: 'Manage Groups', path: fieldStaffPaths.groups, Panel: AdminFieldGroups },
   { id: 'rounds', title: 'Round Controls', path: fieldStaffPaths.rounds, Panel: AdminFieldRounds },
+  { id: 'operations', title: 'USAW Operation Series', path: fieldStaffPaths.operations, Panel: OperationSeries },
   { id: 'live-map', title: 'Live Field Monitor', path: fieldStaffPaths.liveMap, Panel: LiveFieldMonitor },
   { id: 'team-results', title: 'Team round results', path: fieldStaffPaths.teamResults, Panel: TeamRoundResults },
   { id: 'mission-tools', title: 'Rotation & Briefings', path: fieldStaffPaths.missionTools, Panel: AdminFieldMissionTools },
@@ -261,6 +282,7 @@ function StaffToolsWorkspace({ firebase, uid, tool }) {
 function AdminFieldTools({ firebase }) {
   const { tool: id } = useParams();
   const user = useContext(AuthUserContext);
+  if (id === 'operations' && !canUseOperations(user?.roles)) return <Navigate to="/admin" replace />;
   const tool = fieldTools.find(candidate => candidate.id === id);
   return tool && user?.uid
     ? <StaffToolsWorkspace key={user.uid} firebase={firebase} uid={user.uid} tool={tool} />

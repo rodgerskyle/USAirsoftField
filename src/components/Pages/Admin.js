@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useState } from 'react';
 import { Form, Spinner } from 'react-bootstrap/';
 import { Link, useLocation } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
@@ -7,9 +7,9 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowRight, faAward, faChevronRight, faSearch } from '@fortawesome/free-solid-svg-icons';
 
 import { withFirebase } from '../Firebase';
-import { withAuthorization } from '../session';
+import { AuthUserContext, withAuthorization } from '../session';
 import * as ROLES from '../constants/roles';
-import { adminToolGroups } from '../constants/deskTools';
+import { adminGroupsFor } from '../constants/deskTools';
 import UserTable from '../constants/usertable';
 import AdminBadgeAwards from './AdminBadgeAwards';
 import '../../App.css';
@@ -53,6 +53,7 @@ function ActionGroup({ group, featured = false }) {
 
 function AdminPage({ firebase }) {
   const { hash } = useLocation();
+  const adminToolGroups = adminGroupsFor(useContext(AuthUserContext)?.roles);
   const [users, setUsers] = useState([]);
   const [directoryStatus, setDirectoryStatus] = useState('loading');
   const [search, setSearch] = useState('');
