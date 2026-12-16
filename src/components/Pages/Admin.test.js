@@ -89,6 +89,25 @@ test('links each native field tool once and keeps website scoring, scheduling, w
   expect(screen.getByRole('heading', { name: 'Player directory' })).toBeInTheDocument();
 });
 
+test('has a dedicated Operation Series section separate from regular game day', () => {
+  openAdmin(admin)();
+  const series = within(screen.getByRole('region', { name: 'USAW Operation Series' }));
+  for (const [name, url] of [
+    ['Event desk', '/admin/field/operations'],
+    ['Series history', '/admin/field/operations?view=history'],
+    ['Operation Hivefall', 'https://app.usairsoftfield.com/#staff/tool/hivefall'],
+    ['Hivefall TV', '/barracks-tv?event=hivefall'],
+  ]) {
+    expect(series.getByRole('link', { name })).toHaveAttribute('href', url);
+  }
+});
+
+test('hides the Operation Series section on a static waiver kiosk even if it holds an admin role', () => {
+  openAdmin({ uid: 'test-kiosk', roles: { ADMIN: true, STATIC: true, WAIVER: true } })();
+  expect(screen.getByRole('heading', { name: 'Staff operations' })).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'USAW Operation Series' })).toBeNull();
+});
+
 test('places the game-day desks together and exposes player and badge shortcuts', () => {
   openAdmin(admin)();
   const desks = within(screen.getByRole('region', { name: 'Game day' })).getAllByRole('link');

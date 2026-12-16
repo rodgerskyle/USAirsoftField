@@ -1,0 +1,439 @@
+// Shared staff workspace for Field Companion and the main website. All durable
+// state, including the timer, comes from the authenticated event service.
+const sides = {camo:'Camo',solid:'Solid',draw:'Draw',skip:'Skipped'};
+const phases = {planned:'Planned',live:'Live',finished:'Final',cancelled:'Cancelled'};
+const formatDay = new Intl.DateTimeFormat('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
+const eventDate = item => formatDay.format(new Date(item.date+'T12:00:00Z'));
+const escapeText = text => String(text??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const e = escapeText;
+const blankRound = (title='',briefing='',points=1) => ({title,minutes:25,briefing,points});
+const emptyPlan = () => ({title:'',date:'',notes:'',rounds:[blankRound()]});
+const templates = {
+  cold:()=>({title:'Operation Cold Start',date:'',notes:'Track time advantages in the round notes. Confirm the overall winner after the finale.',
+    rounds:[blankRound('Bottle Domination'),blankRound('Power Struggle','The winning team gets a 15-second advantage in the finale. A draw gives neither team an advantage.'),
+      blankRound('Cold Start finale','Check the time advantages from earlier rounds before starting.')] }),
+  hive:()=>({title:'Operation Hivefall',date:'',notes:'First team to three sectors wins. Use the Hivefall controls for the sector display.',
+    rounds:Array.from({length:5},(_,i)=>blankRound('Sector '+(i+1)))}),
+};
+function planOf(item) {
+  const {title,date,notes}=item;
+  return {title,date,notes,rounds:item.rounds.map(({title,minutes,points,briefing})=>({title,minutes,points,briefing}))};
+}
+function tally(item) {
+  const totals={camo:0,solid:0};
+  for(const r of item.rounds) if (r.result==='camo'||r.result==='solid') totals[r.result]+=r.points;
+  return totals;
+}
+const byDate=(a,b)=>a.date.localeCompare(b.date)||a.title.localeCompare(b.title);
+const isHistory = item=>item.status==='finished'||item.status==='cancelled';
+const untouched = item=>item.rounds.every(round=>!round.result&&!round.startedAt);
+const unit = (n,label)=>n+' '+label+(n===1?'':'s');
+const pts = n=>n?unit(n,'pt'):'Unscored';
+const two = n=>String(n).padStart(2,'0');
+const clock = seconds=>two(Math.floor(seconds/60))+':'+two(seconds%60);
+const button=(action,text,kind='',attrs='')=>'<button type="button" class="ops-btn '+kind+'" data-op="'+action+'" '+attrs+'>'+e(text)+'</button>';
+const group=(...buttons)=>'<div class="ops-actions">'+buttons.join('')+'</div>';
+const indexAttr=i=>'data-index="'+i+'"';
+const notes=value=>value?'<p class="ops-notes">'+e(value)+'</p>':'';
+function scoreStrip(totals,series=false) {
+  return '<div class="ops-score" aria-label="'+(series?'Series wins':'Event points')+'">'+
+    ['camo','solid'].map(side=>'<div class="ops-'+side+'"><div><b>'+sides[side]+'</b><span>'+
+      (series?'Event wins':'Event points')+'</span></div><strong>'+totals[side]+'</strong></div>').join('')+'</div>';
+}
+function hero(label,title,detail,action,photo) {
+  return '<div class="ops-hero"><img src="'+e(photo)+'" alt=""><div><div class="ops-kicker">'+e(label)+
+    '</div><h2>'+e(title)+'</h2><p>'+e(detail)+'</p>'+(action||'')+'</div></div>';
+}
+function fieldTools(links) {
+  const tools=[['rounds','Round Controls'],['briefing','Rotation & briefings'],['tv','Barracks TV'],['hivefall','Hivefall controls'],['hivefallTV','Hivefall TV']];
+  return '<aside class="ops-block ops-tools"><h3>Field tools</h3><p>Open in a new tab. The series clock and results stay separate from Barracks TV and player records.</p>'+
+    '<div class="ops-actions">'+tools.filter(([key])=>links[key]).map(([key,label])=>'<a class="ops-btn" href="'+e(links[key])+
+    '" target="_blank" rel="noopener noreferrer">'+label+'</a>').join('')+'</div></aside>';
+}
+function empty(photo) {
+  return hero('USAW  /  Event planning','Plan your first operation','Set the round order, run the clock and track Camo vs. Solid.',
+    button('new','New event','ops-primary'),photo)+
+    '<section class="ops-block"><h3>Start with a series format</h3><p>Choose a starting point, then edit the rounds and pick a field date.</p>'+
+    '<div class="ops-formats">'+[['cold','Cold Start','Three rounds with a deciding finale'],['hive','Hivefall','Five sectors · First to three']].map(([key,title,detail])=>
+      '<button type="button" data-op="template" data-value="'+key+'"><strong>'+title+'</strong><span>'+detail+'</span></button>').join('')+'</div></section>';
+}
+function listEvents(items,selected,history) {
+  if (!items.length) return '';
+  return '<section class="ops-block"><h3>'+(history?'Past events':'Event schedule')+'</h3><ul class="ops-list">'+items.map(item=>{
+    const score=tally(item);
+    const outcome=item.status==='finished'? (item.winner==='draw'?'Draw':sides[item.winner]+' won')+' · '+score.camo+' – '+score.solid:phases[item.status];
+    return '<li><button type="button" data-op="open" data-id="'+e(item.id)+'" '+(selected===item.id?'aria-current="true"':'')+'><span><strong>'+e(item.title)+
+      '</strong><small>'+eventDate(item)+' · '+unit(item.rounds.length,'round')+'</small></span><b>'+outcome+'</b></button></li>';
+  }).join('')+'</ul></section>';
+}
+function historyScreen(events,photo) {
+  const finals=events.filter(ev=>ev.status==='finished');
+  const wins=side=>finals.filter(ev=>ev.winner===side).length;
+  return hero('USAW  /  Series history','Series standings',
+    finals.length?unit(finals.length,'completed event')+' · '+unit(wins('draw'),'draw')+' · Scores listed Camo first':'Completed events will appear here after you confirm a winner or draw.',
+    '',photo)+scoreStrip({camo:wins('camo'),solid:wins('solid')},true)+listEvents(events,null,true);
+}
+function roundList(item,current) {
+  return '<section class="ops-block"><h3>Round order</h3><ol class="ops-rows">'+item.rounds.map((r,i)=>{
+    const actions=item.status==='live' && r.result?button('correct','Correct','ops-link',indexAttr(i)+' aria-label="Correct result for round '+(i+1)+'"'):'';
+    const now=i===current && item.status==='live';
+    return '<li '+(now?'aria-current="step"':'')+'><span class="ops-number">'+two(i+1)+'</span><div class="ops-line">'+
+      '<strong>'+e(r.title)+'</strong><small>'+r.minutes+' min · '+pts(r.points)+'</small>'+
+      (r.briefing?'<details><summary>Briefing</summary>'+notes(r.briefing)+'</details>':'')+'</div>'+
+      '<div class="ops-outcome">'+(r.result?'<b data-side="'+r.result+'">'+sides[r.result]+'</b>':now?'<b>'+(r.startedAt?'Current':'Next')+'</b>':'')+actions+'</div></li>';
+  }).join('')+'</ol></section>';
+}
+function resultOptions(index,correcting=false) {
+  return group(...['camo','solid','draw','skip'].map(side=>button(correcting?'change':'result',side==='skip'?'Skip round':side==='draw'?'Draw':sides[side]+' wins',
+    side==='skip'?'ops-link':'ops-'+side,indexAttr(index)+' data-value="'+side+'"')));
+}
+function activeRound(item,index) {
+  if(index<0) {
+    const score=tally(item);
+    const leading=score.camo===score.solid?'The points are tied.':(score.camo>score.solid?'Camo':'Solid')+' leads on points.';
+    return '<section class="ops-block"><h3>Confirm the event result</h3><p>'+leading+' Choose the result under this operation’s rules, including any deciding finale.</p>'+
+      group(...['camo','solid','draw'].map(side=>button('finish',side==='draw'?'Draw':sides[side]+' wins','ops-'+side,'data-value="'+side+'"')))+'</section>';
+  }
+  const r=item.rounds[index],paused=r.pausedSeconds!=null, started=!!r.startedAt;
+  return '<section class="ops-block ops-run"><div class="ops-flex"><div><div class="ops-label">Round '+(index+1)+' of '+item.rounds.length+' · '+pts(r.points)+'</div><h3>'+
+    e(r.title)+'</h3></div><div class="ops-clock"><strong data-ops-clock role="timer">'+clock(r.minutes*60)+'</strong><span data-ops-state></span></div></div>'+
+    notes(r.briefing)+(started?group(button(paused?'resume':'pause',paused?'Resume clock':'Pause clock','ops-primary',indexAttr(index)))+
+      '<div class="ops-rule"><h4>Record round result</h4>'+resultOptions(index)+'</div>':
+      group(button('start','Start round','ops-primary',indexAttr(index)),button('result','Skip round','ops-link',indexAttr(index)+' data-value="skip"')))+'</section>';
+}
+function detail(item,otherLive,photo) {
+  const planned=item.status==='planned',live=item.status==='live',completed=item.status==='finished';
+  const index=item.rounds.findIndex(r=>!r.result), n=item.rounds.length, total=item.rounds.reduce((s,r)=>s+r.minutes,0);
+  const outcome=completed?(item.winner==='draw'?'Draw':sides[item.winner]+' won')+' · ':'';
+  const actions=[button('copy','Copy plan')];
+  if (planned) actions.unshift(button('edit','Edit plan'));
+  if (planned) actions.push(button('cancel','Cancel event','ops-link'));
+  if (live&&untouched(item)) actions.push(button('deactivate','Return to planning'));
+  if (item.status==='cancelled') actions.unshift(button('restore','Restore plan'));
+  if (completed && !otherLive) actions.push(button('reopen','Reopen for correction'));
+  return hero(phases[item.status]+'  /  '+eventDate(item),item.title,outcome+unit(n,'round')+' · '+total+' min of play',
+    planned&&!otherLive?button('activate','Activate event','ops-primary'):'',photo)+
+    (otherLive&&(planned||completed)?'<p class="ops-alert">Finish '+e(otherLive.title)+' before '+(planned?'activating':'reopening')+' this event.</p>':'')+
+    (live||completed?scoreStrip(tally(item)):'')+(live?activeRound(item,index):'')+
+    (item.notes?'<details class="ops-block" '+(planned?'open':'')+'><summary>Event notes</summary>'+notes(item.notes)+'</details>':'')+
+    group(...actions)+roundList(item,index);
+}
+
+function editor(plan,editing,conflicted) {
+  const rows=plan.rounds.map((r,i)=>'<fieldset data-round><legend>Round '+(i+1)+'</legend>'+
+    '<div class="ops-fields"><label>Round name<input name="roundTitle" required maxlength="80" value="'+e(r.title)+'"></label>'+
+    '<label>Minutes<input type="number" name="minutes" min="1" max="180" required inputmode="numeric" value="'+e(r.minutes)+'"></label>'+
+    '<label>Points<input type="number" name="points" min="0" max="99" required inputmode="numeric" value="'+e(r.points)+'"></label></div>'+
+    '<div class="ops-adjust"><details '+(r.briefing?'open':'')+'><summary>Referee briefing</summary><textarea name="briefing" rows="2" aria-label="Briefing for round '+(i+1)+'" maxlength="600">'+e(r.briefing)+'</textarea></details>'+
+    group(...[['up','Move up',i===0],['down','Move down',i===plan.rounds.length-1],['remove','Remove',plan.rounds.length===1]].map(([action,label,disabled])=>
+      button(action,label,'ops-link',indexAttr(i)+' aria-label="'+label+' round '+(i+1)+'"'+(disabled?' disabled':''))))+'</div></fieldset>').join('');
+  return '<form class="ops-block ops-plan"><div class="ops-flex"><h2>'+(editing?'Edit plan':'New event')+'</h2>'+button('discard','Cancel','ops-link')+'</div>'+
+    (!editing?'<div class="ops-actions"><span>Quick start</span>'+button('template','Cold Start','','data-value="cold"')+button('template','Hivefall','','data-value="hive"')+'</div>':'')+
+    '<div class="ops-event-fields"><label>Event name<input name="title" maxlength="80" required value="'+e(plan.title)+'"></label>'+
+    '<label>Field date (Pacific)<input type="date" required name="date" value="'+e(plan.date)+'"></label></div>'+
+    '<label>Staff notes (optional)<textarea rows="2" name="notes" maxlength="1200">'+e(plan.notes)+'</textarea></label>'+
+    '<h3>Round plan</h3><p>Enter the points for winning each round. Use 0 for a warm-up. Draws and skipped rounds give neither side points.</p>'+
+    rows+'<div class="ops-flex">'+button('add-round','Add round','',plan.rounds.length>=24?'disabled':'')+'<b data-total></b></div>'+
+    '<div class="ops-rule ops-actions"><button type="submit" class="ops-btn ops-primary">'+(conflicted?'Save as separate plan':editing?'Save changes':'Save event')+'</button>'+
+    button('discard','Cancel','ops-link')+'</div></form>';
+}
+function readPlan(form) {
+  const value=(area,name)=>area.querySelector('[name="'+name+'"]').value;
+  const number=(area,name)=>value(area,name)===''?'':Number(value(area,name));
+  return {title:value(form,'title'),date:value(form,'date'),notes:value(form,'notes'),
+    rounds:Array.from(form.querySelectorAll('[data-round]'),r=>({
+      title:value(r,'roundTitle'),minutes:number(r,'minutes'),points:number(r,'points'),briefing:value(r,'briefing'),
+    }))};
+}
+function updateTotal(form) {
+  const rounds=readPlan(form).rounds;
+  form.querySelector('[data-total]').textContent=unit(rounds.length,'round')+' · '+rounds.reduce((a,r)=>a+(r.minutes||0),0)+' min';
+}
+function confirmCopy(item,action,index,value) {
+  const round=item?.rounds[index];
+  const subject=item?item.title+' · '+eventDate(item):'';
+  switch(action) {
+    case 'activate':return ['Activate this event?',subject+'. Staff can run rounds from this desk. The first clock starts when you choose Start round.','Activate event'];
+    case 'deactivate':return ['Return to planning?',subject+'. You can edit the plan and activate it again later.','Return to planning'];
+    case 'cancel':return ['Cancel this event?',subject+'. It will move to Series history, where you can restore it.','Cancel event'];
+    case 'restore':return ['Restore this event?',subject+'. It will return to your schedule as a plan.','Restore plan'];
+    case 'reopen':return ['Reopen for correction?',subject+'. This removes the event from the series standings until you confirm its final result again.','Reopen event'];
+    case 'finish': {
+      const score=tally(item);
+      return [value==='draw'?'Finish as a draw?':'Declare '+sides[value]+' the winner?',subject+'. Camo '+score.camo+' · Solid '+score.solid+'. This result will count in Series history.','Finish event'];
+    }
+    case 'correct':return ['Correct round '+(index+1),round.title+' · Current result is '+sides[round.result]+'. Choose a replacement.'];
+    case 'result':
+    case 'change': {
+      const result=value==='draw'?'Draw':value==='skip'?'Skip round':sides[value]+' wins';
+      const affected=(value==='camo'||value==='solid')?sides[value]+' receives '+unit(round.points,'point')+'.':'Neither team receives points.';
+      return [result+'?', 'Round '+(index+1)+' · '+round.title+'. '+(action==='change'?'Replaces the previous result. ':'')+affected,action==='change'?'Save correction':value==='skip'?'Skip round':'Save result'];
+    }
+    case 'remove':return ['Remove round '+(index+1)+'?','This removes it from the plan you’re editing.','Remove round'];
+    case 'discard':return ['Discard changes?','Your unsaved edits will be lost.','Discard edits'];
+    case 'template':return ['Replace this plan?','This replaces the current draft with an editable template.','Use template'];
+    default:return [];
+  }
+}
+
+export function mountOperationSeries(root,{view='events',request,links={}}) {
+  const photo=(links.tv||'').startsWith('/')?'https://app.usairsoftfield.com/assets/field-aerial.jpg':'/assets/field-aerial.jpg';
+  root.innerHTML='<section class="ops-series" aria-label="Operation Series staff workspace"><div class="ops-nav"></div>'+
+    '<div class="ops-status" role="status" aria-live="polite"></div><div class="ops-body"></div><dialog class="ops-review" aria-label="Review event change"></dialog></section>';
+  const shell=root.firstElementChild;
+  const find=q=>shell.querySelector(q);
+  const nav=find('.ops-nav'),body=find('.ops-body'),feedback=find('.ops-status'),dialog=find('dialog');
+  let selection=null,events=[],draft=null,review=null,disposed=false,pending=null,loaded=false,blocked=false;
+  let delta=0,returnFocus=null,dirty=false,conflicted=false;
+  const event=()=>events.find(x=>x.id===selection);
+  const live=()=>events.find(x=>x.status==='live');
+  const nextRound=()=>event()?.rounds.find(r=>!r.result);
+  const activeTab=()=>view==='history';
+  const current=()=>!disposed&&root.isConnected;
+  function message(text,error=false) {
+    feedback.textContent=text;
+    feedback.classList.toggle('ops-error',error);
+  }
+  function tick() {
+    const target=find('[data-ops-clock]'),r=nextRound();
+    if(!target||!r)return;
+    const seconds=r.pausedSeconds??(r.endsAt?Math.max(0,Math.ceil((Date.parse(r.endsAt)-Date.now()-delta)/1000)):r.minutes*60);
+    const state=!r.startedAt?'Ready':r.pausedSeconds!=null?'Paused':seconds===0?'Time up':'Remaining';
+    target.textContent=clock(seconds);
+    find('[data-ops-state]').textContent=state;
+    target.parentElement.classList.toggle('ops-expired',seconds===0);
+    const pause=find('[data-op="pause"]');
+    if(pause)pause.disabled=seconds===0;
+  }
+  function draw() {
+    const history=activeTab();
+    const items=events.filter(x=>isHistory(x)===history).sort(byDate);
+    if(history)items.reverse();
+    if(!history&&!items.some(x=>x.id===selection))selection=live()?.id||items[0]?.id||null;
+    if(history&&!items.some(x=>x.id===selection))selection=null;
+    const item=event();
+    nav.hidden=!!draft;
+    nav.innerHTML=group(button('events','Event desk','ops-tab','aria-pressed="'+!history+'"'),button('history','Series history','ops-tab','aria-pressed="'+history+'"'))+
+      group(button('refresh','Refresh','ops-link'),loaded&&(events.length||history)?button('new','New event','ops-primary'):'');
+    if(draft) {
+      body.innerHTML=editor(draft.plan,!!draft.revision,conflicted);
+      updateTotal(find('form'));
+    } else if(!loaded) body.replaceChildren();
+    else {
+      const other=live();
+      let html='';
+      if(history&&!item)html=historyScreen(items,photo);
+      else if(item) {
+        if(history)html+=group(button('history','All past events','ops-link'));
+        else if(items.length>1)html+='<label class="ops-switch">Event<select data-event>'+items.map(ev=>'<option value="'+e(ev.id)+'" '+(ev.id===selection?'selected':'')+'>'+e(ev.title)+' · '+eventDate(ev)+' · '+phases[ev.status]+'</option>').join('')+'</select></label>';
+        html+=detail(item,other?.id!==item.id?other:null,photo);
+        if(!history&&items.length>1)html+=listEvents(items,selection,false);
+      } else html=empty(photo);
+      body.innerHTML=html+(!history?fieldTools(links):'');
+      tick();
+    }
+  }
+  function focusTop() {
+    const target=body.querySelector('h2');
+    if(target){target.tabIndex=-1;target.focus({preventScroll:true});}
+    if(shell.getBoundingClientRect().top<0)shell.scrollIntoView?.({block:'start'});
+  }
+  function dismiss() {
+    review=null;
+    if(dialog.open && typeof dialog.close==='function')dialog.close();
+    else dialog.removeAttribute('open');
+    dialog.replaceChildren();
+    if(returnFocus?.isConnected)returnFocus.focus({preventScroll:true});
+    returnFocus=null;
+  }
+  function ask(action,index,value) {
+    if(!review)returnFocus=document.activeElement;
+    review={action,index,value};
+    const [title,text,ok]=confirmCopy(event(),action,index,value);
+    dialog.innerHTML='<h3>'+e(title)+'</h3><p>'+e(text)+'</p>'+(ok?'':resultOptions(index,true))+
+      group(button('dismiss','Go back'),ok?button('confirm',ok,'ops-primary'):'');
+    if(!dialog.open) {
+      if(typeof dialog.showModal==='function')dialog.showModal();
+      else dialog.setAttribute('open','');
+    }
+    dialog.querySelector('[data-op="dismiss"]').focus();
+  }
+  function enable(enabled) {
+    shell.setAttribute('aria-busy',String(!enabled));
+    body.toggleAttribute('inert',!enabled);
+    nav.toggleAttribute('inert',!enabled);
+  }
+  function clearDraft() { draft=null;dirty=false;conflicted=false; }
+  function openPlan(plan,id=crypto.randomUUID(),revision=null) {
+    message('');draft={plan,id,revision};dirty=false;conflicted=false;draw();
+    find('[name="title"]').focus();
+  }
+  function adjust(action,index) {
+    const plan=readPlan(find('form'));
+    let to=index;
+    if(action==='remove'&&plan.rounds.length>1) {
+      plan.rounds.splice(index,1);to=Math.min(index,plan.rounds.length-1);
+    } else if(action==='add-round'&&plan.rounds.length<24) {
+      to=plan.rounds.length;plan.rounds.push(blankRound());
+    } else if(action==='up'||action==='down') {
+      to+=action==='up'?-1:1;
+      if(!plan.rounds[to])return;
+      [plan.rounds[index],plan.rounds[to]]=[plan.rounds[to],plan.rounds[index]];
+    } else return;
+    draft.plan=plan;dirty=true;draw();
+    body.querySelectorAll('[name="roundTitle"]')[to]?.focus();
+  }
+
+
+  async function sync(command=null,quiet=false) {
+    if(disposed || blocked || pending || (quiet&&(document.hidden||draft||review)))return;
+    const controller=new AbortController();
+    pending=controller;
+    const timeout=setTimeout(()=>controller.abort(),18000);
+    if(!quiet){enable(false);message(command?'Saving…':'Loading events…');}
+    let stale=false;
+    try {
+      const response=await request(command,controller.signal);
+      if(!current()||pending!==controller)return;
+      if(!Array.isArray(response?.events)||!Number.isFinite(Date.parse(response.serverNow))||
+          (command&&response.changedId!==command.id))throw Error('Invalid event response.');
+      delta=Date.parse(response.serverNow)-Date.now();
+      if(quiet&&(draft||review))return;
+      const changed=events.length!==response.events.length||response.events.some(x=>!events.some(v=>v.id===x.id&&v.revision===x.revision));
+      events=response.events;
+      loaded=true;
+      if(quiet&&!changed){tick();if(feedback.dataset.delayed)message('');delete feedback.dataset.delayed;return;}
+      delete feedback.dataset.delayed;
+      if(command) {
+        clearDraft();
+        selection=response.changedId;
+        view=event()&&isHistory(event())?'history':'events';
+      } else if(quiet&&live()&&!activeTab()&&event()?.status!=='planned')selection=live().id;
+      message(command?'Saved.':quiet?'Updated from another staff device.':'');
+      draw();
+      if(command)focusTop();
+    } catch(error) {
+      if(!current()||pending!==controller)return;
+      if([401,403].includes(error.status)) {
+        blocked=true;dismiss();events=[];clearDraft();nav.replaceChildren();body.replaceChildren();
+        message('Staff access expired. Unlock staff tools and reopen the event desk.',true);return;
+      }
+      if(quiet){feedback.dataset.delayed='true';message('Updates paused. Check your connection and refresh before scoring.',true);return;}
+      if(error.status===409&&command?.action==='create'){
+        clearDraft();selection=command.id;view='events';stale=true;
+      } else if(error.status===409&&!draft)stale=true;
+      else if(error.status===409&&draft) {
+        conflicted=true;
+        message('The saved event changed. Your edits are still here. Cancel to reload the saved version or save this as a separate plan.',true);
+        const submit=find('[type="submit"]');
+        submit.textContent='Save as separate plan';
+      } else message(error.status?error.message:'Could not confirm the change. Check your connection and refresh the event desk.',true);
+      feedback.scrollIntoView?.({block:'nearest'});
+    } finally {
+      clearTimeout(timeout);
+      if(pending===controller) {
+        pending=null;
+        if(!disposed)enable(true);
+      }
+    }
+    if(stale&&current()) {
+      await sync();
+      if(current()&&!blocked&&!feedback.classList.contains('ops-error'))message('The event changed. Review the latest event before trying again.',true);
+    }
+  }
+  function write(action,extra={}) {
+    const item=event();
+    if(item)void sync({action,id:item.id,revision:item.revision,...extra});
+  }
+  function commitReview() {
+    const {action,index,value}=review;
+    dismiss();
+    if(action==='remove')adjust(action,index);
+    else if(action==='discard'){clearDraft();message('');draw();void sync();}
+    else if(action==='template')openPlan(templates[value]());
+    else if(action==='result'||action==='change')write(action==='change'?'correct':'result',{index,result:value});
+    else if(action==='finish')write(action,{winner:value});
+    else write(action);
+  }
+  function input() {
+    const form=find('form');
+    if(!draft||!form)return;
+    dirty=true;updateTotal(form);
+  }
+  function submit(evt) {
+    evt.preventDefault();
+    if(!draft||pending||review)return;
+    const plan=readPlan(evt.target);
+    if(!plan.title.trim()||plan.rounds.some(r=>!r.title.trim())) {
+      message('Enter a name for the event and every round.',true);
+      body.querySelectorAll('input[name="title"],input[name="roundTitle"]').forEach(node=>{if(!node.value.trim())node.focus();});
+      return;
+    }
+    if(conflicted){draft.id=crypto.randomUUID();draft.revision=null;conflicted=false;}
+    const {id,revision}=draft;
+    void sync({action:revision?'edit':'create',id,...(revision?{revision}:{}),...plan});
+  }
+  function change(evt) {
+    if(!evt.target.matches('[data-event]')||review)return;
+    if(pending){
+      if(shell.getAttribute('aria-busy')==='true'){evt.target.value=selection;return;}
+      pending.abort();pending=null;
+    }
+    selection=evt.target.value;message('');draw();
+  }
+  function click(evt) {
+    const target=evt.target.closest('button[data-op]');
+    if(!target||target.disabled||blocked)return;
+    const {op,id,value}=target.dataset;
+    const index=Number(target.dataset.index);
+    if(pending) {
+      if(shell.getAttribute('aria-busy')==='true')return;
+      pending.abort();pending=null;
+    }
+    if(review) {
+      if(op==='dismiss')dismiss();
+      else if(op==='confirm')commitReview();
+      else if(op==='change'&&review.action==='correct')ask('change',index,value);
+      return;
+    }
+    const item=event();
+    if(op==='new')openPlan(emptyPlan());
+    else if(op==='refresh')void sync();
+    else if(op==='edit')openPlan(planOf(item),item.id,item.revision);
+    else if(op==='copy')openPlan({...planOf(item),date:''});
+    else if(op==='template'&&!dirty)openPlan(templates[value]());
+    else if(op==='discard'&&!dirty){clearDraft();message('');draw();}
+    else if(['activate','deactivate','cancel','restore','finish','reopen','result','correct','remove','discard','template'].includes(op))ask(op,index,value);
+    else if(['up','down','add-round'].includes(op))adjust(op,index);
+    else if(['start','pause','resume'].includes(op))write(op,{index});
+    else if(op==='open'){selection=id;message('');draw();focusTop();}
+    else if(op==='events'||op==='history'){
+      view=op;selection=null;message('');draw();if(!loaded)void sync();
+    }
+  }
+  function stopDialog(evt){evt.preventDefault();dismiss();}
+  function check(){if(!document.hidden)void sync(null,true);}
+  function warn(evt){if(dirty){evt.preventDefault();evt.returnValue='';}}
+  shell.addEventListener('click',click);
+  shell.addEventListener('submit',submit);
+  shell.addEventListener('input',input);
+  shell.addEventListener('change',change);
+  dialog.addEventListener('cancel',stopDialog);
+  window.addEventListener('beforeunload',warn);
+  document.addEventListener('visibilitychange',check);
+  const timer=setInterval(tick,500);
+  const poll=setInterval(check,15000);
+  draw();void sync();
+  return ()=>{
+    disposed=true;pending?.abort();clearInterval(timer);clearInterval(poll);
+    window.removeEventListener('beforeunload',warn);
+    document.removeEventListener('visibilitychange',check);
+    dialog.removeEventListener('cancel',stopDialog);
+    shell.removeEventListener('click',click);
+    shell.removeEventListener('submit',submit);
+    shell.removeEventListener('input',input);
+    shell.removeEventListener('change',change);
+    if(dialog.open)dismiss();
+    shell.remove();
+  };
+}
