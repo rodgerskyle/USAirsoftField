@@ -493,6 +493,59 @@ test('selected member waiver search uses their registered name and keeps their a
   expect(screen.queryByRole('button', { name: 'Check in as Camo' })).toBeNull();
 });
 
+test('a conflicting waiver keeps admission locked and lets staff review the linked profile separately', async () => {
+  const first = { ...checkedInPlayer, side: null, legalName: waiverMatch.name, waiverStatus: 'missing' };
+  const linked = { ...first, playerId: 'linked-member-12345', displayName: 'Linked member', waiverStatus: 'signed' };
+  const request = jest.fn().mockResolvedValueOnce(initialRoster)
+    .mockResolvedValueOnce({ date, player: first })
+    .mockResolvedValueOnce({ matches: [waiverMatch] })
+    .mockResolvedValueOnce({ date, player: { ...first, waiverIssue: 'other-profile', waiverProfileId: linked.playerId } })
+    .mockResolvedValueOnce({ date, player: linked });
+  render(<AdminFieldCheckIn request={request} />);
+  await screen.findByText('2 checked in');
+  await act(async () => { StaffCardScanner.mock.calls.at(-1)[0].onScan({ playerId: first.playerId }); });
+  fireEvent.change(screen.getByLabelText('Preferred side'), { target: { value: 'solid' } });
+  fireEvent.click(screen.getByLabelText('Open rental form after check-in'));
+  await chooseWaiver();
+  const warning = await screen.findByRole('alert');
+  expect(warning).toHaveTextContent('This waiver is linked to another profile.');
+  expect(warning).toHaveTextContent('Verify the player’s identity and membership');
+  expect(warning).not.toHaveTextContent(linked.playerId);
+  expect(screen.getByLabelText('Preferred side')).toHaveValue('solid');
+  expect(screen.getByLabelText('Open rental form after check-in')).toBeChecked();
+  for (const button of screen.getAllByRole('button', { name: /^Check in as/ })) expect(button).toBeDisabled();
+  fireEvent.click(within(warning).getByRole('button', { name: 'Review linked profile · ID ending 12345' }));
+  await screen.findByRole('heading', { name: linked.displayName });
+  expect(screen.getByText(/Verify the player’s identity and membership on this linked profile/)).toBeVisible();
+  expect(screen.getByLabelText('Preferred side')).toHaveValue('');
+  expect(screen.getByLabelText('Open rental form after check-in')).not.toBeChecked();
+  expect(screen.getByRole('button', { name: 'Check in as Camo' })).toBeEnabled();
+  expect(request.mock.calls.slice(3).map(([, options]) => options.body)).toEqual([
+    { action: 'lookup', includeBalance: true, playerId: first.playerId, waiverRef: waiverMatch.ref },
+    { action: 'lookup', includeBalance: true, playerId: linked.playerId },
+  ]);
+});
+
+test.each([
+  ['other-profile', 'Scan the player’s card or search by member ID.'],
+  ['unverified', 'Check the participant’s name, date of birth and required signatures'],
+])('retry after %s without an available linked profile checks the original member without the rejected waiver', async (waiverIssue, message) => {
+  const member = { ...checkedInPlayer, side: null, waiverStatus: 'missing' };
+  const request = jest.fn().mockResolvedValueOnce(initialRoster)
+    .mockResolvedValueOnce({ date, player: { ...member, waiverIssue, waiverRef: waiverMatch.ref } })
+    .mockResolvedValueOnce({ date, player: member });
+  render(<AdminFieldCheckIn request={request} />);
+  await screen.findByText('2 checked in');
+  fireEvent.change(screen.getByLabelText('Member name, ID or card link'), { target: { value: member.playerId } });
+  fireEvent.click(screen.getByRole('button', { name: 'Search members' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(message);
+  expect(screen.queryByRole('button', { name: /Review linked profile/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry waiver check' }));
+  expect(await screen.findByRole('button', { name: 'Check in as Solid' })).toBeDisabled();
+  expect(request.mock.calls[2][1].body).toEqual({ action: 'lookup', includeBalance: true, playerId: member.playerId });
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
 test.each(['guest', 'active'])('links a checked-in %s in place, refreshing the same attendance ID on conflict', async membershipStatus => {
   const seated = { ...checkedInPlayer, playerId: membershipStatus === 'guest' ? 'guest:legacy' : checkedInPlayer.playerId,
     membershipStatus, waiverStatus: 'missing' };
