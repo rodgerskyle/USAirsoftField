@@ -57,14 +57,26 @@ function bandList({players,sync}) {
       '</ul>' : '<p>No linked players on this page.</p>') + stampLine(sync);
 }
 
+function profileHint(link) {
+  if (!link) return 'No USAW match';
+  if (link.status === 'ambiguous') return 'Multiple USAW profiles use this callsign';
+  if (link.status === 'reconfirm') return 'Player must confirm this callsign again in their USAW profile';
+  const reason = link.status === 'no-check-in' ? 'No USAW check-in for this date' :
+    link.status === 'late' ? 'Checked in after this game ended' :
+    link.status === 'inactive' ? 'No active membership at check-in' : 'Verify the USAW check-in';
+  return 'USAW profile linked' + (link.displayName ? ' · ' + e(link.displayName) : '') + ' · ' + reason;
+}
+
 function playerList(report, editable) {
   if (!report.players.length) return '<p>No named players. Unnamed actions can contribute to team totals only.</p>';
   const selected = new Set(report.eligible);
   const matches = new Map(report.matches.map(m => [m.callSign, m.playerName]));
+  const links = new Map((report.profileLinks || []).map(link => [link.callSign, link]));
   return '<ol class="sg-ranks" aria-label="Player standings">' + report.players.map((p,i) => {
     const name = e(p.callSign);
     const playerName = matches.get(p.callSign);
-    const match = playerName ? 'USAW · ' + e(playerName) : 'No USAW match · Preview only';
+    const match = playerName ? 'USAW · ' + e(playerName) : profileHint(links.get(p.callSign)) + ' · Preview only';
+    const label = playerName ? 'Eligible' : 'Include in preview';
     const actions = Object.entries(p.actions).filter(([,n]) => n > 0).map(([key,n]) =>
       e(/^(medics?|respawns?)$/i.test(key) ? 'Respawns' : key) + ' × ' + number(n));
     const locations = p.locations.map(row => e(row.name) + ' × ' + number(row.count));
@@ -72,8 +84,8 @@ function playerList(report, editable) {
     return '<li><div class="sg-player"><strong>#' + number(p.rank) + '</strong><span><b>' + name + '</b><small>' +
       e(p.team || 'No team') + '</small>' + (report.reviewed ? '' : '<small>' + match + '</small>') +
       '</span><strong>' + number(p.points) + ' pts</strong>' +
-      (editable ? '<label><input type="checkbox" data-member-index="' + i + '" aria-label="Eligible member ' + name + ' · ' + match + '"' +
-        (included ? ' checked' : '') + '> Eligible</label>' : included ? '<strong>Eligible</strong>' : '') + '</div>' +
+      (editable ? '<label><input type="checkbox" data-member-index="' + i + '" aria-label="' + label + ' · ' + name + ' · ' + match + '"' +
+        (included ? ' checked' : '') + '> ' + label + '</label>' : included ? '<strong>Selected</strong>' : '') + '</div>' +
       '<details><summary>' + number(p.objectives) + ' objectives · ' + number(p.assists) + ' assists · ' +
       number(p.impact) + ' impact</summary><p>' + (actions.join(' · ') || 'No recorded actions') + '</p>' +
       (locations.length ? '<p>Locations · ' + locations.join(' · ') + '</p>' : '') + '</details></li>';
@@ -92,7 +104,7 @@ function reviewSummary({awards,eligible,modes,reviewed,reviewedAt,modeId,matches
     winner:'Battle Badge candidate · ' + e(awards.winner)}[awards.reason];
   const patches = awards.players.filter(p => selected.has(p.callSign) && p.patches?.length);
   return '<div class="sg-proposal" tabindex="-1"><h3>' + (reviewed ? 'Referee review saved' : 'Review preview') + '</h3><strong>' +
-    (heading || 'Review needed') + '</strong><p>' + eligible.length + ' eligible' +
+    (heading || 'Review needed') + '</strong><p>' + eligible.length + ' selected' +
     (reportOnly ? '' : ' · Highest impact across both teams') + '</p>' +
     (patches.length ? '<ul class="sg-list">' + patches.map(p => '<li><b>' + e(p.callSign) + '</b><span>' +
       p.patches.map(key => e(titles.get(key) || key)).join(' · ') + '</span></li>').join('') + '</ul>' : '') +
@@ -101,7 +113,7 @@ function reviewSummary({awards,eligible,modes,reviewed,reviewedAt,modeId,matches
       sharing.length ? '<h4>Saving shares private reports with</h4>' +
       '<ul class="sg-list">' + sharing.map(m => '<li><b>' + e(m.playerName) + '</b><span>' +
         e(m.callSign) + '</span></li>').join('') + '</ul>' : '<p>No private reports to share.</p>') +
-    (!reviewed && unmatched ? '<p>' + unmatched + ' selected without a USAW match. No private history or credit for these callsigns.</p>' : '') +
+    (!reviewed && unmatched ? '<p>' + unmatched + ' selected for preview only. No private history or credit for these callsigns.</p>' : '') +
     (reviewed ? '<small>' + (reviewedAt ? when(reviewedAt) + ' PT · ' : '') + 'Review locked</small>' :
       '<p>Saving locks the mode and member list for this game.</p>' +
       '<label class="sg-check"><input type="checkbox" data-verify>' + (sharing.length ?
@@ -121,7 +133,7 @@ function reportView(report, preview) {
     '<p class="sg-meta">Ranks use Skirmesh points. Team totals include team-only and unnamed actions. USAW wins and losses stay separate.</p>' +
     (editable ? '<label class="field">USAW game mode<select data-mode><option value="">Choose a mode</option>' +
       modes.map(m => '<option value="' + e(m.id) + '"' + (modeId === m.id ? ' selected' : '') + '>' + e(m.name) + '</option>').join('') +
-      '</select></label><p>Verify membership and the name beside each callsign before marking it eligible. Only checked USAW matches receive private reports. Leave unknown players unchecked.</p>' :
+      '</select></label><p>Verify each callsign and member name before checking Eligible. Private reports require an active USAW member check-in by the end of the game. Leave unknown players unchecked.</p>' :
       '<p>USAW mode · ' + e(modes.find(m => m.id === modeId)?.name || modeId || 'Unspecified') + '</p>' + reviewSummary(report)) +
     '<div class="round-desk-heading"><h3>Player standings</h3><small>Impact · 3 per objective, 1 per assist</small></div>' +
     playerList(report, editable) + (editable ? '<div class="sg-controls">' + btn('preview','Preview results',true) +
@@ -195,7 +207,7 @@ export function mountSkirmeshGames(section,request) {
     if (!label) return;
     const mode = find('[data-mode]').value;
     const checked = holder.querySelectorAll('[data-member-index]:checked').length;
-    label.textContent = checked + ' eligible' + (!mode ? ' · Choose a mode' : '');
+    label.textContent = checked + ' selected' + (!mode ? ' · Choose a mode' : '');
     find('[data-sg="preview"]').disabled = !mode;
   }
   function showReport() {
