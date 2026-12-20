@@ -1,7 +1,9 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { HelmetProvider } from 'react-helmet-async';
+import { MemoryRouter } from 'react-router-dom';
 import Gametypes, { gameModeIds, gameModeNames } from './Gametypes';
+import { SKIRMESH_MODES, SKIRMESH_CHECK_IN, SKIRMESH_RESPAWN, SKIRMESH_CHECK } from './skirmesh-modes';
 
 const fieldModes = [
   'The Enemy within', 'Medic!', 'Bottle Domination', 'Flag Domination “Downtown”',
@@ -24,21 +26,38 @@ const playtestModes = [
   'Fallout', 'HVT', 'Amoeba', 'Blackout Protocol: Grid Restoration',
 ];
 
-function show() {
-  return render(<HelmetProvider><Gametypes /></HelmetProvider>);
+const legacyModes = [...fieldModes, ...additionalModes, ...playtestModes];
+const skirmeshNames = SKIRMESH_MODES.map(mode => mode.name);
+
+function show(path = '/information/gametypes') {
+  return render(
+    <MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <HelmetProvider><Gametypes /></HelmetProvider>
+    </MemoryRouter>
+  );
 }
 
-test('the original 33 modes come first, followed by each Companion addition with its own tab and number', () => {
+test('the first 59 modes keep their numbers and each new Skirmesh mode has a unique tab and score entry', () => {
   show();
-  const names = [...fieldModes, ...additionalModes, ...playtestModes];
+  const names = [...legacyModes, ...skirmeshNames];
   const tabs = screen.getAllByRole('tab');
-  expect(screen.getByRole('status')).toHaveTextContent('59 modes found');
+  expect(SKIRMESH_MODES).toHaveLength(6);
+  expect(gameModeIds.size).toBe(65);
+  expect(new Set(gameModeNames).size).toBe(65);
+  expect(screen.getByRole('status')).toHaveTextContent('65 modes found');
   expect(tabs.map(tab => tab.textContent)).toEqual(names);
   expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
   const panelIds = tabs.map(tab => tab.getAttribute('aria-controls'));
   expect(new Set(panelIds).size).toBe(names.length);
   tabs.forEach((tab, index) => {
     const panel = document.getElementById(tab.getAttribute('aria-controls'));
+    if (index >= legacyModes.length) {
+      const mode = SKIRMESH_MODES[index - legacyModes.length];
+      expect(gameModeIds.has(mode.id)).toBe(true);
+      expect(gameModeNames).toContain(mode.name);
+      expect(panel).toHaveTextContent('Skirmesh · #' + (index + 1));
+      return;
+    }
     expect(panel.querySelector('ol.ol-rules').start).toBe(index + 1);
     if (index >= fieldModes.length) {
       const rows = Array.from(panel.querySelectorAll('.li-content-rules > ul > li'), row => row.textContent.split(' – '));
@@ -67,7 +86,59 @@ test('aliases find the right format and clearing an empty search restores the li
   fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
   expect(field).toHaveFocus();
   expect(field).toHaveValue('');
-  expect(screen.getByRole('status')).toHaveTextContent('59 modes found');
+  expect(screen.getByRole('status')).toHaveTextContent('65 modes found');
+});
+
+test('Skirmesh is a separate set with a single original Sticky Bomb and searchable equipment', () => {
+  show();
+  const search = screen.getByRole('searchbox');
+  fireEvent.change(search, { target: { value: 'skirmesh' } });
+  expect(screen.getByRole('status')).toHaveTextContent('7 modes found');
+  fireEvent.click(screen.getByRole('button', { name: 'Skirmesh' }));
+  expect(search).toHaveValue('');
+  expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual([...skirmeshNames, 'Sticky Bomb']);
+  fireEvent.click(screen.getByRole('tab', { name: 'Sticky Bomb' }));
+  const panel = screen.getByRole('tabpanel');
+  expect(panel.querySelector('ol').start).toBe(6);
+  expect(panel).toHaveTextContent('hold for three minutes');
+  expect(panel).toHaveTextContent('30-minutes max');
+  expect(panel).not.toHaveTextContent('25 minutes');
+  for (const [term, field] of [['prop tags', 'tags'], ['target node', 'targets']]) {
+    fireEvent.change(search, { target: { value: term } });
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent))
+      .toEqual(SKIRMESH_MODES.filter(mode => mode[field]).map(mode => mode.name));
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'All modes' }));
+  expect(screen.getByRole('status')).toHaveTextContent('65 modes found');
+  expect(screen.getByRole('button', { name: 'All modes' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('the Skirmesh link opens the briefings with playable rules and optional referee instructions', () => {
+  show('/information/gametypes?set=skirmesh');
+  expect(screen.getByRole('button', { name: 'Skirmesh' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('status')).toHaveTextContent('7 modes found');
+  expect(screen.getByRole('tabpanel')).toHaveTextContent(skirmeshNames[0]);
+  for (const mode of SKIRMESH_MODES) {
+    fireEvent.click(screen.getByRole('tab', {name: mode.name}));
+    const panel = screen.getByRole('tabpanel');
+    for (const text of [mode.name, mode.copy, mode.area, mode.play, mode.win, SKIRMESH_CHECK_IN, mode.respawn || SKIRMESH_RESPAWN, '25 minutes']) {
+      expect(panel).toHaveTextContent(text);
+    }
+    const setup = panel.querySelector('details');
+    expect(setup).not.toHaveAttribute('open');
+    fireEvent.click(setup.querySelector('summary'));
+    expect(setup).toHaveAttribute('open');
+    for (const text of [mode.setup, SKIRMESH_CHECK, mode.reset]) expect(setup).toHaveTextContent(text);
+    expect(Array.from(setup.querySelectorAll('dd'), row => row.textContent))
+      .toEqual([mode.objectiveBoxes + ' of 4', '4 of 4', mode.tags + ' of 40', mode.targets + ' of 1']);
+    expect(mode.objectiveBoxes).toBe(mode.id === 'skirmesh-dead-drop' ? 2 : 4);
+    expect(Array.from(setup.querySelectorAll('li strong'), el => el.textContent))
+      .toEqual(['Blue Conex 1', 'Blue Conex 2', 'Field 1', 'Field 2']);
+    expect(Array.from(setup.querySelectorAll('li span'), el => el.textContent)).toEqual(mode.roles);
+    expect(panel).toHaveTextContent('Alpha, Bravo, Charlie and Foxtrot are for respawns only');
+    expect(mode.tags).toBeLessThanOrEqual(40);
+    expect(mode.targets).toBeLessThanOrEqual(1);
+  }
 });
 
 test('Operation Hivefall appears in score entry and both objective locations find the finale rules', () => {
