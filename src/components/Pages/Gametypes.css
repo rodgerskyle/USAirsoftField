@@ -221,9 +221,24 @@
     font-weight: 750;
 }
 
+.skirmesh-positions {
+    padding: 0;
+    margin: 0 0 1rem;
+    list-style: none;
+}
+.skirmesh-positions li {
+    display: flex;
+    justify-content: space-between;
+    gap: .65rem;
+    border-bottom: 1px solid var(--game-mode-line);
+    padding: .45rem 0;
+}
+.skirmesh-positions span {
+    text-align: right;
+}
 .skirmesh-briefing dl {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: .5rem;
     margin: 0;
     padding: .85rem .5rem;

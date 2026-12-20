@@ -130,9 +130,12 @@ test('the Skirmesh link opens the briefings with playable rules and optional ref
     expect(setup).toHaveAttribute('open');
     for (const text of [mode.setup, SKIRMESH_CHECK, mode.reset]) expect(setup).toHaveTextContent(text);
     expect(Array.from(setup.querySelectorAll('dd'), row => row.textContent))
-      .toEqual([mode.boxes + ' of 8', mode.tags + ' of 40', mode.targets + ' of 1']);
-    expect(mode.boxes).toBeGreaterThanOrEqual(2);
-    expect(mode.boxes).toBeLessThanOrEqual(8);
+      .toEqual([mode.objectiveBoxes + ' of 4', '4 of 4', mode.tags + ' of 40', mode.targets + ' of 1']);
+    expect(mode.objectiveBoxes).toBe(mode.id === 'skirmesh-dead-drop' ? 2 : 4);
+    expect(Array.from(setup.querySelectorAll('li strong'), el => el.textContent))
+      .toEqual(['Blue Conex 1', 'Blue Conex 2', 'Field 1', 'Field 2']);
+    expect(Array.from(setup.querySelectorAll('li span'), el => el.textContent)).toEqual(mode.roles);
+    expect(panel).toHaveTextContent('Alpha, Bravo, Charlie and Foxtrot are for respawns only');
     expect(mode.tags).toBeLessThanOrEqual(40);
     expect(mode.targets).toBeLessThanOrEqual(1);
   }

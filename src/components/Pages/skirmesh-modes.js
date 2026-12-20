@@ -1,69 +1,85 @@
-// Shared by the USAW game guides. These are field rules and proposed settings.
-// Box numbers refer to placement labels. Tag numbers are reusable kit labels, never hardware IDs.
-export const SKIRMESH_CHECK_IN = 'Before every round, tap your wristband at box 1 for Camo (yellow) or box 2 for Solid (blue). Check the color before leaving HQ.';
-export const SKIRMESH_RESPAWN = 'Unlimited returns at your own HQ. Call your hit, drop any carried prop in place and return to the spawn line before rejoining.';
-export const SKIRMESH_CHECK = 'Reserve 1 at Alpha HQ and 2 at Foxtrot HQ for team registration. Match colors to the briefing. Exclude unused devices, test both teams and every scoring action, then clear the test round. Register everyone again for live play.';
+// Shared field rules. These are placement labels, independent of the operator's device IDs.
+export const SPAWNS = ['Alpha', 'Bravo', 'Charlie', 'Foxtrot'];
+export const OBJECTIVES = ['Blue Conex 1', 'Blue Conex 2', 'Field 1', 'Field 2'];
+export const SKIRMESH_LAYOUT = 'Four boxes serve the respawns. Two objective boxes stay in the Blue Conexes. The referee points out the two flexible positions, Field 1 and Field 2, before play.';
+export const SKIRMESH_CHECK_IN = 'Before each game, tap your wristband at your assigned spawn and check your team color. Camo is yellow and Solid is blue. Once play starts, Alpha, Bravo, Charlie and Foxtrot are for respawns only.';
+export const SKIRMESH_RESPAWN = 'Call your hit, drop any carried prop and go to a spawn assigned to your team. Tap in, wait for the release, then tap out and confirm green. Returns are unlimited.';
+export const SKIRMESH_CHECK = 'Use Team Registry at Alpha, Bravo, Charlie and Foxtrot before each game, then switch all four to Medic Station for play. In a private test, check both colors through the switch, a respawn and a scoring action. Clear the test, register everyone again and verify all four spawns are ready. Keep all objectives and tag scans away from the spawns.';
 
-export const SKIRMESH_MODES = [
+const teamDrops = 'For each drop, select Checkpoint with no sub-mode, enable Loot Drop and set the matching Team Designator.';
+const missions = [
   {
     id: 'skirmesh-gridlock', name: 'Gridlock', kind: 'Territory control', icon: 'flag',
-    boxes: 8, tags: 0, targets: 0,
-    copy: 'Six stations score at once. Split up and keep as many lit in your color as you can.',
+    roles: ['Capture point', 'Capture point', 'Capture point', 'Capture point'],
+    tags: 0, targets: 0,
+    copy: 'Hold the two Blue Conexes and fight for two more points across the field.',
     play: 'Hold your band to a station to start a takeover. Teammates can tap to help. A flashing station earns no hold points until its lights settle on one color.',
     win: 'The higher Skirmesh team score at the 25-minute horn wins. Equal points mean a draw.',
-    area: 'Bravo, Charlie, Bridge, Battlefield, Red Container and Hive Frontage. Bravo and Charlie are objectives for this round. Respawn only at HQ.',
-    setup: 'Set boxes 3–8 to Capture Point in the order listed. Use 1× value, 30-second stabilization, Delay First Capture on, 20% assist and Allow Medic off. Start all six neutral.',
-    reset: 'Record the final team totals. Clear control and confirm all six stations are neutral.',
+    area: 'Both Blue Conexes, Field 1 and Field 2 score equally. Split up to cover all four approaches.',
+    setup: 'Choose two separated field positions with similar travel times from each side. Start all four Capture Points neutral. Use 1× value, 30-second stabilization, Delay First Capture on, 20% assist and Allow Medic off.',
+    reset: 'Record both totals. Clear control and confirm all four points are neutral.',
   },
   {
     id: 'skirmesh-dead-drop', name: 'Dead Drop', kind: 'Loot race', icon: 'kit',
-    boxes: 4, tags: 24, targets: 0,
-    copy: 'Recover 24 supply packs from four caches. Each pack can score only once.',
-    play: 'Carry one pack at a time. Scan its tag at your team’s drop box and hand the accepted pack to the ref. If hit, leave the pack where you fell. Either side can recover it.',
-    win: 'Each accepted delivery is worth 300 loot points. Most loot points wins when all 24 are banked or time expires. A tie is a draw.',
-    area: 'Camo banks at Bravo and Solid at Charlie. Find six packs each at Bridge, Battlefield, Red Container and Hive Frontage.',
-    setup: 'Set 3 and 4 to Checkpoint with no sub-mode. Enable Loot Drop and set Team Designator to Camo at Bravo and Solid at Charlie. Enroll tags 01–24 as Loot, 300 points each, use limit 1. Verify a second scan cannot score.',
-    reset: 'Check the ref’s accepted packs against the loot log. Recover all 24, restore one use per tag and restock six per cache.',
+    roles: ['Camo drop', 'Solid drop', 'Unused', 'Unused'],
+    tags: 24, targets: 0,
+    copy: 'Race to bank 24 supply packs. Each pack can score only once.',
+    play: 'Carry one pack at a time to your team’s Blue Conex. Scan the tag and hand the accepted pack to the ref. If hit, leave the pack where you fell. Either side can recover it.',
+    win: 'Each accepted delivery is worth 300 loot points. The team with more loot wins when all 24 are banked or time expires. A tie is a draw.',
+    area: 'Camo delivers to Blue Conex 1 and Solid to Blue Conex 2. Find six packs at each of four marked caches. The caches need no boxes.',
+    setup: teamDrops + ' Mark both Blue Conexes by team and exclude Field 1 and Field 2. Place four equally accessible caches away from spawns. Enroll tags 01–24 as Loot, 300 points each, use limit 1. Verify a second scan cannot score.',
+    reset: 'Check accepted packs against the loot log. Recover all 24, restore one use per tag and restock six per cache.',
   },
   {
     id: 'skirmesh-ghost-run', name: 'Ghost Run', kind: 'Checkpoint mission', icon: 'pin',
-    boxes: 8, tags: 0, targets: 0,
-    copy: 'Get a mission at your team’s start, visit three checkpoints and make it out through the Hive.',
-    play: 'Tap in at your entry box. Use that same band at Bridge, Battlefield and Red Container in any order, then scan out at Hive Frontage. Your 20-minute mission clock keeps running on the walk back from a hit. Return to entry after a finish or timeout to start another run.',
-    win: 'Each confirmed mission finish counts once. The ref totals Mission Complete events by team at 25 minutes. More finishes wins. Equal totals draw. Partial routes earn nothing.',
-    area: 'Camo starts at Bravo and Solid at Charlie. Both sides share the three checkpoints and the exit.',
-    setup: 'Use Checkpoint with Missions. Make 3 and 4 Entry, 5–7 Task and 8 Exit. Set a 20-minute timeout and require three tasks. Use Max Repeatable to limit repeat credit. Test a duplicate task, three different stops and an early exit. If repeat scans count, a ref checks the three distinct stops before credit.',
-    reset: 'Save completion totals and start a fresh mission session. Check that each test band needs a new entry scan.',
+    roles: ['Task', 'Task', 'Entry', 'Exit'],
+    tags: 0, targets: 0,
+    copy: 'Start at Field 1, tag both Blue Conexes and extract at Field 2.',
+    play: 'Use the same wristband from entry to exit. Visit both Blue Conexes in either order. A repeat visit cannot replace the other stop. Your 20-minute mission clock keeps running after a hit. Return to entry after a finish or timeout to run again.',
+    win: 'The ref counts confirmed finishes by team at the 25-minute horn. The team with more finishes wins. Partial routes earn nothing. Equal totals draw.',
+    area: 'Both teams use the same entry at Field 1 and exit at Field 2, with the two Blue Conexes between them on the route.',
+    setup: 'Use Checkpoint with Missions. Require two tasks and set a 20-minute timeout. Limit repeats with Max Repeatable. Test an early exit, a duplicate tap and a full run. If duplicate taps count, a ref verifies both distinct stops before credit.',
+    reset: 'Save completion totals and clear the mission session. Verify that a fresh entry scan is required.',
   },
   {
     id: 'skirmesh-last-reserves', name: 'Last Reserves', kind: 'Medic supply run', icon: 'heart',
-    boxes: 8, tags: 8, targets: 0,
-    copy: 'Every respawn costs your team a ticket. Recover medical packs to keep your side in the fight.',
-    play: 'A live player may bring one pack to their own medic box. Scan the tag and surrender the pack to the ref for four extra returns. Drop it on a hit. Either side can recover it. Capture the four field stations with your wristband.',
-    win: 'At the horn the ref counts one point per fully held station. Flashing stations score zero. Most stations wins and a tie is a draw. Unspent tickets have no point value.',
-    respawn: 'Use Bravo for Camo or Charlie for Solid. Check in until red, wait two minutes, then scan for all green and go. If the pool runs out, wait for a resupply. If no teammates remain in play, your side stays out. Do not scan again after green.',
-    area: 'Bravo and Charlie are medic stations. Bridge, Battlefield, Red Container and Hive Frontage each have a control point and two medical packs.',
-    setup: 'Set 3 and 4 to Medic Station with Limit and Pool on, two minutes to medic and equal starting pools of two returns per player on the smaller side. Verify separate team balances. Set 5–8 to Capture Point with Allow Medic off. Tags 33–40 use Field Medic, Add Respawns 4, use limit 1.',
-    reset: 'Collect eight packs, reset their uses, restore equal pools and clear all four stations. Verify one pack adds four returns only to its own side.',
+    roles: ['Capture point', 'Capture point', 'Camo supply drop', 'Solid supply drop'],
+    tags: 8, targets: 0,
+    copy: 'Hold both Blue Conexes while runners recover medical packs to keep teammates in play.',
+    play: 'Capture either Blue Conex with your band. Carry one medical pack at a time to your team’s field drop. Scan it and surrender it to the ref for four team respawn tickets. Drop it on a hit. Either side can recover it.',
+    win: 'At the horn, the team holding more steady Blue Conex lights wins. Flashing lights count for neither side. If tied, the team with more accepted packs wins. If still tied, the round is a draw.',
+    respawn: 'Each return costs one team ticket. At your assigned spawn, wait for the ref to confirm a ticket, then tap in, wait two minutes, tap out and confirm green. At zero, wait for a resupply. If nobody remains in play and your team is out of tickets, your team stays out.',
+    area: 'Place four packs near each Blue Conex. Camo delivers to Field 1 and Solid to Field 2. Both drops sit outside the respawn areas.',
+    setup: 'Start both Blue Conexes as neutral Capture Points with Allow Medic off. ' + teamDrops + ' Set tags 33–40 to single-use Loot. One ref keeps a manual team tally. Radio in each release from every spawn. Start both teams with two tickets per player on the smaller side. Add four per accepted pack and deduct one per return. Use a two-minute medic delay with automatic limits off.',
+    reset: 'Recover eight packs, reset uses and clear both points. Check that a repeated tag gives no extra tickets. Reset the ref’s tally.',
   },
   {
     id: 'skirmesh-vault-shift', name: 'Vault Shift', kind: 'Reversible loot', icon: 'bolt',
-    boxes: 8, tags: 8, targets: 0,
-    copy: 'Eight data drives can change hands. Decide whether to defend your vault or steal from theirs.',
-    play: 'Carry one drive at a time. Scan its tag at your own vault, then leave it on the marked rack. Opponents can take banked drives. Credit changes sides only after the next accepted vault scan. Drop a drive on a hit.',
-    win: 'Each drive gives its last credited team 300 points. A repeat deposit by the same team adds nothing. The ref compares Unique Loot totals at the horn. Equal totals draw.',
-    area: 'Camo’s vault is at Bravo and Solid’s at Charlie. Bridge, Battlefield, Red Container and Hive Frontage each start with two drives. A station must show your steady color before you can take a starting drive there.',
-    setup: 'Set 3 and 4 to Checkpoint with no sub-mode, Loot Drop on and the matching Team Designator. Set 5–8 at Bridge, Battlefield, Red Container and Hive Frontage to Capture Point. Keep Transfer Loot off on those four points. Enroll 25–32 as Unique Loot at 300 points each. Refs enforce the pickup rule and count loot separately from capture points.',
-    reset: 'Recover all eight drives and clear possession. Test a transfer between vaults and verify that the first team loses the same amount the second gains.',
+    roles: ['Capture point', 'Capture point', 'Camo vault', 'Solid vault'],
+    tags: 8, targets: 0,
+    copy: 'Steal data drives from the Blue Conexes or raid the opposing vault. A drive can change hands.',
+    play: 'Take one starting drive only while its Blue Conex shows your steady color. Scan the drive at your vault and leave it on the rack. Opponents may steal banked drives. Credit moves only after a successful deposit at the other vault. Drop your drive if hit.',
+    win: 'Each drive gives its last credited team 300 points. A repeat deposit on the same side adds nothing. Compare Unique Loot totals alone at the horn. Equal totals draw.',
+    area: 'Four drives start in each Blue Conex. Field 1 is the Camo vault and Field 2 is the Solid vault. Defend your rack while teammates make runs.',
+    setup: 'Set both Blue Conexes to neutral Capture Points with Allow Medic and Transfer Loot off. ' + teamDrops + ' Use the two field drops as vaults. Enroll tags 25–32 as Unique Loot at 300 points each. Refs check the first pickup and score loot separately from control.',
+    reset: 'Test a transfer between vaults and verify the first team loses the same amount the second gains. Clear possession and return four drives to each Blue Conex.',
   },
   {
     id: 'skirmesh-shield-down', name: 'Shield Down', kind: 'Target finale', icon: 'target',
-    boxes: 6, tags: 0, targets: 1,
-    copy: 'Win the opening fight for three relays to earn a ten-minute attack on the Hive’s shield.',
-    play: 'Capture the relays with your band. At minute 15 the ref calls the team holding more steady lights as attackers. Stop scanning relays. Only attackers may hit the marked target after the ref opens the lane. Defenders protect it until time runs out.',
-    win: 'If relay control is tied at minute 15, the higher Skirmesh score gets the attack. If still tied, the round is a draw. Attackers win when the target reaches zero and its linked box confirms destruction before the horn. Otherwise defenders win.',
-    area: 'Bridge, Battlefield and Red Container are the relays. The single target and its paired box sit at Hive Frontage. Only the target face is in play.',
-    setup: 'Exclude 3 and 4. Set 5–7 to equal Capture Points. At 8 use a Checkpoint and a Targeting Node at the same location. Enable Link with Check-in Node and Detonate Objective. Set HP and max HP to 100, healing off and Disable Inert Period on. The ref keeps the target inactive and the lane closed until the attack call.',
-    reset: 'Restore the linked box, reset the target to 100 HP and confirm both are ready. Keep the target inactive for the next opening phase. Clear the three relays.',
+    roles: ['Relay', 'Relay', 'Relay', 'Linked checkpoint'],
+    tags: 0, targets: 1,
+    copy: 'Control more of the three relays to earn a ten-minute attack on the shield target.',
+    play: 'Capture relays with your wristband. At minute 15 the ref makes the side with more steady relays the attackers. Stop scanning relays. Only attackers may hit the target face once the ref opens the lane. Defenders protect it until time runs out.',
+    win: 'If relay control is tied at minute 15, the higher Skirmesh score earns the attack. If still tied, the round is a draw. Attackers win if the linked box confirms target destruction before the horn. Otherwise defenders win.',
+    area: 'The two Blue Conexes and Field 1 are relays. Field 2 hosts the shield and its linked box. The referee marks the target lane before play.',
+    setup: 'Set three equal, neutral Capture Points with Allow Medic off. At Field 2 pair a Checkpoint and the single Targeting Node at the same location. Enable Link with Check-in Node and Detonate Objective. Set HP and max HP to 100, healing off and Disable Inert Period on. Keep the target inactive and lane closed until the attack call.',
+    reset: 'Restore the linked box and reset the target to 100 HP. Check that both respond. Deactivate the target and clear all three relays.',
   },
 ];
+
+// Only the four objective positions can take mission roles. Spawn boxes never enter that count.
+export const SKIRMESH_MODES = missions.map(mode => ({
+  ...mode,
+  objectiveBoxes: mode.roles.filter(role => role !== 'Unused').length,
+  stations: OBJECTIVES.map((name, index) => ({name, role: mode.roles[index]})),
+}));

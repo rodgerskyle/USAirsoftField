@@ -3,7 +3,7 @@ import { Col, Container, ListGroup, Row, Tab } from 'react-bootstrap/';
 import { Helmet } from 'react-helmet-async';
 import { useSearchParams } from 'react-router-dom';
 import { COMPANION_GAME_MODES } from './companionGameModes';
-import { SKIRMESH_MODES, SKIRMESH_CHECK_IN, SKIRMESH_RESPAWN, SKIRMESH_CHECK } from './skirmesh-modes';
+import { SKIRMESH_MODES, SKIRMESH_LAYOUT, SPAWNS, SKIRMESH_CHECK_IN, SKIRMESH_RESPAWN, SKIRMESH_CHECK } from './skirmesh-modes';
 
 import './Gametypes.css';
 
@@ -41,7 +41,7 @@ function Gametypes() {
                     <h1 className="public-section-title">Game modes</h1>
                     <p className="public-section-copy">
                         {skirmesh
-                            ? 'Play Sticky Bomb or try six new games with wristband check-ins. Each new briefing includes referee setup and reset instructions.'
+                            ? 'Six 25-minute games plus the original Sticky Bomb. ' + SKIRMESH_LAYOUT
                             : 'Find a game mode and review its objectives, respawns, and time limit.'}
                     </p>
                 </div>
@@ -1583,11 +1583,17 @@ function SkirmeshBriefing({ mode, number }) {
             <details>
                 <summary>Referee setup</summary>
                 <dl>
-                    <div><dt>Check-in boxes</dt><dd>{mode.boxes} of 8</dd></div>
+                    <div><dt>Objective boxes</dt><dd>{mode.objectiveBoxes} of 4</dd></div>
+                    <div><dt>Respawn boxes</dt><dd>{SPAWNS.length} of 4</dd></div>
                     <div><dt>Prop tags</dt><dd>{mode.tags} of 40</dd></div>
                     <div><dt>Target nodes</dt><dd>{mode.targets} of 1</dd></div>
                 </dl>
                 <h3>Field layout</h3>
+                <ul className="skirmesh-positions">
+                    {mode.stations.map(({ name, role }) => (
+                        <li key={name}><strong>{name}</strong><span>{role}</span></li>
+                    ))}
+                </ul>
                 <p>{mode.setup}</p>
                 <h3>Before the round</h3>
                 <p>{SKIRMESH_CHECK}</p>
@@ -1622,7 +1628,7 @@ const GAME_MODES = [
     ...SKIRMESH_MODES.map((mode, index) => ({
         id: mode.id, name: mode.name, key: '#mode-' + mode.id, briefing: true,
         content: <SkirmeshBriefing mode={mode} number={originalModes.length + COMPANION_GAME_MODES.length + index + 1} />,
-        aliases: ['Skirmesh', mode.kind, mode.area, mode.copy, 'check-in boxes', 'wristbands', '25 minutes',
+        aliases: ['Skirmesh', mode.kind, mode.area, mode.copy, ...mode.roles, 'objective boxes', 'respawns', 'check-in boxes', 'wristbands', '25 minutes',
             mode.tags ? 'prop tags' : '', mode.targets ? 'target node' : ''],
     })),
 ].map(mode => ({ ...mode, searchText: searchable([mode.name, ...(mode.aliases || [])].join(' ')) }));

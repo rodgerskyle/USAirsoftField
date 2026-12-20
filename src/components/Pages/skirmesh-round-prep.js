@@ -41,7 +41,8 @@ export function mountSkirmeshPrep(section, submit) {
     <fieldset>
       <details data-mission-guide hidden>
         <summary data-mission-title></summary>
-        <p data-mission-area></p><p data-mission-setup></p><p data-mission-check></p>
+        <p data-mission-area></p><ul data-mission-stations></ul>
+        <p data-mission-setup></p><p data-mission-check></p>
         <p data-mission-win></p><p data-mission-reset></p>
       </details>
       <label><input type="checkbox" data-use>Use Skirmesh for this round</label>
@@ -87,6 +88,13 @@ export function mountSkirmeshPrep(section, submit) {
     guide.open = false;
     find('[data-mission-title]').textContent = mission ? mission.name + ' · Referee setup' : '';
     find('[data-mission-area]').textContent = mission?.area || '';
+    const stations = find('[data-mission-stations]');
+    stations.replaceChildren();
+    for (const {name, role} of mission?.stations || []) {
+      const row = document.createElement('li');
+      row.textContent = name + ' · ' + role;
+      stations.append(row);
+    }
     find('[data-mission-setup]').textContent = mission?.setup || '';
     find('[data-mission-check]').textContent = mission ? SKIRMESH_CHECK : '';
     find('[data-mission-win]').textContent = mission?.win || '';
