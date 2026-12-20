@@ -1,9 +1,11 @@
+import { SKIRMESH_MODES, SKIRMESH_CHECK } from './skirmesh-modes.js';
+
 // Shared by both Round Controls desks. All checks are manual staff confirmations.
 const time = new Intl.DateTimeFormat('en-US', {timeZone:'America/Los_Angeles',hour:'numeric',minute:'2-digit'});
 
 function registerSummary(counts) {
   const unknown = {status:'Register unavailable', tests:'Equipment counts unavailable. Check the register before play.', notes:''};
-  const labels = {hub:'Hub', station:'Stations', tag:'Prop tags', hopper:'Hopper'};
+  const labels = {hub:'Hub', station:'Stations', tag:'Prop tags', ...(counts?.target && {target:'Target nodes'}), hopper:'Hopper'};
   let total = 0, received = 0, tested = 0;
   const groups = [];
   for (const [key, label] of Object.entries(labels)) {
@@ -37,6 +39,11 @@ export function mountSkirmeshPrep(section, submit) {
   panel.innerHTML = `<summary>Skirmesh setup <span data-progress></span></summary>
     <p data-unavailable hidden>Skirmesh setup is unavailable. Refresh Round Controls to try again.</p>
     <fieldset>
+      <details data-mission-guide hidden>
+        <summary data-mission-title></summary>
+        <p data-mission-area></p><p data-mission-setup></p><p data-mission-check></p>
+        <p data-mission-win></p><p data-mission-reset></p>
+      </details>
       <label><input type="checkbox" data-use>Use Skirmesh for this round</label>
       <div data-steps hidden>
         <p data-revised hidden>The round changed. Recheck the setup before play.</p>
@@ -73,6 +80,18 @@ export function mountSkirmeshPrep(section, submit) {
   const checks = Array.from(panel.querySelectorAll('.round-skirmesh-list input'));
   const tv = find('[data-tv]'), save = find('[data-save]');
   let game, prep, locked, key, showing, tvBlocked, equipmentStatus;
+  function fieldGuide(modeId) {
+    const mission = SKIRMESH_MODES.find(item => item.id === modeId);
+    const guide = find('[data-mission-guide]');
+    guide.hidden = !mission;
+    guide.open = false;
+    find('[data-mission-title]').textContent = mission ? mission.name + ' · Referee setup' : '';
+    find('[data-mission-area]').textContent = mission?.area || '';
+    find('[data-mission-setup]').textContent = mission?.setup || '';
+    find('[data-mission-check]').textContent = mission ? SKIRMESH_CHECK : '';
+    find('[data-mission-win]').textContent = mission?.win || '';
+    find('[data-mission-reset]').textContent = mission ? 'Reset · ' + mission.reset : '';
+  }
   const ticked = () => checks.filter(item => item.checked).map(item => item.value);
 
   function refresh() {
@@ -105,6 +124,7 @@ export function mountSkirmeshPrep(section, submit) {
 
   function clear() {
     panel.hidden = true;
+    fieldGuide();
     game = prep = key = undefined;
     config.value = '';
     use.checked = false;
@@ -124,6 +144,7 @@ export function mountSkirmeshPrep(section, submit) {
     fields.hidden = unavailable;
     find('[data-unavailable]').hidden = !unavailable;
     locked = fields.disabled = disabled || unavailable;
+    if (game?.id !== selected.id || game?.modeId !== selected.modeId) fieldGuide(selected.modeId);
     game = selected;
     prep = board.skirmeshPrep?.[game.id];
     const nextKey = [game.id, game.revision, prep?.revision, unavailable].join('/');

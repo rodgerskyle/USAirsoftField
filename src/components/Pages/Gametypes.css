@@ -7,10 +7,48 @@
 }
 
 .game-mode-guide .game-mode-meta {
+    margin: 1.25rem 0 0;
     text-align: center;
 }
 
 .game-mode-guide .game-mode-meta p {
+    color: var(--game-mode-muted);
+}
+
+.game-mode-sets {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .375rem;
+    max-width: 23rem;
+    margin: 0 auto 1.5rem;
+    padding: .25rem;
+    border-radius: .9rem;
+    background: var(--usaw-subtle);
+}
+
+.game-mode-sets button {
+    min-height: 46px;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: .7rem;
+    color: var(--game-mode-ink);
+    font-weight: 700;
+}
+
+.game-mode-sets button:hover,
+.game-mode-sets button[aria-pressed="true"] {
+    border-color: var(--game-mode-blue);
+}
+
+.game-mode-sets button[aria-pressed="true"] {
+    background: var(--usaw-surface);
+    color: var(--game-mode-blue);
+    box-shadow: inset 0 -3px var(--game-mode-blue);
+}
+
+.game-mode-sets span {
+    margin-left: .25rem;
+    font-size: .825rem;
     color: var(--game-mode-muted);
 }
 
@@ -92,7 +130,7 @@
     box-shadow: none;
 }
 
-.game-mode-guide :is(input, button):focus-visible {
+.game-mode-guide :is(input, button, summary):focus-visible {
     outline: 2px solid var(--game-mode-blue);
     outline-offset: 1px;
 }
@@ -123,8 +161,113 @@
     margin: 0;
 }
 
+.game-mode-guide .tab-content.game-mode-skirmesh {
+    padding: 0;
+    background: transparent;
+}
+
+.skirmesh-briefing {
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+.skirmesh-briefing .skirmesh-kicker {
+    color: var(--game-mode-blue);
+    font-size: .8rem;
+    font-weight: 750;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    margin: 0 0 .25rem;
+}
+
+.skirmesh-briefing h2 {
+    font: 1.75rem/1.15 var(--usaw-font-display);
+    font-size: clamp(1.45rem, 3vw, 2.1rem);
+}
+
+.skirmesh-briefing h3 {
+    margin: 1.15rem 0 .25rem;
+    font-size: 1.05rem;
+    font-weight: 750;
+}
+
+.skirmesh-briefing p {
+    margin: 0 0 .5rem;
+}
+
+.skirmesh-game-info {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: .25rem 1rem;
+    padding: .5rem 0 .9rem;
+    border-bottom: 1px solid var(--game-mode-line);
+    color: var(--game-mode-muted);
+}
+
+.skirmesh-game-info strong {
+    color: var(--usaw-heading-red);
+}
+
+.skirmesh-briefing details {
+    margin-top: 1.25rem;
+    border-top: 1px solid var(--game-mode-line);
+}
+
+.skirmesh-briefing summary {
+    padding: .8rem 0;
+    color: var(--game-mode-blue);
+    cursor: pointer;
+    font-weight: 750;
+}
+
+.skirmesh-briefing dl {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .5rem;
+    margin: 0;
+    padding: .85rem .5rem;
+    border-radius: .65rem;
+    background: var(--usaw-subtle);
+    text-align: center;
+}
+
+.skirmesh-briefing dt {
+    font-size: .85rem;
+    color: var(--game-mode-muted);
+}
+
+.skirmesh-briefing dd {
+    font-weight: 750;
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 991.98px) {
     .game-mode-guide .list-gametypes {
         max-height: 12rem;
+    }
+}
+
+@media (max-width: 480px) {
+    .game-mode-sets button {
+        font-size: .9rem;
+        padding: .25rem;
+    }
+
+    .game-mode-guide .public-tab-panel {
+        padding: 1rem;
+    }
+
+    .skirmesh-briefing dl {
+        grid-template-columns: 1fr;
+        padding: .75rem;
+    }
+
+    .skirmesh-briefing dl div {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: .5rem;
     }
 }

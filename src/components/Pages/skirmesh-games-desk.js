@@ -98,7 +98,7 @@ function reviewSummary({awards,eligible,modes,reviewed,reviewedAt,modeId,matches
   const selected = new Set(eligible);
   const sharing = matches.filter(m => selected.has(m.callSign));
   const unmatched = eligible.length - sharing.length;
-  const reportOnly = modeId === 'report-only';
+  const reportOnly = modeId === 'report-only' || awards.reason === 'unsupported';
   const heading = {tie:'Tie for first · Referee decision needed',empty:'No qualifying member score',
     unsupported:'Report only · No award suggestions for this mode',review:'Review the game with a referee',
     winner:'Battle Badge candidate · ' + e(awards.winner)}[awards.reason];
@@ -122,6 +122,15 @@ function reviewSummary({awards,eligible,modes,reviewed,reviewedAt,modeId,matches
       '<div class="sg-controls">' + btn('review','Confirm and save review',true) + btn('edit','Edit selection') + '</div>') + '</div>';
 }
 
+function modeOptions(modes, modeId) {
+  const options = list => list.map(m => '<option value="' + e(m.id) + '"' + (modeId === m.id ? ' selected' : '') + '>' + e(m.name) + '</option>').join('');
+  const rotation = modes.filter(m => m.rotation);
+  if (!rotation.length) return options(modes);
+  return '<optgroup label="Skirmesh">' + options(rotation) + '</optgroup>' +
+    options(modes.filter(m => m.id === 'report-only')) +
+    '<optgroup label="Other USAW formats">' + options(modes.filter(m => !m.rotation && m.id !== 'report-only')) + '</optgroup>';
+}
+
 function reportView(report, preview) {
   const {game, modes, modeId, reviewed} = report;
   const editable = !preview && !reviewed;
@@ -132,7 +141,7 @@ function reportView(report, preview) {
     (report.unassignedPoints ? '<p>' + number(report.unassignedPoints) + ' points without a team.</p>' : '') +
     '<p class="sg-meta">Ranks use Skirmesh points. Team totals include team-only and unnamed actions. USAW wins and losses stay separate.</p>' +
     (editable ? '<label class="field">USAW game mode<select data-mode><option value="">Choose a mode</option>' +
-      modes.map(m => '<option value="' + e(m.id) + '"' + (modeId === m.id ? ' selected' : '') + '>' + e(m.name) + '</option>').join('') +
+      modeOptions(modes, modeId) +
       '</select></label><p>Verify each callsign and member name before checking Eligible. Private reports require an active USAW member check-in by the end of the game. Leave unknown players unchecked.</p>' :
       '<p>USAW mode · ' + e(modes.find(m => m.id === modeId)?.name || modeId || 'Unspecified') + '</p>' + reviewSummary(report)) +
     '<div class="round-desk-heading"><h3>Player standings</h3><small>Impact · 3 per objective, 1 per assist</small></div>' +

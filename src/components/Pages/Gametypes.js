@@ -1,19 +1,34 @@
 import React, { useRef, useState } from 'react';
 import { Col, Container, ListGroup, Row, Tab } from 'react-bootstrap/';
 import { Helmet } from 'react-helmet-async';
+import { useSearchParams } from 'react-router-dom';
 import { COMPANION_GAME_MODES } from './companionGameModes';
+import { SKIRMESH_MODES, SKIRMESH_CHECK_IN, SKIRMESH_RESPAWN, SKIRMESH_CHECK } from './skirmesh-modes';
 
 import './Gametypes.css';
 
 function Gametypes() {
+    const [params, setParams] = useSearchParams();
+    const skirmesh = params.get('set') === 'skirmesh';
     const [query, setQuery] = useState('');
-    const [selectedKey, setSelectedKey] = useState(GAME_MODES[0].key);
+    const [selectedKey, setSelectedKey] = useState(null);
     const searchInput = useRef(null);
     const terms = searchable(query).split(/\s+/).filter(Boolean);
-    const matches = GAME_MODES.filter(({ searchText }) =>
+    const modes = skirmesh ? SKIRMESH_SET : GAME_MODES;
+    const matches = modes.filter(({ searchText }) =>
         terms.every(term => searchText.includes(term))
     );
     const activeMode = matches.find(({ key }) => key === selectedKey) || matches[0];
+
+    function changeSet(nextSkirmesh) {
+        if (skirmesh === nextSkirmesh) return;
+        const next = new URLSearchParams(params);
+        if (nextSkirmesh) next.set('set', 'skirmesh');
+        else next.delete('set');
+        setQuery('');
+        setSelectedKey(null);
+        setParams(next);
+    }
 
     return (
         <div className="public-page-shell">
@@ -25,11 +40,20 @@ function Gametypes() {
                     <p className="public-section-kicker">Game Info</p>
                     <h1 className="public-section-title">Game modes</h1>
                     <p className="public-section-copy">
-                        Find a game mode and review its objectives, respawns, and time limit.
+                        {skirmesh
+                            ? 'Play Sticky Bomb or try six new games with wristband check-ins. Each new briefing includes referee setup and reset instructions.'
+                            : 'Find a game mode and review its objectives, respawns, and time limit.'}
                     </p>
                 </div>
                 <Container fluid>
-                    <div className="public-meta-row game-mode-meta"><p>Last Updated: 12/11/2026</p></div>
+                    <div className="game-mode-sets" role="group" aria-label="Game mode sets">
+                        <button type="button" aria-pressed={!skirmesh} onClick={() => changeSet(false)}>
+                            All modes <span aria-hidden="true">{GAME_MODES.length}</span>
+                        </button>
+                        <button type="button" aria-pressed={skirmesh} onClick={() => changeSet(true)}>
+                            Skirmesh <span aria-hidden="true">{SKIRMESH_SET.length}</span>
+                        </button>
+                    </div>
                     <Tab.Container id="game-mode-tabs" activeKey={activeMode?.key ?? null} onSelect={setSelectedKey} transition={false}>
                         <Row className="public-tab-layout">
                             <Col lg={4} className="mb-4 mb-lg-0">
@@ -41,7 +65,7 @@ function Gametypes() {
                                             id="game-mode-search"
                                             type="search"
                                             className="form-control"
-                                            placeholder="Try Countdown or Sticky Bomb"
+                                            placeholder={skirmesh ? 'Try prop tags or target node' : 'Try Countdown or Sticky Bomb'}
                                             value={query}
                                             onChange={event => setQuery(event.target.value)}
                                             aria-describedby="game-mode-count"
@@ -62,7 +86,7 @@ function Gametypes() {
                                     </p>
                                 </div>
                                 {matches.length > 0 && (
-                                    <ListGroup className="list-gametypes public-tab-nav" aria-label="Game modes" aria-orientation="vertical">
+                                    <ListGroup key={skirmesh ? 'skirmesh' : 'all'} className="list-gametypes public-tab-nav" aria-label="Game modes" aria-orientation="vertical">
                                         {matches.map(({ name, key }) => (
                                             <ListGroup.Item key={key} action as="button" type="button" eventKey={key}>{name}</ListGroup.Item>
                                         ))}
@@ -72,7 +96,7 @@ function Gametypes() {
                             <Col lg={8}>
                                 <div className="public-tab-panel">
                                     {activeMode ? (
-                                        <Tab.Content>
+                                        <Tab.Content className={activeMode.briefing ? 'game-mode-skirmesh' : undefined}>
                                             {matches.map(({ key, content }) => (
                                                 <Tab.Pane key={key} eventKey={key} hidden={key !== activeMode.key}>
                                                     {content}
@@ -86,6 +110,7 @@ function Gametypes() {
                             </Col>
                         </Row>
                     </Tab.Container>
+                    <div className="public-meta-row game-mode-meta"><p>Updated <time dateTime="2026-12-19">December 19, 2026</time></p></div>
                 </Container>
             </section>
         </div>
@@ -1539,11 +1564,46 @@ function CompanionBriefing({ mode, number }) {
     );
 }
 
+function SkirmeshBriefing({ mode, number }) {
+    return (
+        <article className="skirmesh-briefing" aria-labelledby={mode.id + '-title'}>
+            <header>
+                <p className="skirmesh-kicker">Skirmesh · #{number} · {mode.kind}</p>
+                <h2 id={mode.id + '-title'}>{mode.name}</h2>
+                <p>{mode.copy}</p>
+                <div className="skirmesh-game-info"><strong>25 minutes</strong><span>{mode.area}</span></div>
+            </header>
+            <h3>How to play</h3>
+            <p>{mode.play}</p>
+            <h3>How to win</h3>
+            <p>{mode.win}</p>
+            <h3>Check-in and respawns</h3>
+            <p>{SKIRMESH_CHECK_IN}</p>
+            <p>{mode.respawn || SKIRMESH_RESPAWN}</p>
+            <details>
+                <summary>Referee setup</summary>
+                <dl>
+                    <div><dt>Check-in boxes</dt><dd>{mode.boxes} of 8</dd></div>
+                    <div><dt>Prop tags</dt><dd>{mode.tags} of 40</dd></div>
+                    <div><dt>Target nodes</dt><dd>{mode.targets} of 1</dd></div>
+                </dl>
+                <h3>Field layout</h3>
+                <p>{mode.setup}</p>
+                <h3>Before the round</h3>
+                <p>{SKIRMESH_CHECK}</p>
+                <h3>Reset</h3>
+                <p>{mode.reset}</p>
+            </details>
+        </article>
+    );
+}
+
 function searchable(value) {
     return value.toLowerCase().replace(/[.“”"’']/g, '').replace(/[-:]/g, ' ').trim();
 }
 
 const originalAliases = {
+    'Sticky Bomb': ['Skirmesh'],
     'Team Death Match': ['Elimination', 'One-Life TDM'],
     Countdown: ['Single Clock Countdown'],
     Detonation: ['Pool Filter Bomb', 'Exploding Pool Filter Game'],
@@ -1559,7 +1619,16 @@ const GAME_MODES = [
         content: <CompanionBriefing mode={mode} number={originalModes.length + index + 1} />,
         aliases: mode.aliases,
     })),
+    ...SKIRMESH_MODES.map((mode, index) => ({
+        id: mode.id, name: mode.name, key: '#mode-' + mode.id, briefing: true,
+        content: <SkirmeshBriefing mode={mode} number={originalModes.length + COMPANION_GAME_MODES.length + index + 1} />,
+        aliases: ['Skirmesh', mode.kind, mode.area, mode.copy, 'check-in boxes', 'wristbands', '25 minutes',
+            mode.tags ? 'prop tags' : '', mode.targets ? 'target node' : ''],
+    })),
 ].map(mode => ({ ...mode, searchText: searchable([mode.name, ...(mode.aliases || [])].join(' ')) }));
+
+// Open the new briefings first in this set. Sticky Bomb keeps its original rules and number.
+const SKIRMESH_SET = [...GAME_MODES.filter(mode => mode.briefing), GAME_MODES.find(mode => mode.id === 'sticky-bomb')];
 
 export const gameModeIds = new Set(GAME_MODES.map(mode => mode.id));
 export const gameModeNames = GAME_MODES.map(mode => mode.name).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
