@@ -1,5 +1,5 @@
 'use strict';
-const { createHash } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { HttpsError } = require('firebase-functions/v2/https');
 
 const hexKey = /^[a-f0-9]{64}$/;
@@ -77,8 +77,23 @@ function provider(config) {
   };
 }
 
+// The provider IDs stay in the private messaging log. Previously accepted
+// receipts predate the counter and represent exactly one accepted message.
+function summary(row, lastFour) {
+  if (row == null) return { status: 'unsent', lastFour, count: 0 };
+  const accepted = row.status === 'accepted';
+  const count = row.count ?? (accepted ? 1 : 0);
+  const acceptedAt = Number.isSafeInteger(row.acceptedAt) && row.acceptedAt > 0 ? row.acceptedAt : null;
+  if (!Number.isSafeInteger(count) || count < (accepted ? 1 : 0) || row.lastFour !== lastFour) throw uncertain();
+  return { status: accepted ? 'accepted' : 'pending', lastFour, count, acceptedAt };
+}
+
 async function sendPartyOrganizerText(request, { db, config, http = fetch }) {
-  const { date, partyKey, expectedPhone, expectedFirstName, expectedOrganizerToken } = request.data || {};
+  const { action = 'send', date, partyKey, expectedFirstName, expectedOrganizerToken, expectedCount } = request.data || {};
+  if (!['status', 'send', 'resend'].includes(action)) throw changed();
+  // Status requests omit expectedPhone so even the previous, send-only
+  // version will reject them before it could contact the messaging service.
+  const expectedPhone = action === 'status' ? request.data.lookupPhone : request.data?.expectedPhone;
   if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
       typeof partyKey !== 'string' || !hexKey.test(partyKey) || typeof expectedOrganizerToken !== 'string' || !hexKey.test(expectedOrganizerToken)) throw changed();
   const organizerToken = await currentChecklist(request, date, partyKey, db, http);
@@ -96,16 +111,46 @@ async function sendPartyOrganizerText(request, { db, config, http = fetch }) {
   const body = 'US Airsoft World: Hi ' + firstName + '! Your private ' + partyDate + ' party link: ' + organizerLink +
     '\nTap "Share guest invitation" to text families. For players already added, send their own link.' +
     '\nReply STOP to unsubscribe.';
-  const service = provider(config);
-  // Keep the original receipt key so template edits cannot resend a previously claimed text.
+  // Keep reading the original receipt so pre-upgrade texts are recognized.
   const originalChecklist = 'US Airsoft World: Hi ' + firstName + '! Here’s your private organizer checklist for your ' + partyDate +
     ' party: ' + organizerLink + '\nOpen it to add players and share their guest checklists. Please keep this link for yourself.';
-  const receipt = db.ref('_partyOrganizerTexts/' + partyKey + '/' + digest([phone, originalChecklist]));
+  const legacy = db.ref('_partyOrganizerTexts/' + partyKey + '/' + digest([phone, originalChecklist]));
+  // The same private link and phone stay together through title, headcount,
+  // time and spelling edits, while a different number or link starts fresh.
+  const bookingId = hexKey.test(matches[0].bookingId) ? matches[0].bookingId : partyKey;
+  const receipt = db.ref('_partyOrganizerTexts/' + bookingId + '/' + digest([phone, organizerToken]));
   const lastFour = phone.slice(-4);
-  const claimed = await receipt.transaction(current => current == null ? { status: 'pending', lastFour, startedAt: Date.now() } : undefined);
-  if (!claimed.committed) {
-    if (claimed.snapshot.val()?.status === 'accepted') return { status: 'accepted', lastFour };
-    throw uncertain();
+  const saved = (await receipt.get()).val();
+  const prior = saved ?? (await legacy.get()).val();
+  const current = summary(prior, lastFour);
+  if (action === 'status') return current;
+  const resend = action === 'resend';
+  if (current.status === 'pending') throw uncertain();
+  if (resend) {
+    if (current.status !== 'accepted' || expectedCount !== current.count) {
+      throw new HttpsError('aborted', 'Text history changed. Refresh the status before resending.');
+    }
+  } else if (current.status === 'accepted') {
+    return { ...current, alreadySent: true };
+  }
+  const service = provider(config);
+  const attempt = randomUUID();
+  const startedAt = Date.now();
+  const claimed = await receipt.transaction(row => {
+    // Firebase may call this with a cold local cache. Let it compare with
+    // the server before proceeding, and require our own reservation below.
+    if (row == null && saved != null) return null;
+    if (row != null && (saved == null || row.status !== 'accepted' || row.sid !== saved.sid ||
+        summary(row, lastFour).count !== current.count)) return undefined;
+    return { ...prior, status: 'pending', lastFour, count: current.count, startedAt, attempt };
+  });
+  if (!claimed.committed || claimed.snapshot.val()?.attempt !== attempt) throw uncertain();
+  async function settle(value) {
+    const result = await receipt.transaction(row => {
+      if (row == null) return null;
+      return row.attempt === attempt ? value : undefined;
+    });
+    if (!result.committed || (value && result.snapshot.val()?.sid !== value.sid)) throw uncertain();
   }
 
   // A timeout can occur after Twilio creates the message. Leave the reservation claimed
@@ -116,15 +161,19 @@ async function sendPartyOrganizerText(request, { db, config, http = fetch }) {
       signal: AbortSignal.timeout(10000), body: new URLSearchParams({ To: phone, Body: body, MessagingServiceSid: service.messagingServiceSid }) });
   } catch { throw uncertain(); }
   if (response.status >= 400 && response.status < 500 && response.status !== 408) {
-    await receipt.remove();
+    await settle(prior ?? null);
     throw new HttpsError('failed-precondition', 'The texting service declined the message. Check the organizer’s number and the USAW messaging account before trying again.');
   }
   const result = await response.json().catch(() => null);
   if (!response.ok || typeof result?.sid !== 'string' || !/^(?:SM|MM)[0-9a-f]{32}$/i.test(result.sid)) throw uncertain();
   try {
-    await receipt.set({ status: 'accepted', lastFour, sid: result.sid, acceptedAt: Date.now() });
+    const history = { ...prior?.history };
+    if (prior?.sid) history['send_' + current.count] = { sid: prior.sid, acceptedAt: current.acceptedAt };
+    const accepted = { status: 'accepted', lastFour, sid: result.sid, acceptedAt: Date.now(), count: current.count + 1,
+      ...(current.count > 0 && { history }) };
+    await settle(accepted);
+    return summary(accepted, lastFour);
   } catch { throw uncertain(); }
-  return { status: 'accepted', lastFour };
 }
 
 module.exports = { sendPartyOrganizerText };

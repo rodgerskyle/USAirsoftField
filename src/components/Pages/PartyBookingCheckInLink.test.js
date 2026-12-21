@@ -96,32 +96,92 @@ test('calendar staff can copy a separate private organizer checklist for a confi
   expect(screen.queryByRole('button',{name:/Copy guest checklist/})).toBeNull();
 });
 
-test('staff can text the confirmed organizer once using the saved booking contact', async () => {
-  const token = 'e'.repeat(64);
-  const contact = { organizerFirstName: 'Jamie', organizerPhone: '(530) 555-0123' };
+const token = 'e'.repeat(64);
+const record = { ...booking, organizerFirstName: 'Jamie', organizerPhone: '(530) 555-0123' };
+const unsent = { data: { status: 'unsent', lastFour: '0123', count: 0 } };
+const sent = count => ({ data: { status: 'accepted', lastFour: '0123', count, acceptedAt: Date.parse('2026-12-01T00:30:00Z') } });
+function openText(send, changed = false) {
   fetch.mockResolvedValueOnce(response({ group: { ...linked, organizerToken: token } }));
-  let finish;
-  const send = jest.fn(() => new Promise(resolve => { finish = resolve; }));
   const client = { ...firebase, sendPartyOrganizerText: () => send };
-  const record = { ...booking, ...contact };
-  const renderBooking = changed => <AuthUserContext.Provider value={{ uid: staff.uid, roles: { WAIVER: true } }}>
-    <PartyBookingCheckInLink firebase={client} booking={record} organizerContactChanged={changed} />
+  const show = dirty => <AuthUserContext.Provider value={{ uid: staff.uid, roles: { WAIVER: true } }}>
+    <PartyBookingCheckInLink firebase={client} booking={record} organizerContactChanged={dirty} />
   </AuthUserContext.Provider>;
-  const { rerender } = render(renderBooking(true));
-  expect(await screen.findByRole('button', { name: 'Text organizer link' })).toBeDisabled();
-  rerender(renderBooking(false));
-  const button = await screen.findByRole('button', { name: 'Text organizer link' });
-  expect(screen.getByText(/Recipient: Jamie.*0123/)).toBeVisible();
-  fireEvent.click(button);
-  fireEvent.click(button);
+  const rendered = render(show(changed));
+  return { ...rendered, edit: dirty => rendered.rerender(show(dirty)) };
+}
+
+test('opening the party never sends a text and a first send uses only saved contact details', async () => {
+  let finish;
+  const send = jest.fn().mockResolvedValueOnce(unsent).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const { edit } = openText(send, true);
+  expect(await screen.findByText(/No text recorded/)).toBeVisible();
   expect(send).toHaveBeenCalledTimes(1);
-  expect(send).toHaveBeenCalledWith({
-    date: linked.date, partyKey: new URL(fetch.mock.calls[0][0]).searchParams.get('partyKey'),
-    expectedPhone: '+15305550123', expectedFirstName: 'Jamie', expectedOrganizerToken: token,
-  });
-  await act(async () => finish({ data: { status: 'accepted', lastFour: '0123' } }));
-  expect(await screen.findByText(/Text accepted for Jamie.*0123/)).toBeVisible();
+  const details = { date: linked.date, partyKey: new URL(fetch.mock.calls[0][0]).searchParams.get('partyKey'),
+    expectedFirstName: 'Jamie', expectedOrganizerToken: token };
+  expect(send.mock.calls[0][0]).toEqual({ action: 'status', lookupPhone: '+15305550123', ...details });
+  const button = screen.getByRole('button', { name: 'Text organizer link' });
+  expect(button).toBeDisabled();
+  edit(false);
+  expect(screen.getByText(/Jamie.*0123/)).toBeVisible();
+  expect(button).toBeEnabled();
+  fireEvent.click(button);
+  fireEvent.click(button);
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenLastCalledWith({ action: 'send', expectedPhone: '+15305550123', ...details });
+  await act(async () => finish(sent(1)));
+  expect(await screen.findByText('1 text sent')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Text organizer link' })).toBeNull();
+});
+
+test('reopens historical receipts in Pacific time, cancels or confirms exactly one resend and displays the new count', async () => {
+  const send = jest.fn().mockResolvedValueOnce(sent(1)).mockResolvedValueOnce(sent(2));
+  const { edit } = openText(send);
+  const resend = await screen.findByRole('button', { name: 'Resend organizer link' });
+  expect(screen.getByText(/Last sent Nov 30, 2026.*4:30 PM/)).toBeVisible();
+  expect(screen.getByText(/Delivery is unconfirmed/)).toBeVisible();
+  fireEvent.click(resend);
+  expect(screen.getByText(/Send another copy.*Jamie.*0123/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel resend' }));
+  expect(send).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Resend organizer link' }));
+  edit(true);
+  expect(screen.queryByRole('button', { name: 'Confirm resend' })).toBeNull();
+  edit(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Resend organizer link' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm resend' }));
+  expect(await screen.findByText('2 texts sent')).toBeVisible();
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send.mock.calls[1][0]).toMatchObject({ action: 'resend', expectedCount: 1,
+    expectedPhone: '+15305550123', expectedFirstName: 'Jamie', expectedOrganizerToken: token });
+});
+
+test('uncertain history never enables texting and refresh recovers without sending', async () => {
+  const send = jest.fn().mockRejectedValueOnce(new Error('Network failure'))
+    .mockResolvedValueOnce({ data: { status: 'pending', count: 1, lastFour: '0123' } })
+    .mockResolvedValueOnce(sent(2));
+  openText(send);
+  expect(await screen.findByText(/Text history unavailable/)).toBeVisible();
   expect(screen.getByRole('button', { name: 'Text organizer link' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh text status' }));
+  expect(await screen.findByText(/Send pending or unconfirmed/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Text organizer link' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Resend organizer link' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh text status' }));
+  expect(await screen.findByText('2 texts sent')).toBeVisible();
+  expect(send.mock.calls.every(([request]) => request.action === 'status' && !request.expectedPhone)).toBe(true);
+});
+
+test('a stale confirmation blocks sending until staff refresh and review the newer receipt', async () => {
+  const send = jest.fn().mockResolvedValueOnce(sent(1)).mockRejectedValueOnce(new Error('Text history changed.'))
+    .mockResolvedValueOnce(sent(2));
+  openText(send);
+  fireEvent.click(await screen.findByRole('button', { name: 'Resend organizer link' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm resend' }));
+  expect(await screen.findByText('Text history changed.')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Text organizer link' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh text status' }));
+  expect(await screen.findByText('2 texts sent')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Confirm resend' })).toBeNull();
 });
 
 test('a booking without an organizer number still supports private copy and explains how to enable texting', async () => {

@@ -26,7 +26,10 @@ jest.mock('react-big-calendar', () => ({
 afterEach(() => jest.restoreAllMocks());
 
 const ref = {};
-const staff = { auth: { currentUser: { uid: 'fixture-staff' } }, calendar: () => ref, rentals: () => 'rentals', birthdayHolds: () => 'rentals/birthdayHolds' };
+const staff = {
+  auth: { currentUser: { uid: 'fixture-staff' } }, calendar: () => ref, rentals: () => 'rentals', birthdayHolds: () => 'rentals/birthdayHolds',
+  sendPartyOrganizerText: () => async () => ({ data: { status: 'unsent', lastFour: '0123', count: 0 } }),
+};
 const clone = value => JSON.parse(JSON.stringify(value));
 const openPage = (actor = { uid: 'fixture-staff', roles: { WAIVER: true } }) => render(<AuthUserContext.Provider value={actor}><HelmetProvider><MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><Birthday firebase={staff} /></MemoryRouter></HelmetProvider></AuthUserContext.Provider>);
 let records;
@@ -90,6 +93,14 @@ test('starts a booking from a date and saves the selected start and end times', 
   fireEvent.change(screen.getByLabelText('Group Name'), { target: { value: 'Saturday party' } });
   fireEvent.change(screen.getByLabelText('Organizer first name'), { target: { value: 'Jamie' } });
   fireEvent.change(screen.getByLabelText('Organizer mobile number'), { target: { value: '(530) 555-0140' } });
+  const creator = screen.getByLabelText(/Booked by \(staff name\)/i);
+  expect(creator).toBeRequired();
+  const create = screen.getByRole('button', { name: 'Create' });
+  expect(create).toBeDisabled();
+  fireEvent.change(creator, { target: { value: '   ' } });
+  expect(create).toBeDisabled();
+  fireEvent.change(creator, { target: { value: '  Alex R.  ' } });
+  expect(create).toBeEnabled();
   expect(screen.getByLabelText('Party type')).toHaveValue('airsoft');
   fireEvent.change(screen.getByLabelText('Party type'), { target: { value: 'nerf' } });
   const start = within(screen.getByRole('group', { name: 'Start time' }));
@@ -101,9 +112,11 @@ test('starts a booking from a date and saves the selected start and end times', 
   fireEvent.click(screen.getByRole('button', { name: 'Create' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   const [booking] = Object.values(records);
-  expect(booking).toMatchObject({ partyType: 'nerf', organizerFirstName: 'Jamie', organizerPhone: '(530) 555-0140' });
+  expect(booking).toMatchObject({ partyType: 'nerf', createdByName: 'Alex R.', organizerFirstName: 'Jamie', organizerPhone: '(530) 555-0140' });
   expect(screen.getByRole('button', { name: 'Saturday party' })).toHaveAttribute('title', 'Nerf · Saturday party');
   fireEvent.click(screen.getByRole('button', { name: 'Saturday party' }));
+  expect(screen.getByText('Booked by')).toHaveTextContent('Booked by Alex R.');
+  expect(screen.queryByLabelText(/Booked by \(staff name\)/i)).toBeNull();
   expect(screen.getByLabelText('Organizer first name')).toHaveValue('Jamie');
   expect(screen.getByLabelText('Organizer mobile number')).toHaveValue('(530) 555-0140');
   fireEvent.change(screen.getByLabelText('Organizer mobile number'), { target: { value: '530-555-0123' } });
@@ -112,16 +125,20 @@ test('starts a booking from a date and saves the selected start and end times', 
   fireEvent.click(screen.getByRole('button', { name: 'Update' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(records[0].bookingId).toBe(booking.bookingId);
-  expect(records[0]).toMatchObject({ partyType: 'airsoft', organizerPhone: '530-555-0123' });
+  expect(records[0]).toMatchObject({ partyType: 'airsoft', createdByName: 'Alex R.', organizerPhone: '530-555-0123' });
   expect(screen.getByRole('button', { name: 'Saturday party' })).toHaveAttribute('title', 'Airsoft · Saturday party');
   expect(new Date(booking.start)).toEqual(new Date('2026-12-12T21:20:00Z'));
   expect(new Date(booking.end)).toEqual(new Date('2026-12-12T23:40:00Z'));
+  fireEvent.click(screen.getByRole('button', { name: 'Add booking' }));
+  expect(screen.getByLabelText(/Booked by \(staff name\)/i)).toHaveValue('');
+  expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled();
 });
 
 test('retrying create after a lost acknowledgment keeps the original reservation', async () => {
   openPage();
   fireEvent.click(await screen.findByRole('button', { name: 'Select game-day slot' }));
   fireEvent.change(screen.getByLabelText('Group Name'), { target: { value: 'Fixture birthday' } });
+  fireEvent.change(screen.getByLabelText(/Booked by \(staff name\)/i), { target: { value: 'Taylor' } });
   loseAck = true;
   fireEvent.click(screen.getByRole('button', { name: 'Create' }));
   expect(await screen.findByText('Connection interrupted.')).toBeInTheDocument();
@@ -143,12 +160,14 @@ test('edits the selected saved booking, retries group refresh alone, and rejects
   });
   openPage();
   fireEvent.click(await screen.findByRole('button', { name: 'November party' }));
+  expect(screen.getByText('Staff name not recorded')).toBeVisible();
   expect(screen.getByLabelText('Party type')).toHaveValue('');
   fireEvent.change(screen.getByLabelText('Group Name'), { target: { value: 'Updated party' } });
   fireEvent.click(screen.getByRole('button', { name: 'Update' }));
   const retry = await screen.findByRole('button', { name: 'Retry group update' });
   expect(records[4]).toMatchObject({ title: 'Updated party', staffOnly: 'fixture', bookingId: booking.bookingId });
   expect(records[4]).not.toHaveProperty('partyType');
+  expect(records[4]).not.toHaveProperty('createdByName');
   expect(records[9].title).toBe('Other group');
   const writes = runTransaction.mock.calls.length;
   fireEvent.click(retry);
@@ -184,6 +203,7 @@ test('staff can create and copy a code immediately after saving, reopen it, and 
   openPage({ uid: 'fixture-staff', roles: { ADMIN: true } });
   fireEvent.click(await screen.findByRole('button', { name: 'Select game-day slot' }));
   fireEvent.change(screen.getByLabelText('Group Name'), { target: { value: 'Fixture birthday' } });
+  fireEvent.change(screen.getByLabelText(/Booked by \(staff name\)/i), { target: { value: 'Casey' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create' }));
   expect(await screen.findByRole('heading', { name: 'Party saved' })).toBeVisible();
   fireEvent.click(await screen.findByRole('button', { name: 'Create group code' }));
@@ -206,7 +226,7 @@ test('texting from the calendar requires current saved party details and contact
   openPage({ uid: 'fixture-staff', roles: { WAIVER: true } });
   fireEvent.click(await screen.findByRole('button', { name: booking.title }));
   const send = await screen.findByRole('button', { name: 'Text organizer link' });
-  expect(send).toBeEnabled();
+  await waitFor(() => expect(send).toBeEnabled());
   fireEvent.change(screen.getByLabelText('Group Name'), { target: { value: 'Different party' } });
   expect(send).toBeDisabled();
   fireEvent.change(screen.getByLabelText('Group Name'), { target: { value: booking.title } });

@@ -19,47 +19,102 @@ function CheckInLink({ date, partyKey }) {
   </a>;
 }
 
+const textTime = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Los_Angeles', month: 'short', day: 'numeric', year: 'numeric',
+  hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+});
+
 function OrganizerText({ firebase, uid, date, partyKey, token, booking, contactChanged }) {
-  const [state, setState] = useState('ready');
+  const [receipt, setReceipt] = useState(null);
+  const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  const sending = useRef(false);
+  const [confirming, setConfirming] = useState(false);
+  const operation = useRef(null);
   const phone = normalizeOrganizerPhone(booking.organizerPhone);
   const name = booking.organizerFirstName?.trim();
   const lastFour = phone?.slice(-4);
-  const ready = Boolean(phone && name && !contactChanged);
+  const ready = Boolean(phone && name);
+  const accepted = receipt?.status === 'accepted';
+  const pending = receipt?.status === 'pending';
+  const canSend = ready && !busy && !contactChanged && (accepted || receipt?.status === 'unsent');
 
-  async function send() {
-    if (!ready || sending.current || state === 'accepted') return;
-    sending.current = true;
-    setState('sending');
+  const run = useCallback(async (action, expectedCount) => {
+    if (operation.current || !phone || !name) return;
+    const key = {};
+    operation.current = key;
+    setBusy(action);
     setError('');
+    setConfirming(false);
     try {
-      if (firebase.auth.currentUser?.uid !== uid) throw new Error('Sign in again to text the organizer.');
+      if (firebase.auth.currentUser?.uid !== uid) throw new Error('Sign in again to see organizer texts.');
       const { data } = await firebase.sendPartyOrganizerText()({
-        date, partyKey, expectedPhone: phone, expectedFirstName: name, expectedOrganizerToken: token,
+        action, date, partyKey, expectedFirstName: name, expectedOrganizerToken: token,
+        // A status check must never be a valid send request, even during rollout.
+        ...(action === 'status' ? { lookupPhone: phone } : { expectedPhone: phone }),
+        ...(action === 'resend' && { expectedCount }),
       });
-      if (data?.status !== 'accepted' || data.lastFour !== lastFour) {
-        throw new Error('The texting service did not confirm the request. Check its status before trying again.');
+      if (operation.current !== key || firebase.auth.currentUser?.uid !== uid) return;
+      const sent = data?.status === 'accepted' && data.count > 0;
+      const unsent = data?.status === 'unsent' && data.count === 0;
+      const lookup = action === 'status' && (unsent || data?.status === 'pending');
+      if (data?.lastFour !== lastFour || !Number.isSafeInteger(data.count) || data.count < 0 ||
+          (!sent && !lookup) || (data.acceptedAt != null && !Number.isFinite(new Date(data.acceptedAt).getTime()))) {
+        throw new Error('Text status could not be verified. Refresh before sending another text.');
       }
-      setState('accepted');
+      setReceipt(data);
     } catch (failure) {
-      setState('ready');
-      setError(failure.code === 'functions/internal' || failure.code === 'functions/not-found'
-        ? 'Organizer texting is unavailable. Use Copy organizer link or try again later.'
-        : failure.message || 'Could not confirm the text request. Check the connection and try again.');
+      if (operation.current !== key) return;
+      setReceipt(null);
+      setError(action === 'status' ? 'Text history unavailable. Refresh to check before sending.' :
+        failure.code === 'functions/internal' || failure.code === 'functions/not-found'
+          ? 'Organizer texting is unavailable. Refresh the status before trying again.'
+          : failure.message || 'Could not confirm the text request. Refresh to check its status.');
     } finally {
-      sending.current = false;
+      if (operation.current === key) {
+        operation.current = null;
+        setBusy('');
+      }
     }
-  }
+  }, [firebase, uid, date, partyKey, token, phone, name, lastFour]);
 
-  return <div>
-    <button type="button" className="btn btn-primary" onClick={send} disabled={!ready || state !== 'ready'}>
-      {state === 'sending' ? 'Sending…' : 'Text organizer link'}
-    </button>
-    {contactChanged ? <p>Save the booking changes before texting.</p>
-      : !ready ? <p>Save the organizer’s first name and mobile number on this booking to text the private checklist.</p>
-      : <p role="status">{state === 'accepted' ? 'Text accepted for ' : 'Recipient: '}{name} · number ending in {lastFour}.</p>}
+  useEffect(() => {
+    run('status');
+    return () => { operation.current = null; };
+  }, [run]);
+  useEffect(() => { if (contactChanged) setConfirming(false); }, [contactChanged]);
+
+  return <div className="party-organizer-sms" role="group" aria-label="Organizer text">
+    <strong>Organizer text</strong>
+    {!ready ? <p>Save the organizer’s first name and mobile number on this booking to text the private checklist.</p> :
+      <div role="status" aria-live="polite">
+        <p>{name} · number ending in {lastFour}</p>
+        {busy === 'status' ? <p>Checking text history…</p> : <>
+          {receipt?.status === 'unsent' && <p>No text recorded for the saved booking, number and link.</p>}
+          {receipt?.count > 0 && <>
+            <p><strong>{receipt.count === 1 ? '1 text sent' : receipt.count + ' texts sent'}</strong>
+              {receipt.acceptedAt > 0 && <> · Last sent {textTime.format(receipt.acceptedAt)}</>}</p>
+            <small>The texting service accepted the message. Delivery is unconfirmed.</small>
+          </>}
+          {pending && <p><strong>Send pending or unconfirmed.</strong> Check the messaging log before trying again.</p>}
+        </>}
+      </div>}
+    {contactChanged && <p>Save the booking changes before texting.</p>}
     {error && <p role="alert">{error}</p>}
+    {confirming && canSend && accepted ?
+      <div role="group" aria-label="Confirm resend">
+        <p>Send another copy of the private link to {name} at the number ending in {lastFour}?</p>
+        <div className="party-code-row">
+          <button type="button" className="btn btn-primary" onClick={() => run('resend', receipt.count)}>Confirm resend</button>
+          <button type="button" className="btn btn-outline-secondary" onClick={() => setConfirming(false)}>Cancel resend</button>
+        </div>
+      </div> :
+      <div className="party-code-row">
+        <button type="button" className={'btn ' + (accepted ? 'btn-outline-primary' : 'btn-primary')}
+          disabled={!canSend} onClick={() => accepted ? setConfirming(true) : run('send')}>
+          {busy === 'send' || busy === 'resend' ? 'Sending…' : accepted ? 'Resend organizer link' : 'Text organizer link'}
+        </button>
+        {ready && <button type="button" className="btn btn-link" disabled={Boolean(busy)} onClick={() => run('status')}>Refresh text status</button>}
+      </div>}
   </div>;
 }
 
