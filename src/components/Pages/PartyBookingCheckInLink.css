@@ -15,3 +15,17 @@
 .party-code-row input[readonly] { background: var(--admin-surface); }
 .party-code-create { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
 .party-booking-code > a { margin-top: .65rem; }
+.party-organizer-sms {
+  display: grid;
+  gap: .5rem;
+  padding: .85rem;
+  background: var(--admin-surface);
+  border: 1px solid var(--admin-border);
+  border-radius: .5rem;
+  overflow-wrap: anywhere;
+}
+.party-organizer-sms p { margin: 0; }
+.party-organizer-sms [role="status"] { display: grid; gap: .25rem; }
+.party-organizer-sms small { font-size: .875rem; }
+.party-organizer-sms [aria-label="Confirm resend"] p { margin-bottom: .5rem; }
+.party-organizer-sms .btn-link { color: inherit; text-decoration: underline; }

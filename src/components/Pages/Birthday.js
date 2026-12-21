@@ -25,7 +25,7 @@ import { Add, Delete, Save } from '@mui/icons-material';
 import PartyBookingCheckInLink from './PartyBookingCheckInLink';
 import { requestStaffFieldTool } from '../constants/fieldStaffApi';
 import { isPartyType, partyTypeLabel } from '../constants/partyBookingKey';
-import { newPartyBookingId } from '../constants/partyCalendarRecords';
+import { newPartyBookingId, normalizePartyCreator } from '../constants/partyCalendarRecords';
 
 import { mutateCalendarWithBirthdayHold, recoverBirthdayCalendarChange, reviewBirthdayCalendarChange } from '../constants/calendarBirthdayHold';
 import AuthUserContext from '../session/context';
@@ -96,6 +96,7 @@ class Birthday extends Component {
             showDialog: false,
             editDialog: false,
             title: '',
+            createdByName: '',
             organizerFirstName: '',
             organizerPhone: '',
             size: '',
@@ -119,7 +120,7 @@ class Birthday extends Component {
         const closes = fieldDay.set({ hour: 20 }).toJSDate();
         this.setState({
             cancellationMessage: '', lastSaved: null, partyType: 'airsoft', start: opens, end: closes, startTimeHours: 6, startTimeMinutes: 0,
-            endTimeHours: 20, endTimeMinutes: 0, showDialog: true, saveError: '',
+            endTimeHours: 20, endTimeMinutes: 0, showDialog: true, saveError: '', createdByName: '',
         });
     }
 
@@ -186,6 +187,7 @@ class Birthday extends Component {
             organizerPhone: this.state.organizerPhone.trim() || null,
         };
         const values = { title, size, ...contact, ...(partyType && { partyType }), receipt, deposit, depositAmt, notes, start: start?.toJSON(), end: end?.toJSON() };
+        if (action === 'create') values.createdByName = this.state.createdByName;
         const changesRentalWindow = action === 'remove' || (savedBooking && (
             title.trim() !== savedBooking.title.trim() || Date.parse(values.start) !== Date.parse(savedBooking.start) ||
             Date.parse(values.end) !== Date.parse(savedBooking.end)
@@ -230,7 +232,7 @@ class Birthday extends Component {
         this.draftBookingId = null;
         this.setState({
             showDialog: false, editDialog: false, savedBooking: null, originalCalendar: null, saveError: '',
-            title: '', size: '', organizerFirstName: '', organizerPhone: '', partyType: 'airsoft', receipt: null, deposit: false, depositAmt: 0, notes: '',
+            title: '', size: '', createdByName: '', organizerFirstName: '', organizerPhone: '', partyType: 'airsoft', receipt: null, deposit: false, depositAmt: 0, notes: '',
             index: null, start: null, end: null,
             startTimeHours: '', startTimeMinutes: '', endTimeHours: '', endTimeMinutes: '',
         });
@@ -351,10 +353,12 @@ class Birthday extends Component {
     render() {
         const localizer = momentLocalizer(moment)
         const {
-            events, loading, showDialog, start, end, deposit,
+            events, loading, showDialog, start, end, deposit, createdByName,
             notes, editDialog, title, size, receipt, depositAmt, organizerFirstName, organizerPhone, savedBooking,
             startTimeHours, startTimeMinutes, endTimeHours, endTimeMinutes
         } = this.state
+        const validCreator = Boolean(normalizePartyCreator(createdByName));
+        const bookedBy = normalizePartyCreator(savedBooking?.createdByName);
         const bookingChanged = savedBooking && (
             organizerFirstName.trim() !== (savedBooking.organizerFirstName || '') ||
             organizerPhone.trim() !== (savedBooking.organizerPhone || '') ||
@@ -471,6 +475,15 @@ class Birthday extends Component {
                                         </Col>
                                     </Row>
                                     {organizerFields}
+                                    <Row className="mb-2">
+                                        <Col>
+                                            <TextField label="Booked by (staff name)" required fullWidth autoComplete="off"
+                                                value={createdByName} inputProps={{ maxLength: 80 }} disabled={this.state.saving}
+                                                error={Boolean(createdByName) && !validCreator}
+                                                helperText={createdByName && !validCreator ? 'Enter a staff name with at least one letter.' : 'Enter your name to create this booking.'}
+                                                onChange={event => this.setState({ createdByName: event.target.value })} />
+                                        </Col>
+                                    </Row>
                                     <Row className="row-notes-birthday">
                                         <Col>
                                             <TextField
@@ -515,7 +528,7 @@ class Birthday extends Component {
                                 </DialogContent>
                                 <DialogActions className="actions-create-birthday">
                                     <Col md={8}>
-                                        <Button disabled={this.state.saving} onClick={this.createEvent} type="button" variant="contained" color="primary"
+                                        <Button disabled={this.state.saving || !validCreator} onClick={this.createEvent} type="button" variant="contained" color="primary"
                                             endIcon={<Add />}>
                                             Create
                                         </Button>
@@ -538,6 +551,7 @@ class Birthday extends Component {
                                 </DialogTitle>
                                 <DialogContent className="content-create-birthday">
                                     {this.state.saveError && <p role="alert" className="alert alert-warning">{this.state.saveError}</p>}
+                                    <p className="text-break mb-2">{bookedBy ? <>Booked by <strong>{bookedBy}</strong></> : 'Staff name not recorded'}</p>
                                     {editDialog && (samePartyBooking(this.state.savedBooking, this.state.obj?.[this.state.index])
                                         ? <PartyBookingCheckInLink firebase={this.props.firebase} booking={savedBooking} organizerContactChanged={bookingChanged} />
                                         : <p role="status">The saved party changed. Reopen it on the calendar to manage its group code.</p>)}
