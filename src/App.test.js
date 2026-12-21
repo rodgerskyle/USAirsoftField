@@ -88,6 +88,29 @@ test.each([
   }
 });
 
+test('Missions is in both play menus and invites guests to sign in before opening any private results', async () => {
+  window.history.replaceState(null, '', '/missions');
+  const firebase = {
+    auth: { currentUser: null, onAuthStateChanged: notify => { notify(null); return () => {}; } },
+    onAuthUserListener: () => () => {},
+    emailOptMenu: () => jest.fn(),
+  };
+  try {
+    render(<FirebaseContext.Provider value={firebase}><HelmetProvider><App /></HelmetProvider></FirebaseContext.Provider>);
+    expect(await screen.findByRole('heading', { level: 1, name: 'My missions' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Sign in to view missions' })).toHaveAttribute('href', '/login?from=missions');
+    expect(screen.queryByRole('region', { name: 'Player missions' })).toBeNull();
+    const desktop = within(screen.getByRole('navigation', { name: 'Main navigation' }));
+    fireEvent.click(desktop.getByRole('button', { name: 'Play the field' }));
+    expect(desktop.getByRole('link', { name: 'My missions' })).toHaveAttribute('href', '/missions');
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+    const mobile = within(screen.getByRole('navigation', { name: 'Mobile navigation' }));
+    expect(mobile.getByRole('link', { name: 'My missions' })).toHaveAttribute('href', '/missions');
+  } finally {
+    window.history.replaceState(null, '', '/');
+  }
+});
+
 test.each(['/tech-work', '/tech-work/ipad'])('a customer can open the tech intake at %s without signing in', async path => {
   window.history.replaceState(null, '', path);
   const firebase = { auth: { currentUser: null }, onAuthUserListener: () => () => {}, emailOptMenu: () => jest.fn() };

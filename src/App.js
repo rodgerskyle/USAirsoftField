@@ -13,6 +13,7 @@ import AccountPage from './components/Pages/Account';
 import ProfileSettings from './components/Pages/Profilesettings';
 import Home from './components/Pages/home'
 import PlayerHub from './components/Pages/PlayerHub';
+import PlayerMissionsPage from './components/Pages/PlayerMissionsPage';
 import LivePolls from './components/Pages/LivePolls';
 import AnonymousSuggestions from './components/Pages/AnonymousSuggestions';
 import PlayerComparison from './components/Pages/PlayerComparison';
@@ -96,6 +97,7 @@ const App = () => (
       <Route path="/tech-work" element={<TechIntake />} />
       <Route path="/tech-work/ipad" element={<TechIntake kiosk />} />
       <Route path="/player-hub" element={<PlayerHub />} />
+      <Route path="/missions" element={<PlayerMissionsPage />} />
       <Route path="/player-comparison" element={<PlayerComparison />} />
       <Route path="/player-milestones/:id" element={<PlayerMilestones />} />
       <Route path="/group-check-in" element={<GroupCheckIn />} />

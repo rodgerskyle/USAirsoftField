@@ -111,6 +111,8 @@ class SignInFormBase extends Component {
             this.props.history.replace(desk || rental);
           } else if (userObject.roles && !!userObject.roles[ROLES.WAIVER]) {
             this.props.history.push("/dashboard");
+          } else if (new URLSearchParams(this.props.router.location.search).get('from') === 'missions') {
+            this.props.history.replace('/missions');
           } else {
             const team = new URLSearchParams(this.props.router.location.search).get('team');
             this.props.history.push(team ? `/jointeam?${new URLSearchParams({ team })}` : "/");

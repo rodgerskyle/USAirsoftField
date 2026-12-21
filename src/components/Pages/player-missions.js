@@ -50,7 +50,7 @@ function missionData(data) {
   const snapshot = data.skirmesh;
   const at = typeof snapshot?.updatedAt === 'string' ? Date.parse(snapshot.updatedAt) : NaN;
   const stats = Number.isFinite(at) && at > 0 && at <= Date.now() ? snapshot : null;
-  return { start, end, days, tasks, stats };
+  return { start, end, days, tasks, stats, objectives: data.objectiveProgress };
 }
 
 function add(parent, tag, style, text) {
@@ -129,6 +129,64 @@ function drawWeek(parent, { days, start }) {
   });
 }
 
+function drawObjectives(parent, { objectives, start, end }, setupUrl, gamesUrl) {
+  const block = add(parent, 'section', 'objectives');
+  const header = add(block, 'div', 'row');
+  add(header, 'h3', 'section-title', 'Skirmesh game progress');
+  const state = objectives?.status;
+  if (state === 'unlinked' || state === 'review') {
+    const review = state === 'review';
+    add(block, 'p', 'desc', review
+      ? 'Confirm your callsign to see your reviewed Skirmesh games.'
+      : 'Link your Skirmesh callsign to track objectives and assists in reviewed USAW games.');
+    if (setupUrl) add(block, 'a', 'link', review ? 'Review my callsign' : 'Link my callsign').href = setupUrl;
+    else add(block, 'p', 'note', 'Ask field staff for help with your callsign.');
+    return;
+  }
+  if (state !== 'linked' || ![objectives.daily, objectives.weekly, objectives.games].every(valid) ||
+      objectives.daily > objectives.weekly || (!objectives.games && objectives.weekly)) {
+    add(block, 'p', 'desc', 'Skirmesh results are temporarily unavailable. Refresh to try again.');
+    return;
+  }
+  if (gamesUrl) add(header, 'a', 'link', 'My Skirmesh games').href = gamesUrl;
+  const { games, daily, weekly, runs } = objectives;
+  add(block, 'p', 'desc', games
+    ? games + (games === 1 ? ' game reviewed' : ' games reviewed') + ' this week. New results appear after staff review.'
+    : 'No reviewed games this week. Check in at USAW and register your band before each Skirmesh game.');
+  const goals = add(block, 'div', 'challenges');
+  for (const [period, title, count, target] of [
+    ['Today', 'Complete an objective', daily, 1],
+    ['This week', 'Complete or assist on 5 objectives', weekly, 5],
+  ]) {
+    const goal = add(goals, 'div', 'objective');
+    const row = add(goal, 'div', 'row');
+    add(row, 'strong', 'label', period);
+    add(row, 'span', count >= target ? 'complete' : 'count', count + ' / ' + target + (count >= target ? ' · Complete' : ''));
+    add(goal, 'p', 'name', title);
+    meter(goal, title, count, target);
+  }
+  // A checkpoint task does not establish that the player completed the entire mission.
+  const recent = Array.isArray(runs) ? runs.filter(run =>
+    typeof run?.name === 'string' && run.name.trim() && typeof run.day === 'string' &&
+    stamp(run.day) >= start && stamp(run.day) <= end && isoDay(stamp(run.day)) === run.day &&
+    [run.started, run.tasks, run.completed, run.failed].every(valid)
+  ).slice(0, Math.min(games, 5)) : [];
+  if (!recent.length) return;
+  add(block, 'h4', 'runs-title', 'Recent missions this week');
+  const list = add(block, 'ol', 'runs');
+  for (const run of recent) {
+    const item = add(list, 'li', 'run');
+    const line = add(item, 'div', 'row');
+    add(line, 'strong', 'name', run.name);
+    add(line, 'span', 'label', calendar.format(stamp(run.day)));
+    const results = add(item, 'div', 'results');
+    for (const [label, value] of [['Started', run.started], ['Tasks', run.tasks], ['Finished', run.completed], ['Failed', run.failed]]) {
+      const metric = add(results, 'span', 'metric', label);
+      add(metric, 'strong', label === 'Finished' && value ? 'complete' : 'count', String(value));
+    }
+  }
+}
+
 function drawPreviews(parent, stats) {
   const block = add(parent, 'div', 'previews');
   add(block, 'h3', 'section-title', 'Skirmesh patch previews');
@@ -151,7 +209,7 @@ function drawPreviews(parent, stats) {
     : 'Your progress will appear when Skirmesh verifies your field stats.');
 }
 
-function draw(parent, model, reportsUrl) {
+function draw(parent, model, reportsUrl, skirmeshUrl, skirmeshReportsUrl) {
   const board = add(parent, 'div', 'board');
   drawDay(board, model);
   drawWeek(board, model);
@@ -160,18 +218,19 @@ function draw(parent, model, reportsUrl) {
     add(caption, 'p', 'pending', 'Some scores are still being verified. Refresh after staff review.');
   }
   add(caption, 'p', 'note', 'Only verified USAW rounds count. Bonus credits don’t count as rounds. Daily missions reset at midnight Pacific and the week starts Monday.');
-  add(caption, 'a', 'link', 'View battle reports →').href = reportsUrl;
+  add(caption, 'a', 'link', 'View battle reports').href = reportsUrl;
+  drawObjectives(parent, model, skirmeshUrl, skirmeshReportsUrl);
   drawPreviews(parent, model.stats);
 }
 
-export function mountPlayerMissions(root, { read, isCurrent, reportsUrl, expanded = false }) {
+export function mountPlayerMissions(root, { read, isCurrent, reportsUrl, skirmeshUrl, skirmeshReportsUrl, expanded = false }) {
   let open = expanded, disposed = false, active = null, lastRead = 0, visibleDay = null;
   const card = add(root, 'section', 'card');
   card.setAttribute('aria-label', 'Player missions');
   const header = add(card, 'div', 'header');
   const intro = add(header, 'div', 'intro');
   add(intro, 'h2', 'title', 'Daily missions');
-  add(intro, 'p', 'subtitle', 'Track your rounds, weekly challenge and Skirmesh patches.');
+  add(intro, 'p', 'subtitle', 'Track your rounds, weekly challenge and Skirmesh objectives.');
   const controls = add(header, 'div', 'controls');
   const toggle = expanded ? null : button(controls, 'View missions', () => setOpen(!open));
   const refresh = button(controls, 'Refresh', load);
@@ -230,7 +289,7 @@ export function mountPlayerMissions(root, { read, isCurrent, reportsUrl, expande
       const model = missionData(data);
       if (!model) { fail(false); return; }
       const view = document.createDocumentFragment();
-      draw(view, model, reportsUrl);
+      draw(view, model, reportsUrl, skirmeshUrl, skirmeshReportsUrl);
       body.replaceChildren(view);
       visibleDay = data.date;
       statusText.textContent = '';

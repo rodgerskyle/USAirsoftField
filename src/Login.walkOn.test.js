@@ -90,6 +90,12 @@ test.each([
   await waitFor(() => expect(screen.getByLabelText('Current route').textContent).toBe(expected));
 });
 
+test.each([[{}, '/missions'], [{ WAIVER: true }, '/dashboard']])('Missions sign-in keeps the correct player or desk destination (%o)', async (roles, expected) => {
+  renderRoute('/login?from=missions', roles);
+  await signIn();
+  await waitFor(() => expect(screen.getByLabelText('Current route').textContent).toBe(expected));
+});
+
 test('an invalid walk-on id or external return target cannot change the sign-in destination', async () => {
   renderRoute('/login?walkOn=malformed&date=' + date + '&returnTo=https://example.test', { ADMIN: true });
   await signIn();
