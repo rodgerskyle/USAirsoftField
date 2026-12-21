@@ -67,10 +67,10 @@
 .usaw-pm-card .usaw-pm-message { color: #ecf4ff; padding: var(--pm-pad); border-top: 1px solid var(--pm-line); }
 .usaw-pm-card .usaw-pm-message:empty { display: none; }
 .usaw-pm-card .usaw-pm-board { display: grid; border-top: 1px solid var(--pm-line); }
-.usaw-pm-card .usaw-pm-daily, .usaw-pm-card .usaw-pm-week, .usaw-pm-card .usaw-pm-previews {
+.usaw-pm-card .usaw-pm-daily, .usaw-pm-card .usaw-pm-week, .usaw-pm-card .usaw-pm-career {
   padding: 21px var(--pm-pad); min-width: 0;
 }
-.usaw-pm-card .usaw-pm-label, .usaw-pm-card .usaw-pm-preview-state {
+.usaw-pm-card .usaw-pm-label {
   display: block; font-size: .75rem; color: var(--pm-blue); font-weight: 800; letter-spacing: .09em;
   line-height: 1.4; text-transform: uppercase;
 }
@@ -155,7 +155,8 @@
 @container (max-width: 320px) {
   .usaw-pm-card .usaw-pm-results { grid-template-columns: repeat(2, minmax(0,1fr)); }
 }
-.usaw-pm-card .usaw-pm-patches { display: grid; gap: 12px; margin-block: 16px 10px; }
+.usaw-pm-card .usaw-pm-history + .usaw-pm-career { border-top: 1px solid var(--pm-line); }
+.usaw-pm-card .usaw-pm-patches { display: grid; gap: 12px; margin-block: 16px 12px; }
 .usaw-pm-card .usaw-pm-patch {
   display: flex; align-items: center; gap: 14px; min-width: 0;
   border: 1px solid var(--pm-line); border-radius: 12px; padding: 15px;
@@ -164,8 +165,15 @@
 .usaw-pm-card .usaw-pm-patch[data-metric="captures"] { --pm-accent: #ffda75; }
 .usaw-pm-card .usaw-pm-patch[data-metric="propRecoveries"] { --pm-accent: #83e3c3; }
 .usaw-pm-card .usaw-pm-patch svg { width: 5.2rem; height: auto; max-width: 32%; flex: none; }
-.usaw-pm-card .usaw-pm-patch-copy { flex: 1; }
-.usaw-pm-card .usaw-pm-preview-state { font-size: .69rem; margin-top: 9px; color: var(--pm-accent, var(--pm-blue)); }
+.usaw-pm-card .usaw-pm-patch-copy { flex: 1; min-width: 0; }
+.usaw-pm-card .usaw-pm-patch-state {
+  display: block; font-size: .83rem; font-weight: 750; margin-top: 9px; color: var(--pm-accent, var(--pm-blue));
+}
+.usaw-pm-card .usaw-pm-patch[data-earned] {
+  --pm-accent: var(--pm-done);
+  border-color: #488a7d; box-shadow: inset 0 -3px 0 #2e7e69;
+}
+.usaw-pm-card .usaw-pm-patch[data-earned] .usaw-pm-patch-state::before { content: '✓ '; }
 @container (min-width: 600px) {
   .usaw-pm-card .usaw-pm-patches { grid-template-columns: repeat(3,minmax(0,1fr)); }
   .usaw-pm-card .usaw-pm-patch {

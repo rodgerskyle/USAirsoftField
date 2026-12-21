@@ -108,7 +108,7 @@ function reviewSummary({awards,eligible,modes,reviewed,reviewedAt,modeId,matches
     (reportOnly ? '' : ' · Highest impact across both teams') + '</p>' +
     (patches.length ? '<ul class="sg-list">' + patches.map(p => '<li><b>' + e(p.callSign) + '</b><span>' +
       p.patches.map(key => e(titles.get(key) || key)).join(' · ') + '</span></li>').join('') + '</ul>' : '') +
-    '<p>Automatic awards are off. This review gives no points, patches or badges.</p>' +
+    '<p>Saving verified player reports can unlock Skirmesh career patches. Match points, mode patches and Battle Badges stay separate.</p>' +
     (reviewed ? '<p>Only checked USAW matches received private reports.</p>' :
       sharing.length ? '<h4>Saving shares private reports with</h4>' +
       '<ul class="sg-list">' + sharing.map(m => '<li><b>' + e(m.playerName) + '</b><span>' +

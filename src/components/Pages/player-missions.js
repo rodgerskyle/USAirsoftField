@@ -7,15 +7,15 @@ const calendar = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'sho
 const updated = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/Los_Angeles', dateStyle: 'medium', timeStyle: 'short',
 });
+const awardDate = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', dateStyle: 'medium' });
 const today = () => fieldClock.format(new Date());
 const dayMs = 86400000;
 const stamp = date => Date.parse(date + 'T12:00:00Z');
 const isoDay = time => new Date(time).toISOString().slice(0, 10);
 const valid = n => Number.isSafeInteger(n) && n >= 0;
 
-// These designs intentionally live outside the award catalogs. A verified career
-// total can show progress, but reaching the preview target never grants a patch.
-const previews = [
+// The counters describe progress. Only the saved USAW award supplies an earned date.
+const careerGoals = [
   ['captures', 'Standard Bearer', 5, 'Capture 5 objectives'],
   ['assists', 'Force Multiplier', 10, 'Record 10 assists'],
   ['propRecoveries', 'Salvage Crew', 3, 'Recover 3 props'],
@@ -55,7 +55,7 @@ function missionData(data, previous) {
   const snapshot = data.skirmesh;
   const at = typeof snapshot?.updatedAt === 'string' ? Date.parse(snapshot.updatedAt) : NaN;
   const stats = Number.isFinite(at) && at > 0 && at <= Date.now() ? snapshot : null;
-  return { start, end, days, tasks, stats, previous, objectives: data.objectiveProgress };
+  return { start, end, days, tasks, stats, previous, objectives: data.objectiveProgress, careerPatches: data.careerPatches };
 }
 
 function add(parent, tag, style, text) {
@@ -249,26 +249,67 @@ function drawObjectives(parent, { objectives, start, end, previous }, setupUrl, 
   }
 }
 
-function drawPreviews(parent, stats) {
-  const block = add(parent, 'div', 'previews');
-  add(block, 'h3', 'section-title', 'Skirmesh patch previews');
-  add(block, 'p', 'desc', 'Career goals at US Airsoft World. Patches aren’t being awarded yet.');
+function verifiedDate(value) {
+  if (typeof value !== 'string') return null;
+  const time = Date.parse(value);
+  if (!Number.isFinite(time) || time <= 0 || time > Date.now()) return null;
+  const iso = new Date(time).toISOString();
+  return iso === value || iso.replace('.000Z', 'Z') === value ? time : null;
+}
+
+function drawCareerPatches(parent, { stats, objectives, careerPatches }, setupUrl, gamesUrl) {
+  const block = add(parent, 'section', 'career');
+  const header = add(block, 'div', 'row');
+  add(header, 'h3', 'section-title', 'Skirmesh career patches');
+  add(block, 'p', 'desc', 'Your verified USAW stats carry over each week. Patches unlock automatically the first time you reach each goal.');
   const grid = add(block, 'div', 'patches');
-  for (const [key, name, target, hint] of previews) {
+  let earned = 0, missing = 0, pending = false;
+  for (const [key, name, target, hint] of careerGoals) {
     const patch = add(grid, 'div', 'patch');
     patch.dataset.metric = key;
     patch.append(missionInsignia(key));
     const copy = add(patch, 'div', 'patch-copy');
     add(copy, 'strong', 'name', name);
-    add(copy, 'span', 'desc', hint);
     const value = stats?.[key];
     const known = valid(value);
-    add(copy, 'span', 'preview-state', known ? value + ' / ' + target + (value >= target ? ' · Target met' : '') : 'Awaiting data');
-    meter(copy, name, value, target);
+    const at = verifiedDate(careerPatches?.earned?.[key]);
+    add(copy, 'span', 'desc', at && known ? hint + ' · ' + value + ' total' : hint);
+    if (at) {
+      earned++;
+      patch.dataset.earned = 'true';
+      const date = add(copy, 'time', 'patch-state', 'Earned ' + awardDate.format(at));
+      date.dateTime = new Date(at).toISOString();
+    } else if (known) {
+      const next = value >= target ? 'Goal met' : (target - value) + ' to go';
+      if (value >= target) pending = true;
+      add(copy, 'span', 'patch-state', value + ' / ' + target + ' · ' + next);
+      meter(copy, name, value, target);
+    } else {
+      missing++;
+      if (stats) add(copy, 'span', 'patch-state', 'Count unavailable');
+    }
   }
-  add(block, 'p', 'note', stats
-    ? 'Verified Skirmesh totals as of ' + updated.format(new Date(stats.updatedAt)) + ' PT.'
-    : 'Your progress will appear when Skirmesh verifies your field stats.');
+  if (earned) add(header, 'span', 'complete', earned + ' of ' + careerGoals.length + ' earned');
+  const games = careerPatches?.reviewedGames;
+  if (stats) {
+    const source = valid(games) && games ? games + (games === 1 ? ' reviewed game' : ' reviewed games') : 'Verified field stats';
+    add(block, 'p', 'note', source + ' · Updated ' + updated.format(new Date(stats.updatedAt)) + ' PT');
+  }
+  if (!careerPatches) {
+    add(block, 'p', 'pending', 'Patch records are temporarily unavailable. Refresh to try again.');
+  } else if (pending) {
+    add(block, 'p', 'note', 'Refresh to check for newly earned patches. If a patch is missing, ask field staff to check your results.');
+  } else if (missing && (objectives?.status === 'unlinked' || objectives?.status === 'review')) {
+    const review = objectives.status === 'review';
+    add(block, 'p', 'note', 'Use the callsign you played under so field staff can verify your games.');
+    if (setupUrl) add(block, 'a', 'link', review ? 'Review my callsign' : 'Link my callsign').href = setupUrl;
+    else add(block, 'p', 'note', 'Ask field staff to check your callsign.');
+  } else if (missing && !stats && games === 0 && objectives?.status === 'linked') {
+    add(block, 'p', 'note', 'No reviewed games yet. Register your wristband before each game. Your counts appear after staff review.');
+  } else if (missing) {
+    add(block, 'p', 'note', 'Refresh to check for missing counts. Ask staff to verify your report if a result is still missing.');
+    if (gamesUrl && games > 0) add(block, 'a', 'link', 'My Skirmesh games').href = gamesUrl;
+  }
 }
 
 function draw(parent, model, reportsUrl, skirmeshUrl, skirmeshReportsUrl) {
@@ -285,7 +326,7 @@ function draw(parent, model, reportsUrl, skirmeshUrl, skirmeshReportsUrl) {
   drawObjectives(parent, model, skirmeshUrl, skirmeshReportsUrl);
   if (!model.previous) {
     drawHistory(parent, model);
-    drawPreviews(parent, model.stats);
+    drawCareerPatches(parent, model, skirmeshUrl, skirmeshReportsUrl);
   }
 }
 
