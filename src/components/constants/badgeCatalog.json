@@ -392,5 +392,32 @@
     "description": "Earned by USAW members for every 100 referee-recorded knife kills in airsoft games.",
     "knifeKills": 100,
     "repeatEvery": 100
+  },
+  {
+    "id": "skirmesh-standard-bearer",
+    "name": "Standard Bearer",
+    "metric": "captures",
+    "target": 5,
+    "description": "Capture 5 objectives in Skirmesh games at US Airsoft World.",
+    "label": "SKIRMESH CAREER",
+    "automaticAward": true
+  },
+  {
+    "id": "skirmesh-force-multiplier",
+    "name": "Force Multiplier",
+    "metric": "assists",
+    "target": 10,
+    "description": "Record 10 assists in Skirmesh games at US Airsoft World.",
+    "label": "SKIRMESH CAREER",
+    "automaticAward": true
+  },
+  {
+    "id": "skirmesh-salvage-crew",
+    "name": "Salvage Crew",
+    "metric": "propRecoveries",
+    "target": 3,
+    "description": "Recover 3 props in Skirmesh games at US Airsoft World.",
+    "label": "SKIRMESH CAREER",
+    "automaticAward": true
   }
 ]
