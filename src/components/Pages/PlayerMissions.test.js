@@ -53,6 +53,29 @@ test('requests the previous week only on demand and with the current player toke
   });
 });
 
+test('renders member objectives, Companion patch art and personal awards from the same signed-in read', async () => {
+  const date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Los_Angeles' }).format(new Date());
+  const end = Date.parse(date + 'T12:00:00Z');
+  const offset = (new Date(end).getUTCDay() + 6) % 7;
+  const days = Array.from({ length: offset + 1 }, (_, i) => ({
+    date: new Date(end - (offset - i) * 86400000).toISOString().slice(0, 10), rounds: 0, wins: 0,
+  }));
+  const data = {
+    date, weekStart: days[0].date, days,
+    objectiveProgress: { status: 'linked', daily: 3, weekly: 3, games: 1 },
+    roundMissions: [{ day: date, modeId: 'skirmesh-gridlock', gameId: 917, progress: '3 captures', completed: true, mvp: false }],
+  };
+  global.fetch.mockResolvedValue({ ok: true, json: async () => data });
+  mountPlayerMissions.mockImplementationOnce(jest.requireActual('./player-missions').mountPlayerMissions);
+  const { findByText } = render(<PlayerMissions auth={auth} uid={player.uid} expanded />);
+  const mode = (await findByText('Gridlock')).closest('details');
+  expect(mode.querySelector('summary img')).toHaveAttribute('src', 'https://app.usairsoftfield.com/assets/badges/skirmesh-gridlock.webp');
+  expect(mode).toHaveTextContent('Game #917');
+  expect(mode).toHaveTextContent('Battle Badge earned');
+  expect(mode).not.toHaveTextContent('MVP patch earned');
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+});
+
 test('the reports link targets the signed-in player’s reports panel without a page change', () => {
   const { container } = render(<>{panel()}<PlayerBattleReports auth={auth} uid={player.uid} /></>);
   expect(container.querySelector(options().reportsUrl)).toHaveAccessibleName('Battle reports');

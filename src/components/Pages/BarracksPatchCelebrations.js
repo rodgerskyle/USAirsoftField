@@ -97,7 +97,7 @@ export function PatchCard({ award }) {
                 {award.imageUrl && <img src={award.imageUrl} alt="" />}
             </div>
             <div className="field-barracks-award-copy">
-                <p>{award.kind === 'battle' ? 'Game MVP' : 'Patch awarded'}</p>
+                <p>{award.headline || (award.kind === 'battle' ? 'Game MVP' : 'Patch awarded')}</p>
                 <h2>{award.playerName}</h2>
                 <strong>{award.patchName}</strong>
             </div>

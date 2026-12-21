@@ -1,6 +1,7 @@
 // Shared by Field Companion and Player Hub. All progress comes from the signed-in
 // player's read-only mission response. No client-side award or score mutations.
 import { missionInsignia } from './mission-insignia.js';
+import { SKIRMESH_ROUND_MISSIONS } from './skirmesh-round-rules.js';
 
 const fieldClock = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Los_Angeles' });
 const calendar = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
@@ -55,7 +56,8 @@ function missionData(data, previous) {
   const snapshot = data.skirmesh;
   const at = typeof snapshot?.updatedAt === 'string' ? Date.parse(snapshot.updatedAt) : NaN;
   const stats = Number.isFinite(at) && at > 0 && at <= Date.now() ? snapshot : null;
-  return { start, end, days, tasks, stats, previous, objectives: data.objectiveProgress, careerPatches: data.careerPatches };
+  return { start, end, days, tasks, stats, previous, objectives: data.objectiveProgress,
+    roundMissions: data.roundMissions, careerPatches: data.careerPatches };
 }
 
 function add(parent, tag, style, text) {
@@ -249,6 +251,76 @@ function drawObjectives(parent, { objectives, start, end, previous }, setupUrl, 
   }
 }
 
+// Only a verified per-game result can establish a finish or an MVP.
+// Daily goals, lifetime totals and the progress text cannot confer either award.
+function roundResults({ objectives, roundMissions, start, end }) {
+  if (objectives?.status !== 'linked' || !Array.isArray(roundMissions)) return [];
+  const games = new Map();
+  for (const row of roundMissions) {
+    if (!valid(row?.gameId) || !row.gameId || typeof row.day !== 'string' ||
+        !SKIRMESH_ROUND_MISSIONS.some(mode => mode.id === row.modeId) ||
+        typeof row.completed !== 'boolean' || typeof row.mvp !== 'boolean' ||
+        typeof row.progress !== 'string' || !row.progress.trim() || row.progress.length > 180) continue;
+    const at = stamp(row.day);
+    if (!(at >= start && at <= end) || isoDay(at) !== row.day) continue;
+    // Conflicting copies of a game must never produce two awards.
+    games.set(row.gameId, games.has(row.gameId) ? null : row);
+  }
+  return [...games.values()].filter(Boolean).sort((a, b) => stamp(b.day) - stamp(a.day) || b.gameId - a.gameId);
+}
+
+function drawRoundMissions(parent, model, assetOrigin) {
+  const block = add(parent, 'section', 'round-missions');
+  const header = add(block, 'div', 'row');
+  add(header, 'h3', 'section-title', 'Skirmesh member missions');
+  add(header, 'span', 'label', model.previous ? 'Last week' : 'This week');
+  add(block, 'p', 'desc', 'Check in on the USAW roster as an active member. Confirm your exact Skirmesh callsign and tap your wristband at spawn before each game.');
+  add(block, 'p', 'desc', 'Complete a mission in one game to earn a Battle Badge automatically after verification. Open a mode for MVP rules and your results.');
+  const results = roundResults(model);
+  const list = add(block, 'div', 'modes');
+  for (const mode of SKIRMESH_ROUND_MISSIONS) {
+    const rounds = results.filter(game => game.modeId === mode.id);
+    const panel = add(list, 'details', 'mode');
+    const summary = add(panel, 'summary', 'mode-summary');
+    const art = add(summary, 'img', 'mode-art');
+    art.alt = '';
+    art.width = art.height = 56;
+    art.loading = 'lazy';
+    art.decoding = 'async';
+    art.src = assetOrigin + '/assets/badges/' + mode.id + '.webp';
+    const copy = add(summary, 'span', 'mode-copy');
+    add(copy, 'strong', 'name', mode.name);
+    add(copy, 'span', 'desc', mode.mission);
+    if (rounds.length) {
+      const labels = [rounds.length + (rounds.length === 1 ? ' game' : ' games')];
+      if (rounds.some(game => game.completed)) labels.push('Battle Badge');
+      if (rounds.some(game => game.mvp)) labels.push('MVP patch');
+      add(copy, 'span', labels.length > 1 ? 'complete' : 'count', labels.join(' · '));
+    }
+    const detail = add(panel, 'div', 'mode-body');
+    add(detail, 'strong', 'label', 'MVP patch');
+    add(detail, 'p', 'desc', mode.mvp);
+    add(detail, 'p', 'note', 'The highest positive score among eligible members earns the patch. Tied leaders each earn one.');
+    if (!rounds.length) {
+      if (Array.isArray(model.roundMissions) && model.objectives?.status === 'linked') {
+        add(detail, 'p', 'note', 'No verified results for this mode ' + (model.previous ? 'last week.' : 'this week.'));
+      }
+      continue;
+    }
+    const games = add(detail, 'ol', 'mode-games');
+    for (const game of rounds) {
+      const item = add(games, 'li', 'mode-game');
+      const row = add(item, 'div', 'row');
+      add(row, 'time', 'count', calendar.format(stamp(game.day)) + ' · Game #' + game.gameId).dateTime = game.day;
+      const earned = [];
+      if (game.completed) earned.push('Battle Badge earned');
+      if (game.mvp) earned.push('MVP patch earned');
+      if (earned.length) add(row, 'strong', 'complete', earned.join(' · '));
+      add(item, 'p', 'desc', game.progress);
+    }
+  }
+}
+
 function verifiedDate(value) {
   if (typeof value !== 'string') return null;
   const time = Date.parse(value);
@@ -312,7 +384,7 @@ function drawCareerPatches(parent, { stats, objectives, careerPatches }, setupUr
   }
 }
 
-function draw(parent, model, reportsUrl, skirmeshUrl, skirmeshReportsUrl) {
+function draw(parent, model, reportsUrl, skirmeshUrl, skirmeshReportsUrl, assetOrigin) {
   const board = add(parent, 'div', 'board');
   if (model.previous) drawHistory(board, model);
   else drawDay(board, model);
@@ -324,13 +396,14 @@ function draw(parent, model, reportsUrl, skirmeshUrl, skirmeshReportsUrl) {
   add(caption, 'p', 'note', 'Only verified USAW rounds count. Bonus credits don’t count as rounds. Daily missions reset at midnight Pacific and the week starts Monday.');
   add(caption, 'a', 'link', 'View battle reports').href = reportsUrl;
   drawObjectives(parent, model, skirmeshUrl, skirmeshReportsUrl);
+  drawRoundMissions(parent, model, assetOrigin);
   if (!model.previous) {
     drawHistory(parent, model);
     drawCareerPatches(parent, model, skirmeshUrl, skirmeshReportsUrl);
   }
 }
 
-export function mountPlayerMissions(root, { read, isCurrent, reportsUrl, skirmeshUrl, skirmeshReportsUrl, expanded = false }) {
+export function mountPlayerMissions(root, { read, isCurrent, reportsUrl, skirmeshUrl, skirmeshReportsUrl, expanded = false, assetOrigin = '' }) {
   let open = expanded, disposed = false, active = null, lastRead = 0, visibleDay = null;
   const card = add(root, 'section', 'card');
   card.setAttribute('aria-label', 'Player missions');
@@ -410,7 +483,7 @@ export function mountPlayerMissions(root, { read, isCurrent, reportsUrl, skirmes
       const model = missionData(data, previous);
       if (!model) { fail(false); return; }
       const view = document.createDocumentFragment();
-      draw(view, model, reportsUrl, skirmeshUrl, skirmeshReportsUrl);
+      draw(view, model, reportsUrl, skirmeshUrl, skirmeshReportsUrl, assetOrigin);
       body.replaceChildren(view);
       visibleDay = today();
       statusText.textContent = '';

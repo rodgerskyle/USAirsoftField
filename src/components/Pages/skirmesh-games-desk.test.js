@@ -48,44 +48,62 @@ test('a confirmed Skirmesh profile with no game-day check-in is linked but exclu
   }
 });
 
-test('an individual correction on a locked game sends only the assigned review and reads back the saved results', async () => {
-    const section = document.createElement('section');
-    section.innerHTML = '<footer></footer>';
-    document.body.appendChild(section);
-    const game = { id:42, name:'Gridlock', startTime:'2026-12-20T18:52:00Z', endTime:'2026-12-20T19:19:20Z' };
-    const writes = [];
-    const desk = mountSkirmeshGames(section, async body => {
-        if (body.action === 'live') return { live:false, game:null };
-        if (body.action === 'archive') return { games:[{ ...game, imported:true, reviewed:true }] };
-        const saved = body.action === 'confirmPersonalReport';
-        if (saved) writes.push(body);
-        return {
-            game, teams:[], matches:[], modes:[], players:[], eligible:[], reviewed:true,
-            awards:{ reason:'unsupported', players:[] },
-            personalReview:{callSign:'Test Operator', objectives:3, points:14,
-                ...(saved ? {saved:true, daily:3, weekly:3, captures:3} : {confirmation:'one-use'})}
-        };
-    });
-    const click = async key => {
-        section.querySelector('[data-sg="' + key + '"]').click();
-        await Promise.resolve();
-    };
-    try {
-        desk.update(true, false);
-        const panel = section.querySelector('details');
-        panel.open = true;
-        panel.dispatchEvent(new Event('toggle'));
-        await Promise.resolve();
-        await click('archive');
-        await click('open');
-        expect(writes).toHaveLength(0);
-        await click('confirmPersonalReport');
-        expect(writes).toEqual([{action:'confirmPersonalReport', id:42, confirmation:'one-use'}]);
-        expect(panel.textContent).toContain('Personal report verified');
-        expect(panel.textContent).toContain('Weekly progress · 3/5');
-        expect(panel.querySelector('[data-sg="confirmPersonalReport"]')).toBeNull();
-    } finally {
-        desk.destroy();
-        section.remove();
+test('staff can send a single automatic award to the Barracks TV after checking the game and player', async () => {
+  const section = document.createElement('section');
+  section.innerHTML = '<footer></footer>';
+  document.body.appendChild(section);
+  const first = {gameId:42, mode:'Gridlock', playedAt:'2026-12-20T18:52:00Z', callSign:'Scout <img src=x>',
+    kind:'virtual', name:'Gridlock MVP', reason:'3 captures', announced:true, grantId:'mvp', sequence:9};
+  const awards = [first, {...first, callSign:'Ace', kind:'battle', name:'Point Guard', reason:'Take two points',
+    announced:false, grantId:'mission', sequence:8}];
+  const calls = [];
+  let failed = true;
+  const desk = mountSkirmeshGames(section, async body => {
+    calls.push(body);
+    if (body.action === 'live') return { live:false, game:null };
+    if (body.action === 'awards') {
+      if (failed) { failed = false; throw Error(); }
+      return body.before ? {awards:[],next:null} : {awards,next:8};
     }
+    if (body.action === 'announce') return {announced:true, grantId:body.grantId};
+    throw Error('Unexpected request');
+  });
+  const find = selector => section.querySelector(selector);
+  const click = async action => {
+    find('[data-sg="' + action + '"]').click();
+    await Promise.resolve();
+  };
+  try {
+    desk.update(true, false);
+    const panel = find('details');
+    panel.open = true;
+    panel.dispatchEvent(new Event('toggle'));
+    await Promise.resolve();
+    await click('awards');
+    expect(panel.textContent).toContain('Couldn’t load automatic awards');
+    await click('refresh');
+    expect(find('img')).toBeNull();
+    expect(find('h3').textContent).toContain('Gridlock · #42');
+    expect(panel.textContent).toContain('MVP patch · Gridlock MVP');
+    expect(panel.textContent).toContain('Battle Badge · Point Guard');
+    expect(panel.textContent).toContain('Take two points');
+    expect(find('[data-award-index="0"]').disabled).toBe(true);
+    await click('next');
+    expect(calls[calls.length - 1]).toEqual({action:'awards',before:8});
+    expect(panel.textContent).toContain('No automatic awards');
+    await click('prev');
+    expect(calls.some(body => body.action === 'announce')).toBe(false);
+    const send = find('[data-award-index="1"]');
+    send.click();
+    await Promise.resolve();
+    send.click();
+    expect(calls.filter(body => body.action === 'announce')).toEqual([{action:'announce',grantId:'mission'}]);
+    expect(send.disabled).toBe(true);
+    expect(panel.textContent).toContain('Ace · Point Guard queued for the Barracks TV.');
+    desk.update(false, false);
+    expect(panel.textContent).not.toContain('Scout');
+  } finally {
+    desk.destroy();
+    section.remove();
+  }
 });

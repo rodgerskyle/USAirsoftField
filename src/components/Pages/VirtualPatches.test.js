@@ -8,7 +8,7 @@ import { getDownloadURL } from 'firebase/storage';
 import { FirebaseContext } from '../Firebase';
 import { AuthUserContext } from '../session';
 import {
-  BADGE_CATALOG, getBadgeStandings, getFeaturedBadges, getFeaturedBadgeDetails, getMyBadges, getStaffBadgeCounts,
+  BADGE_CATALOG, getBadgeStandings, getFeaturedBadges, getFeaturedBadgeDetails, getMyBadges, getRoundPatchOptions, getStaffBadgeCounts,
   getStaffBadgeGrantHistory, grantPlayerBadge, revokePlayerBadgeGrant, setFeaturedBadge, staffBattleBadgeDay, unlockBadgeStaff,
 } from '../constants/playerBadges';
 import { getAllPlayerDisplayNames, getPlayerDisplayNames } from '../constants/playerDisplayNames';
@@ -353,6 +353,33 @@ test('retains award counts for the existing badge IDs and keeps Pocket BBs separ
   expect(getBadgeStandings).toHaveBeenLastCalledWith('pocket-bbs', expect.objectContaining({ page: 1 }));
 });
 
+const mvpIds = ['skirmesh-gridlock', 'skirmesh-dead-drop', 'skirmesh-ghost-run',
+  'skirmesh-last-reserves', 'skirmesh-vault-shift', 'skirmesh-shield-down'];
+const variantIds = ['downtown-two-flag', 'hidden-vip-extraction', 'blackout-protocol-grid-restoration'];
+
+test('shows the new game artwork, repeat MVP counts and member criteria', async () => {
+  getMyBadges.mockResolvedValue({ awards: [{ badgeId: 'skirmesh-gridlock', earnedCount: 2 }] });
+  const { container } = renderPage(<VirtualPatches />, { path: '/virtual-patches?badge=skirmesh-gridlock', authUser: user });
+  const elite = screen.getByRole('region', { name: 'Factor 3 · Elite' });
+  expect(await within(elite).findByRole('button', { name: /Gridlock MVP Earned ×2/ })).toBeVisible();
+  expect(screen.getByText(/Active members on the roster/)).toBeVisible();
+  expect(container.querySelector('.virtual-patches__brief img')).toHaveAttribute('src',
+    'https://app.usairsoftfield.com/assets/badges/skirmesh-gridlock.webp');
+  for (const id of [...mvpIds, ...variantIds]) {
+    const patch = BADGE_CATALOG.find(item => item.id === id);
+    expect(patch.artUrl).toBe(`https://app.usairsoftfield.com/assets/badges/${id}.webp`);
+    expect(patch.thumbUrl).toBe(patch.artUrl);
+    expect(Boolean(patch.automaticAward)).toBe(mvpIds.includes(id));
+  }
+});
+
+test('score entry excludes automatic grants even if returned by the service', async () => {
+  global.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({
+    badgeIds: [...mvpIds, 'skirmesh-standard-bearer', 'bayonet-100', 'heart-of-the-hive', 'objective-mvp'],
+  }) });
+  expect((await getRoundPatchOptions('Gridlock')).map(patch => patch.id)).toEqual(['objective-mvp']);
+});
+
 test('offers the expanded patch collection in the unlocked staff award picker', async () => {
   unlockBadgeStaff.mockResolvedValue({ staffToken: 'test-staff-token', expiresAt: new Date(Date.now() + 60_000).toISOString() });
   renderPage(<AdminBadgeAwards firebase={firebase} players={[]} loading={false} directoryUnavailable={false} />);
@@ -364,7 +391,7 @@ test('offers the expanded patch collection in the unlocked staff award picker', 
   const modes = within(picker).getByRole('group', { name: 'Game modes' });
   const otherPatches = within(picker).getByRole('group', { name: 'Other patches' });
   const names = within(modes).getAllByRole('option').map(option => option.textContent);
-  expect(names).toHaveLength(53);
+  expect(names).toHaveLength(56);
   expect(names).toEqual([...names].sort(new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare));
   expect(names.slice(0, 3)).toEqual(['3 Bomb', '3 Flag', 'Amoeba']);
   expect(names[names.length - 1]).toBe('Zombie Attack');
@@ -372,11 +399,11 @@ test('offers the expanded patch collection in the unlocked staff award picker', 
   expect(within(otherPatches).getByRole('option', { name: 'Pocket BBs' })).toHaveValue('pocket-bbs');
   expect(picker).toHaveValue('');
   const patchIds = within(picker).getAllByRole('option').map(option => option.value).filter(Boolean);
-  expect(patchIds).toHaveLength(70);
+  expect(patchIds).toHaveLength(73);
   expect(patchIds).not.toContain('player-of-the-month');
   expect(patchIds).not.toContain('heart-of-the-hive');
   expect(within(otherPatches).getByRole('option', { name: 'Hivefall Victor' })).toHaveValue('hivefall-victor');
-  for (const milestone of ['ninja-warrior-25', 'ninja-warrior-50', 'bayonet-100',
+  for (const milestone of [...mvpIds, 'ninja-warrior-25', 'ninja-warrior-50', 'bayonet-100',
     'skirmesh-standard-bearer', 'skirmesh-force-multiplier', 'skirmesh-salvage-crew']) {
     expect(patchIds).not.toContain(milestone);
   }
@@ -385,7 +412,7 @@ test('offers the expanded patch collection in the unlocked staff award picker', 
   }
   expect(new Set(patchIds).size).toBe(patchIds.length);
   expect(patchIds).toEqual(expect.arrayContaining([
-    'countdown', 'medic', 'blackout-protocol', 'icy-killers',
+    ...variantIds, 'sticky-bomb', 'countdown', 'medic', 'blackout-protocol', 'icy-killers',
     'power-rush', 'light-domination', 'six-flag',
     'tactical-potato', 'spawn-tourist', 'bush-camo',
     'buzzer-beater', 'return-to-sender', 'second-wind', 'human-decoy', 'no-shots-fired', 'wrong-pocket', 'pocket-bbs',
@@ -396,8 +423,8 @@ test('offers the expanded patch collection in the unlocked staff award picker', 
 });
 
 test('grants a first badge and a repeat using the selected badge criteria', async () => {
-  const previousCrypto = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
-  Object.defineProperty(globalThis, 'crypto', { configurable: true, value: webcrypto });
+  const previousCrypto = Object.getOwnPropertyDescriptor(global, 'crypto');
+  Object.defineProperty(global, 'crypto', { configurable: true, value: webcrypto });
   try {
     unlockBadgeStaff.mockResolvedValue({ staffToken: 'test-staff-token', expiresAt: new Date(Date.now() + 60_000).toISOString() });
     getStaffBadgeCounts.mockResolvedValue({ counts: {} });
@@ -421,8 +448,8 @@ test('grants a first badge and a repeat using the selected badge criteria', asyn
     }
     expect(grantPlayerBadge.mock.calls[0][1].grantId).not.toBe(grantPlayerBadge.mock.calls[1][1].grantId);
   } finally {
-    if (previousCrypto) Object.defineProperty(globalThis, 'crypto', previousCrypto);
-    else delete globalThis.crypto;
+    if (previousCrypto) Object.defineProperty(global, 'crypto', previousCrypto);
+    else delete global.crypto;
   }
 });
 

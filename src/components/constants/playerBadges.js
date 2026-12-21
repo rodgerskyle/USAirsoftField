@@ -12,12 +12,13 @@ export const badgeServiceConfigured = /^https:\/\/[^?#]+$/i.test(apiUrl);
 
 function withBadgeArt(badge) {
     const difficulty = patchDifficulty(badge.id);
+    const companionArt = badge.companionArt && `https://app.usairsoftfield.com/assets/badges/${badge.id}.webp`;
     return {
         ...badge,
         difficultyFactor: difficulty.factor,
         difficultyName: difficulty.name,
-        artUrl: `${artPath}/${badge.id}.png`,
-        thumbUrl: `${artPath}/thumbs/${badge.id}.png`,
+        artUrl: companionArt || `${artPath}/${badge.id}.png`,
+        thumbUrl: companionArt || `${artPath}/thumbs/${badge.id}.png`,
     };
 }
 
@@ -196,7 +197,8 @@ export function grantPlayerBadge(firebase, { playerId, badgeId, grantId }, staff
 export async function getRoundPatchOptions(mode, signal) {
     const data = await callBadgeApi({ endpoint: scoreBadgesUrl, query: { mode }, signal });
     if (!Array.isArray(data.badgeIds)) throw new Error('The patches for this round could not be loaded.');
-    return [...new Set(data.badgeIds)].map(id => badgeById[id]).filter(badge => badge && !badge.eventAward);
+    return [...new Set(data.badgeIds)].map(id => badgeById[id])
+        .filter(badge => badge && !badge.eventAward && !badge.automaticAward && !badge.knifeKills);
 }
 
 export async function awardRoundPatch(firebase, body, staffToken, signal) {

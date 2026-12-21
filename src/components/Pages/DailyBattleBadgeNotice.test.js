@@ -50,6 +50,7 @@ test('a private unread daily award links its recipient to milestones and acknowl
     firebase.auth.currentUser = player;
     view.rerender(desk(firebase, player));
     expect(await screen.findByText('You earned the Tower of Power!')).toBeVisible();
+    expect(screen.getByText(/Field MVP/)).toBeVisible();
     const link = screen.getByRole('link', { name: 'View profile milestone' });
     expect(link).toHaveAttribute('href', '/account?section=milestones');
     fireEvent.click(link);
@@ -58,6 +59,14 @@ test('a private unread daily award links its recipient to milestones and acknowl
     expect(screen.getByLabelText('Current route')).toHaveTextContent('/account?section=milestones');
     await waitFor(() => expect(screen.queryByLabelText('Your Battle Badge')).toBeNull());
     expect(unread).toBe(false);
+});
+
+test('a Skirmesh mission notification identifies the badge without naming the player MVP', async () => {
+    global.fetch = jest.fn(async () => ok({ notifications: [{ ...notice, mission: true }] }));
+    render(desk({ auth: { currentUser: player } }, player));
+    expect(await screen.findByText(/Skirmesh mission complete/)).toBeVisible();
+    expect(screen.queryByText(/MVP/)).toBeNull();
+    expect(screen.getByRole('link', { name: 'View profile milestone' })).toHaveAttribute('href', '/account?section=milestones');
 });
 
 test('discards an outstanding private response when accounts switch and keeps signed-out pages clear', async () => {

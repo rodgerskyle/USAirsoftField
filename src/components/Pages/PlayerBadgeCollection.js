@@ -82,7 +82,7 @@ export default function PlayerBadgeCollection({
   });
   const featureable = badges.filter(({ badge }) => !badge.retired);
   const currentFeaturedId = featureable.find(({ badge }) => badge.id === featuredBadgeId)?.badge.id;
-  let content = <p className="player-profile__empty">Badges awarded by USAW staff will appear here.</p>;
+  let content = <p className="player-profile__empty">Skirmesh patches and staff awards will appear here.</p>;
 
   if (loading) {
     content = <p className="player-profile__empty" role="status">Loading your badges…</p>;

@@ -643,7 +643,8 @@ test('Barracks TV starts with new awards, retries a failed fetch, and plays ever
         const awards = [
             { sequence: 13, playerName: 'North Star', patchName: 'Tower of Power', kind: 'battle', imageUrl: 'https://app.usairsoftfield.com/assets/battle-badges/field-badges.svg#tower-of-power' },
             { sequence: 14, playerName: 'Mongoose', patchName: 'Battle Buddy', kind: 'virtual', imageUrl: 'https://app.usairsoftfield.com/assets/badges/battle-buddy.webp' },
-            { sequence: 15, playerName: 'North Star', patchName: 'Silver Star', kind: 'battle', imageUrl: 'https://app.usairsoftfield.com/assets/battle-badges/field-badges.svg#silver-star' },
+            { sequence: 15, playerName: 'North Star', patchName: 'Silver Star', kind: 'battle', headline: 'Gridlock mission complete',
+                imageUrl: 'https://app.usairsoftfield.com/assets/battle-badges/field-badges.svg#silver-star' },
         ];
         let firstAttempt = true;
         const request = jest.fn(async path => {
@@ -666,6 +667,7 @@ test('Barracks TV starts with new awards, retries a failed fetch, and plays ever
         expect(within(card).getByRole('heading', { name: 'North Star' })).toBeInTheDocument();
         expect(card.querySelector('img')).toHaveAttribute('src', awards[0].imageUrl);
         expect(card).toHaveTextContent('Tower of Power');
+        expect(card).toHaveTextContent('Game MVP');
         expect(screen.getByRole('timer', { name: 'Time until break ends' })).toHaveTextContent('04:57');
         await act(async () => { jest.advanceTimersByTime(1); });
         await act(async () => { jest.advanceTimersByTime(5999); });
@@ -674,6 +676,8 @@ test('Barracks TV starts with new awards, retries a failed fetch, and plays ever
         expect(card).toHaveTextContent('Battle Buddy');
         await act(async () => { jest.advanceTimersByTime(6000); });
         expect(screen.getByLabelText('Patch celebration')).toHaveTextContent('Silver Star');
+        expect(screen.getByLabelText('Patch celebration')).toHaveTextContent('Gridlock mission complete');
+        expect(screen.getByLabelText('Patch celebration')).not.toHaveTextContent('Game MVP');
         await act(async () => { jest.advanceTimersByTime(6000); });
         expect(screen.queryByLabelText('Patch celebration')).not.toBeInTheDocument();
         expect(request.mock.calls.some(([path]) => path.endsWith('After=0'))).toBe(false);

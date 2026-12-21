@@ -5,6 +5,7 @@ export const PATCH_DIFFICULTIES = Object.freeze([
 ]);
 
 const specialistPatches = new Set([
+  'hidden-vip-extraction', 'blackout-protocol-grid-restoration',
   'sticky-bomb', 'three-bomb', 'power-struggle', 'squad-leader', 'field-steward',
   'rookie-mentor', 'interrogation', 'pilot-rescue', 'wolf', 'vip-rescue',
   'bomb-disarmament-bridge', 'multiple-bomb-disarmament', 'red-city-siege',
@@ -16,6 +17,8 @@ const specialistPatches = new Set([
 ]);
 
 const elitePatches = new Set([
+  'skirmesh-gridlock', 'skirmesh-dead-drop', 'skirmesh-ghost-run',
+  'skirmesh-last-reserves', 'skirmesh-vault-shift', 'skirmesh-shield-down',
   'ambassador', 'player-of-the-month', 'community-builder', 'objective-mvp', 'buzzer-beater',
   'return-to-sender', 'second-wind', 'no-shots-fired', 'bayonet-100', 'heart-of-the-hive',
 ]);

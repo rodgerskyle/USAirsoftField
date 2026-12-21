@@ -53,7 +53,7 @@ function PlayerNotice({ firebase, uid }) {
   return <aside className="daily-battle-notice" aria-label="Your Battle Badge" role="status">
     {badge && <img src={battleBadgeArtUrl(badge.id)} alt="" width="42" height="50" />}
     <span><strong>You earned {badge ? 'the ' + badge.name : 'a Battle Badge'}!</strong>
-      <small>Field MVP · {milestoneDate(notice.date, 'day')}</small></span>
+      <small>{notice.mission === true ? 'Skirmesh mission complete' : 'Field MVP'} · {milestoneDate(notice.date, 'day')}</small></span>
     <Link to="/account?section=milestones" onClick={() => void acknowledge(notice.id)}>View profile milestone</Link>
   </aside>;
 }
