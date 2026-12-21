@@ -361,7 +361,7 @@ test('shows the new game artwork, repeat MVP counts and member criteria', async 
   getMyBadges.mockResolvedValue({ awards: [{ badgeId: 'skirmesh-gridlock', earnedCount: 2 }] });
   const { container } = renderPage(<VirtualPatches />, { path: '/virtual-patches?badge=skirmesh-gridlock', authUser: user });
   const elite = screen.getByRole('region', { name: 'Factor 3 · Elite' });
-  expect(await within(elite).findByRole('button', { name: /Gridlock MVP Earned ×2/ })).toBeVisible();
+  expect(await within(elite).findByRole('button', { name: /Gridlock Earned ×2/ })).toBeVisible();
   expect(screen.getByText(/Active members on the roster/)).toBeVisible();
   expect(container.querySelector('.virtual-patches__brief img')).toHaveAttribute('src',
     'https://app.usairsoftfield.com/assets/badges/skirmesh-gridlock.webp');

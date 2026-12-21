@@ -53,7 +53,7 @@ test('staff can send a single automatic award to the Barracks TV after checking 
   section.innerHTML = '<footer></footer>';
   document.body.appendChild(section);
   const first = {gameId:42, mode:'Gridlock', playedAt:'2026-12-20T18:52:00Z', callSign:'Scout <img src=x>',
-    kind:'virtual', name:'Gridlock MVP', reason:'3 captures', announced:true, grantId:'mvp', sequence:9};
+    kind:'virtual', name:'Gridlock', reason:'3 captures', announced:true, grantId:'mvp', sequence:9};
   const awards = [first, {...first, callSign:'Ace', kind:'battle', name:'Point Guard', reason:'Take two points',
     announced:false, grantId:'mission', sequence:8}];
   const calls = [];
@@ -84,7 +84,7 @@ test('staff can send a single automatic award to the Barracks TV after checking 
     await click('refresh');
     expect(find('img')).toBeNull();
     expect(find('h3').textContent).toContain('Gridlock · #42');
-    expect(panel.textContent).toContain('MVP patch · Gridlock MVP');
+    expect(panel.textContent).toContain('MVP patch · Gridlock');
     expect(panel.textContent).toContain('Battle Badge · Point Guard');
     expect(panel.textContent).toContain('Take two points');
     expect(find('[data-award-index="0"]').disabled).toBe(true);
