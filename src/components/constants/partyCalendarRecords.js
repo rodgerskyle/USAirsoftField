@@ -8,6 +8,12 @@ const rowObject = value => value !== null && typeof value === 'object' && !Array
 const validId = value => typeof value === 'string' && bookingIdPattern.test(value);
 const explicitId = row => validId(row?.bookingId) ? row.bookingId : null;
 
+export function normalizePartyCreator(value) {
+  const name = typeof value === 'string' ? value.trim() : '';
+  if (name.length > 80 || !/\p{L}/u.test(name) || /\p{Cc}/u.test(name)) return null;
+  return name;
+}
+
 export function normalizeOrganizerPhone(value) {
   if (typeof value !== 'string') return null;
   const phone = value.trim().replace(/[\s().-]/g, '');
@@ -97,6 +103,11 @@ async function resolveFingerprints(rows, resolved) {
 
 export function validatePartyCalendarFields({ action, original, values }) {
   const fields = action === 'remove' ? null : editedFields(values);
+  // The creator is recorded once, never replaced by the next person to edit the booking.
+  if (action === 'create') {
+    fields.createdByName = normalizePartyCreator(values.createdByName);
+    if (!fields.createdByName) throw new Error('Enter the name of the staff member creating this booking (up to 80 characters).');
+  }
   if (fields?.organizerPhone && !normalizeOrganizerPhone(fields.organizerPhone)) {
     throw new Error('Enter a 10-digit mobile number or an international number beginning with +.');
   }

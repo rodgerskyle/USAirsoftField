@@ -41,12 +41,29 @@ beforeEach(() => {
   });
 });
 
+test('a staff name is required before any new calendar entry can be written', async () => {
+  for (const createdByName of [undefined, null, 3, ' ', '\u200b', '12', 'A\nB', 'a'.repeat(81)]) {
+    await expect(mutatePartyCalendar(ref, { action: 'create', values: { ...one, createdByName } }))
+      .rejects.toThrow(/staff member/);
+  }
+  expect(runTransaction).not.toHaveBeenCalled();
+});
+
+test('only creation sets the staff name and it does not change the booking identity', async () => {
+  await mutatePartyCalendar(ref, { action: 'create', values: { ...one, createdByName: '  Renée O’Neill  ' } });
+  const original = clone(server[0]);
+  expect(original.createdByName).toBe('Renée O’Neill');
+  expect(await partyBookingIdentity({ ...one, createdByName: 'Renée O’Neill' })).toBe(await partyBookingIdentity(one));
+  await mutatePartyCalendar(ref, { action: 'edit', index: 0, original, values: { createdByName: 'Someone else', size: '14' } });
+  expect(server[0]).toMatchObject({ createdByName: 'Renée O’Neill', bookingId: original.bookingId, size: '14' });
+});
+
 test('concurrent creates append after sparse numeric keys, preserve other fields and replay one request safely', async () => {
   server = { 0: one, 8: two, metadata: 'retain' };
   retry = rows => ({ ...rows, 9: { ...two, title: 'Concurrent booking' } });
   const bookingId = newPartyBookingId();
   expect(bookingId).toMatch(/^[a-f0-9]{64}$/);
-  const action = { action: 'create', values: { ...one, title: 'New party' }, bookingId };
+  const action = { action: 'create', values: { ...one, title: 'New party', createdByName: 'Taylor' }, bookingId };
   const saved = await mutatePartyCalendar(ref, action);
   expect(saved).toEqual({ key: '10', bookingId, refreshBookingIds: [] });
   expect(server['0']).toEqual(one);
@@ -59,7 +76,7 @@ test('concurrent creates append after sparse numeric keys, preserve other fields
   const committed = clone(server);
   expect(await mutatePartyCalendar(ref, action)).toEqual(saved);
   expect(server).toEqual(committed);
-  await expect(mutatePartyCalendar(ref, { ...action, values: two })).rejects.toThrow(/reopen/i);
+  await expect(mutatePartyCalendar(ref, { ...action, values: { ...two, createdByName: 'Taylor' } })).rejects.toThrow(/reopen/i);
   expect(server).toEqual(committed);
 });
 
@@ -172,7 +189,7 @@ test('normalizes formatted organizer numbers and rejects malformed numbers befor
   expect(normalizeOrganizerPhone('1-530-555-0140')).toBe('+15305550140');
   expect(normalizeOrganizerPhone('+44 7700 900123')).toBe('+447700900123');
   expect(normalizeOrganizerPhone('530-555-0140 ext 4')).toBeNull();
-  await expect(mutatePartyCalendar(ref, { action: 'create', values: { ...one, organizerPhone: '530-555' } }))
+  await expect(mutatePartyCalendar(ref, { action: 'create', values: { ...one, createdByName: 'Taylor', organizerPhone: '530-555' } }))
     .rejects.toThrow(/mobile number/);
   expect(runTransaction).not.toHaveBeenCalled();
 });
