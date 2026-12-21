@@ -49,7 +49,7 @@
   {
     "id": "sticky-bomb",
     "name": "Sticky Bomb",
-    "description": "Recognized by staff for placing your team’s game prop on the opposing cannon or helping hold it there for the three-minute count."
+    "description": "Earn MVP with the most bomb arms and disarms combined in a verified Skirmesh game. Staff can also recognize players who place the prop on the opposing cannon or defend it for the three-minute count."
   },
   {
     "id": "three-bomb",
@@ -419,5 +419,74 @@
     "description": "Recover 3 props in Skirmesh games at US Airsoft World.",
     "label": "SKIRMESH CAREER",
     "automaticAward": true
+  },
+  {
+    "id": "downtown-two-flag",
+    "name": "Downtown 2-Flag",
+    "description": "Recognized by staff for delivering your team’s flag to its cone at Communications Center or defending it through the final horn.",
+    "label": "GAME ACHIEVEMENT",
+    "companionArt": true
+  },
+  {
+    "id": "hidden-vip-extraction",
+    "name": "Hidden VIP Extraction",
+    "description": "Recognized by staff for finding the VIP, escorting them to an extraction point or stopping the rescue.",
+    "label": "GAME ACHIEVEMENT",
+    "companionArt": true
+  },
+  {
+    "id": "blackout-protocol-grid-restoration",
+    "name": "Blackout Protocol: Grid Restoration",
+    "description": "Recognized by staff for securing the relays that keep your generator running or interrupting the opposing countdown.",
+    "label": "GAME ACHIEVEMENT",
+    "companionArt": true
+  },
+  {
+    "id": "skirmesh-gridlock",
+    "name": "Gridlock MVP",
+    "description": "Capture at least one point. Each capture scores 3 and each assist adds 1. Active members on the roster earn this patch each game they lead in verified MVP points. Tied leaders qualify with at least 1 point.",
+    "label": "SKIRMESH MVP",
+    "automaticAward": true,
+    "companionArt": true
+  },
+  {
+    "id": "skirmesh-dead-drop",
+    "name": "Dead Drop MVP",
+    "description": "Score 1 for each supply pack you bank at your Blue Conex. Active members on the roster earn this patch each game they lead in verified MVP points. Tied leaders qualify with at least 1 point.",
+    "label": "SKIRMESH MVP",
+    "automaticAward": true,
+    "companionArt": true
+  },
+  {
+    "id": "skirmesh-ghost-run",
+    "name": "Ghost Run MVP",
+    "description": "Score 1 per full run. Check in at entry, visit both Blue Conexes and exit within 20 minutes. Active members on the roster earn this patch each game they lead in verified MVP points. Tied leaders qualify with at least 1 point.",
+    "label": "SKIRMESH MVP",
+    "automaticAward": true,
+    "companionArt": true
+  },
+  {
+    "id": "skirmesh-last-reserves",
+    "name": "Last Reserves MVP",
+    "description": "Score 1 for each Blue Conex capture or medical pack delivery. Active members on the roster earn this patch each game they lead in verified MVP points. Tied leaders qualify with at least 1 point.",
+    "label": "SKIRMESH MVP",
+    "automaticAward": true,
+    "companionArt": true
+  },
+  {
+    "id": "skirmesh-vault-shift",
+    "name": "Vault Shift MVP",
+    "description": "Score 1 for each drive recovery credited to you at your vault. Ownership changes add no extra points. Active members on the roster earn this patch each game they lead in verified MVP points. Tied leaders qualify with at least 1 point.",
+    "label": "SKIRMESH MVP",
+    "automaticAward": true,
+    "companionArt": true
+  },
+  {
+    "id": "skirmesh-shield-down",
+    "name": "Shield Down MVP",
+    "description": "Score 1 per relay capture in the first 15 minutes and 1 for personally destroying the target afterward. Active members on the roster earn this patch each game they lead in verified MVP points. Tied leaders qualify with at least 1 point.",
+    "label": "SKIRMESH MVP",
+    "automaticAward": true,
+    "companionArt": true
   }
 ]
