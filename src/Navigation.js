@@ -26,6 +26,7 @@ const PLAY_LINKS = [
     ['/live-polls', 'Live polls'],
     ['/information/rules', 'Field rules'],
     ['/information/gametypes', 'Game modes'],
+    ['/missions', 'My missions'],
     ['/leaderboard', 'Leaderboard'],
     ['/team-leaderboard', 'Team leaderboard'],
     ['/player-comparison', 'Compare players'],
@@ -83,6 +84,7 @@ function SocialLinks() {
 
 function NavigationLayout({ authUser, profilePic }) {
     const location = useLocation();
+    const loginPath = location.pathname === '/missions' ? '/login?from=missions' : '/login';
     const appearance = useAppearance();
     const lightMode = appearance?.theme === 'light';
     const header = useRef(null);
@@ -203,12 +205,12 @@ function NavigationLayout({ authUser, profilePic }) {
                                     <span>{waiverOnly ? (authUser.username || 'Account') : 'Account'}</span>
                                 </>
                             ), accountItems, 'usaw-nav__account') : (
-                                <SiteLink className="usaw-nav__control usaw-nav__account" to="/login"><AccountIcon />Sign in</SiteLink>
+                                <SiteLink className="usaw-nav__control usaw-nav__account" to={loginPath}><AccountIcon />Sign in</SiteLink>
                             )}
                         </div>
                     )}
                     {!waiverOnly && (
-                        <SiteLink className="usaw-nav__control usaw-nav__mobile-account" to={authUser ? '/account' : '/login'}
+                        <SiteLink className="usaw-nav__control usaw-nav__mobile-account" to={authUser ? '/account' : loginPath}
                             aria-label={authUser ? 'Account' : 'Sign in'} onClick={close}>
                             {authUser ? <img className="usaw-nav__avatar" src={profilePic} alt="" width="24" height="24" /> : <AccountIcon />}
                             <span>{authUser ? 'Account' : 'Sign in'}</span>
