@@ -28,6 +28,7 @@ test('headlines the branded app install link and QR before a signed-in player ca
   expect(screen.getByAltText('Scan to install the USAW Field Companion on your phone')).toHaveAttribute('src', '/assets/usaw-companion-install-qr.png');
   expect(screen.getByText(/iPhone · Add to Home Screen/)).toBeInTheDocument();
   expect(screen.getByRole('link', { name: /Compare players/ })).toHaveAttribute('href', '/player-comparison');
+  expect(screen.getByRole('link', { name: 'My missions' })).toHaveAttribute('href', '/missions');
   expect(screen.getByRole('link', { name: /Group check-in/ })).toHaveAttribute('href', '/group-check-in');
   expect(screen.getByRole('link', { name: 'USAW Skirmesh results' })).toHaveAttribute('href', 'https://play.skirmesh.net/public/past-games?field=530');
   expect(screen.getByRole('link', { name: 'Skirmesh player sign-in' })).toHaveAttribute('href', 'https://play.skirmesh.net/');

@@ -1,12 +1,14 @@
 import React from 'react';
 import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { HelmetProvider } from 'react-helmet-async';
 import { onValue } from 'firebase/database';
 
 import { FirebaseContext } from '../Firebase';
 import { getPlayerDisplayNames } from '../constants/playerDisplayNames';
 import { usePlayerPrestige } from '../constants/playerPrestige';
 import PlayerHubAccount from './PlayerHubAccount';
+import PlayerMissionsPage from './PlayerMissionsPage';
 
 jest.mock('../Firebase', () => {
   const context = jest.requireActual('../Firebase/context');
@@ -26,7 +28,7 @@ const originalFetch = global.fetch;
 
 const teamResponse = team => ({ ok: true, json: async () => ({ team }) });
 
-function renderAccount() {
+function renderAccount(page = <PlayerHubAccount />) {
   let changeAuth;
   const auth = {
     currentUser: null,
@@ -38,7 +40,7 @@ function renderAccount() {
   const firebase = { auth, user: uid => `users/${uid}` };
   render(
     <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-      <FirebaseContext.Provider value={firebase}><PlayerHubAccount /></FirebaseContext.Provider>
+      <FirebaseContext.Provider value={firebase}>{page}</FirebaseContext.Provider>
     </MemoryRouter>
   );
   return player => {
@@ -60,6 +62,61 @@ beforeEach(() => {
 });
 
 afterEach(() => { global.fetch = originalFetch; });
+
+test('the direct Missions page opens the owner’s board while battle reports remain available on demand', async () => {
+  const setPlayer = renderAccount(<HelmetProvider><PlayerMissionsPage /></HelmetProvider>);
+  global.fetch.mockImplementation(() => new Promise(() => {}));
+  setPlayer(null);
+  expect(onValue).not.toHaveBeenCalled();
+  expect(global.fetch).not.toHaveBeenCalled();
+  setPlayer({ ...firstPlayer, getIdToken: async () => 'token' });
+  expect(global.fetch).not.toHaveBeenCalled();
+  receiveRecord(0, { username: 'Player' });
+  await act(async () => {});
+  expect(screen.getByRole('region', { name: 'Player missions' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'View missions' })).toBeNull();
+  expect(screen.getByRole('region', { name: 'Battle reports' })).toHaveAttribute('id', 'battle-reports');
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+  expect(global.fetch).toHaveBeenCalledWith('https://app.usairsoftfield.com/api/player-missions', expect.objectContaining({
+    headers: { Authorization: 'Bearer token' }, cache: 'no-store', credentials: 'omit',
+  }));
+  setPlayer(null);
+  expect(global.fetch.mock.calls[0][1].signal.aborted).toBe(true);
+  expect(screen.queryByRole('region', { name: 'Player missions' })).toBeNull();
+});
+
+test('a linked player can follow both report links directly from their missions', async () => {
+  jest.useFakeTimers('modern');
+  try {
+    jest.setSystemTime(new Date('2026-12-14T20:00Z'));
+    const date = '2026-12-14';
+    const data = {
+      date, weekStart: date, days: [{ date, rounds: 2, wins: 1 }],
+      objectiveProgress: { status: 'linked', games: 1, daily: 1, weekly: 1 },
+    };
+    global.fetch.mockResolvedValueOnce({ ok: true, json: async () => data });
+    const setPlayer = renderAccount(<HelmetProvider><PlayerMissionsPage /></HelmetProvider>);
+    setPlayer({ ...firstPlayer, getIdToken: async () => 'token' });
+    receiveRecord(0, { name: 'Player' });
+    await act(async () => {});
+    expect(screen.getByRole('link', { name: 'View battle reports' })).toHaveAttribute('href', '#battle-reports');
+    expect(screen.getByRole('link', { name: 'My Skirmesh games' })).toHaveAttribute('href', '/account?section=skirmesh&reports=1');
+    setPlayer(null);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test.each([{ roles: { ADMIN: true } }, { name: 'Desk', roles: { WAIVER: true } }, null])(
+  'the direct Missions page skips private reads for a nonplayer record (%o)', async record => {
+    const setPlayer = renderAccount(<HelmetProvider><PlayerMissionsPage /></HelmetProvider>);
+    setPlayer({ ...firstPlayer, getIdToken: async () => 'token' });
+    receiveRecord(0, record);
+    await act(async () => {});
+    expect(screen.getByText(/Use a registered USAW player account/)).toBeVisible();
+    expect(global.fetch).not.toHaveBeenCalled();
+  },
+);
 
 test('shows sign-in for a signed-out viewer and live official stats for their verified account', async () => {
   getPlayerDisplayNames.mockResolvedValue({ [firstPlayer.uid]: 'Rapid Rebel' });

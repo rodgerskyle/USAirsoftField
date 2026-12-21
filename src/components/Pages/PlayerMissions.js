@@ -4,7 +4,7 @@ import './player-missions.css';
 
 const endpoint = 'https://app.usairsoftfield.com/api/player-missions';
 
-export default function PlayerMissions({ auth, uid }) {
+export default function PlayerMissions({ auth, uid, expanded = false }) {
   const root = useRef(null);
   const user = auth.currentUser;
   const eligible = !!uid && user?.uid === uid && typeof user.getIdToken === 'function';
@@ -38,12 +38,16 @@ export default function PlayerMissions({ auth, uid }) {
       return data;
     }
 
-    const dispose = mountPlayerMissions(root.current, { read, isCurrent, reportsUrl: '#battle-reports' });
+    const dispose = mountPlayerMissions(root.current, {
+      read, isCurrent, expanded, reportsUrl: '#battle-reports',
+      skirmeshUrl: '/account?section=skirmesh',
+      skirmeshReportsUrl: '/account?section=skirmesh&reports=1',
+    });
     return () => {
       mounted = false;
       dispose();
     };
-  }, [auth, eligible, uid, user]);
+  }, [auth, eligible, uid, user, expanded]);
 
   return eligible ? <div key={uid} ref={root} style={{ minWidth: 0 }} /> : null;
 }

@@ -45,7 +45,7 @@ function playerRecord(record) {
   };
 }
 
-function usePlayerAccount(firebase) {
+export function usePlayerAccount(firebase, { loadDisplayName = true } = {}) {
   const [account, setAccount] = useState(undefined);
 
   useEffect(() => {
@@ -72,9 +72,11 @@ function usePlayerAccount(firebase) {
       stopRecord = onValue(firebase.user(uid), snapshot => {
         update({ record: playerRecord(snapshot.val()), loading: false });
       }, () => update({ record: null, loading: false }));
-      getPlayerDisplayNames([uid], { signal })
-        .then(names => update({ displayName: readText(names[uid]) }))
-        .catch(() => {});
+      if (loadDisplayName) {
+        getPlayerDisplayNames([uid], { signal })
+          .then(names => update({ displayName: readText(names[uid]) }))
+          .catch(() => {});
+      }
     });
 
     return () => {
@@ -82,7 +84,7 @@ function usePlayerAccount(firebase) {
       stopRecord?.();
       request?.abort();
     };
-  }, [firebase]);
+  }, [firebase, loadDisplayName]);
 
   // A transition between sessions must never display the previous player's card.
   return account && account.uid !== firebase.auth.currentUser?.uid ? undefined : account;

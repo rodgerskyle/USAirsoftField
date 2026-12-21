@@ -29,6 +29,9 @@ test('reads only on demand, authenticates the owner and links to the adjacent re
   rerender(panel());
   expect(mountPlayerMissions).toHaveBeenCalledTimes(1);
   expect(options().reportsUrl).toBe('#battle-reports');
+  expect(options().skirmeshUrl).toBe('/account?section=skirmesh');
+  expect(options().skirmeshReportsUrl).toBe('/account?section=skirmesh&reports=1');
+  expect(options().expanded).toBe(false);
   expect(options().isCurrent()).toBe(true);
   expect(player.getIdToken).not.toHaveBeenCalled();
   expect(global.fetch).not.toHaveBeenCalled();
