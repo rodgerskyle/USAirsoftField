@@ -34,6 +34,24 @@
     repeating-linear-gradient(122deg,#254668 0 7px,#142e49 7px 14px);
 }
 .usaw-pm-card .usaw-pm-intro { flex: 1 1 18rem; }
+.usaw-pm-card .usaw-pm-history { padding: 20px var(--pm-pad); min-width: 0; border-top: 1px solid var(--pm-line); }
+.usaw-pm-board .usaw-pm-history { border-top: 0; }
+.usaw-pm-card .usaw-pm-history-list { margin-top: 12px; }
+.usaw-pm-card .usaw-pm-history-day { border-top: 1px solid var(--pm-line); }
+.usaw-pm-card .usaw-pm-history-day[open] { padding-bottom: 14px; }
+.usaw-pm-card .usaw-pm-history-summary {
+  display: grid; grid-template-columns: minmax(0,1fr) auto 16px; gap: 3px 10px;
+  align-items: center; color: #f9fbff; padding: 14px 0; cursor: pointer;
+}
+.usaw-pm-card .usaw-pm-history-summary::-webkit-details-marker { display: none; }
+.usaw-pm-card .usaw-pm-history-summary:focus-visible { outline: 3px solid #ffdc64; outline-offset: 2px; }
+.usaw-pm-card .usaw-pm-history-summary::after {
+  content: ''; grid-column: 3; grid-row: 1; width: 7px; height: 7px;
+  border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg);
+}
+.usaw-pm-card .usaw-pm-history-day[open] summary::after { transform: rotate(225deg); }
+.usaw-pm-card .usaw-pm-history-totals { grid-column: 1 / -1; font-size: .86rem; color: var(--pm-muted); }
+.usaw-pm-card .usaw-pm-history-day .usaw-pm-row { margin: 5px 0; }
 .usaw-pm-card .usaw-pm-title { font-size: 1.48rem; line-height: 1.2; letter-spacing: -.025em; font-weight: 820; }
 .usaw-pm-card .usaw-pm-subtitle { font-size: .92rem; color: #d4e7f9; margin-top: 4px; }
 .usaw-pm-card .usaw-pm-controls { gap: 8px; }

@@ -42,6 +42,17 @@ test('reads only on demand, authenticates the owner and links to the adjacent re
   });
 });
 
+test('requests the previous week only on demand and with the current player token', async () => {
+  global.fetch.mockResolvedValue({ ok:true, json: async () => ({}) });
+  render(panel());
+  await options().read(controller.signal, true);
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+  expect(global.fetch).toHaveBeenCalledWith('https://app.usairsoftfield.com/api/player-missions?period=previous', {
+    headers: { Authorization: 'Bearer fixture-token' },
+    cache: 'no-store', credentials: 'omit', redirect: 'error', signal: controller.signal,
+  });
+});
+
 test('the reports link targets the signed-in player’s reports panel without a page change', () => {
   const { container } = render(<>{panel()}<PlayerBattleReports auth={auth} uid={player.uid} /></>);
   expect(container.querySelector(options().reportsUrl)).toHaveAccessibleName('Battle reports');
