@@ -196,7 +196,7 @@ function admissionTime(stamp) {
   }).format(value) : '';
 }
 
-function SelectedPlayer({ player, date, suggestion, projectedCounts, working, rentalRequested, onRentalChange, onAssessment, onPreference, onAssign, request, onWaiver, onRetry, onRename, onNext, onRound, onPause, rapid, nextStop, wristbandAction }) {
+function SelectedPlayer({ player, date, suggestion, projectedCounts, working, rentalRequested, onRentalChange, onAssessment, onPreference, onAssign, request, onWaiver, onRetry, onReviewProfile, onRename, onNext, onRound, onPause, rapid, nextStop, wristbandAction }) {
   const { side, membershipStatus, experienceBand, assignedExperienceBand, canSetExperience, gamesLogged } = player;
   const heading = useRef(null);
   useEffect(() => { heading.current?.focus(); }, [player.playerId]);
@@ -206,6 +206,9 @@ function SelectedPlayer({ player, date, suggestion, projectedCounts, working, re
   const rentalLink = savedRentalLink(player, date);
   const renewLink = membershipStatus === 'expired' && renewalFromCheckIn(player.playerId, date);
   const membership = memberships[membershipStatus] || memberships.unconfirmed;
+  const waiverIssue = !side && membershipStatus !== 'guest' && player.waiverStatus === 'missing' && player.waiverIssue;
+  const linkedId = player.waiverProfileId;
+  const canReview = typeof linkedId === 'string' && /^[A-Za-z0-9_-]{10,128}$/.test(linkedId) && linkedId !== player.playerId;
   const ratingChanged = experienceBand !== (assignedExperienceBand || 'unrated');
   return (
     <section className="admin-checkin__selection admin-checkin__participant" aria-labelledby="admin-checkin-selection">
@@ -229,6 +232,18 @@ function SelectedPlayer({ player, date, suggestion, projectedCounts, working, re
         </form></details>}
       {membershipStatus !== 'guest' && <p className="admin-checkin__id">{player.playerId}</p>}
       {player.waiverStatus !== 'signed' && <div id="admin-checkin-selected-waiver">
+        {waiverIssue === 'other-profile' && <div className="alert alert-warning" role="alert">
+          <strong>This waiver is linked to another profile.</strong>{' '}
+          Verify the player’s identity and membership before checking in.
+          {canReview ? <div className="mt-2">
+            <button type="button" className="btn btn-primary" disabled={working} onClick={() => onReviewProfile(linkedId)}>
+              Review linked profile · ID ending {linkedId.slice(-5)}
+            </button>
+          </div> : ' Scan the player’s card or search by member ID.'}
+        </div>}
+        {waiverIssue === 'unverified' && <p className="alert alert-warning" role="alert">
+          We couldn’t verify this waiver for the selected profile. Check the participant’s name, date of birth and required signatures, then retry or choose another waiver.
+        </p>}
         <button type="button" className="btn btn-outline-secondary" onClick={onRetry} disabled={working}>Retry waiver check</button>
         {!side && <button type="button" className="btn btn-outline-primary" disabled={working} onClick={onPause}>Finish later</button>}
         <StaffWaiverPicker request={request} name={membershipStatus === 'guest' ? player.displayName : player.legalName || ''} disabled={working} onChoose={onWaiver} />
@@ -503,7 +518,8 @@ export default function AdminFieldCheckIn({ request }) {
         if (data.player.membershipStatus !== 'active') arrival.current.rapid = false;
         setEntryMode(data.player.membershipStatus === 'guest' ? 'walk-in' : 'member');
         setSelected({ date: data.date, rosterVersion: data.rosterVersion, player: data.player, preferredSide: arrival.current.preferredSide, experienceEdited: guest && input.experienceBand !== undefined });
-        setStatus(data.player.side ? 'This player is already checked in.' : data.player.waiverStatus === 'signed' ? 'Choose a side to check in.' : 'Verify the player’s signed waiver below.');
+        const nextStep = data.player.side ? 'This player is already checked in.' : data.player.waiverStatus === 'signed' ? 'Choose a side to check in.' : 'Verify the player’s signed waiver below.';
+        setStatus(arrival.current.reviewingProfile ? 'Verify the player’s identity and membership on this linked profile. ' + nextStep : nextStep);
       } else if (data.matches?.length) {
         setMatches(data.matches);
         setStatus(data.directoryUnavailable ? 'Showing today’s walk-ons. Account search is temporarily unavailable.' : 'Select the matching player.');
@@ -530,6 +546,14 @@ export default function AdminFieldCheckIn({ request }) {
     void run(signal => loadLookup(signal, input, guest, expectedGroupDate));
   }
 
+  function reviewLinkedProfile(playerId) {
+    if (!selected || checkInLocked || operation.current) return;
+    resetLookup();
+    memberInput.current.value = '';
+    arrival.current.reviewingProfile = true;
+    void run(signal => loadLookup(signal, { playerId }, false, selected.date, playerId));
+  }
+
   function verifySelected(waiverRef) {
     if (!selected || clearConfirmation) return;
     const { player, date, rosterVersion } = selected;
@@ -554,8 +578,9 @@ export default function AdminFieldCheckIn({ request }) {
       });
       return;
     }
-    const proof = waiverRef || player.waiverRef;
     const isNewGuest = !player.side && player.membershipStatus === 'guest';
+    // Let a member retry consult the current profile after a rejected selection.
+    const proof = waiverRef || (isNewGuest || player.waiverStatus !== 'missing' ? player.waiverRef : null);
     lookup({
       ...(isNewGuest ? { displayName: player.displayName } : { playerId: player.playerId }),
       ...(isNewGuest && selected.experienceEdited ? { experienceBand: player.experienceBand } : {}),
@@ -967,6 +992,7 @@ export default function AdminFieldCheckIn({ request }) {
             <button className="btn btn-outline-secondary" type="button" disabled={checkInLocked} onClick={nextPlayer}>Back to search</button></>}
           {selected && <SelectedPlayer player={visibleSelection} date={selected.date} rentalRequested={rentalRequested} onRentalChange={setRentalRequested} suggestion={recommendation} projectedCounts={recommendation && projectedTeamCounts(board, recommendation.side, 1)} working={checkInLocked} request={request} onRound={event => openRound(selected.player, event.currentTarget)}
             wristbandAction={wristbandAction(visibleSelection)}
+            onReviewProfile={reviewLinkedProfile}
             onPreference={preferredSide => setSelected(current => current && { ...current, preferredSide })}
             onPause={pauseVisit} rapid={arrival.current.rapid} nextStop={selected.nextStop} onWaiver={match => verifySelected(match.ref)} onRetry={() => verifySelected()} onAssessment={updateAssessment} onAssign={assign} onRename={renameWalkOn} onNext={nextPlayer} />}
           {walkOnWaiverQuery !== null && !selected && <section id="admin-checkin-waiver-search" aria-labelledby="admin-checkin-waiver-title">
