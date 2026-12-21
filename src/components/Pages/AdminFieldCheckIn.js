@@ -196,7 +196,49 @@ function admissionTime(stamp) {
   }).format(value) : '';
 }
 
-function SelectedPlayer({ player, date, suggestion, projectedCounts, working, rentalRequested, onRentalChange, onAssessment, onPreference, onAssign, request, onWaiver, onRetry, onRename, onNext, onRound, onPause, rapid, nextStop, wristbandAction }) {
+function MembershipWarning({ warning, onReview, disabled, confirmed, onConfirm, group }) {
+  const { matches, unavailable } = warning;
+  const title = matches.length ? 'Active membership found' : 'Check membership manually';
+  const heading = useRef(null);
+  useEffect(() => { if (!group) heading.current?.focus(); }, [warning, group]);
+  return <section className="alert alert-warning mt-3" aria-label={title}>
+    <h4 className="h5" tabIndex={-1} ref={heading}>{title}</h4>
+    {matches.length > 0 && <p>Check the player’s name and member card. A walk-on check-in won’t count toward their member stats.</p>}
+    {matches.map(({ playerId, displayName, legalName, guestName }, index) =>
+      <div key={index} className="mb-2 text-break">
+        <strong>{guestName}</strong> may be {legalName || displayName} · ID ending {playerId.slice(-5)}
+        <div><button type="button" className="btn btn-primary mt-1 text-break" disabled={disabled}
+          onClick={() => onReview(playerId)}>Review member · {displayName}</button></div>
+      </div>)}
+    {unavailable && <p>USAW couldn’t verify every membership. Check member cards or search the directory before continuing.</p>}
+    <label className="admin-checkin__rental-option">
+      <input type="checkbox" disabled={disabled || !warning.confirmation} checked={confirmed}
+        onChange={event => onConfirm(event.target.checked)} />
+      {group ? 'I verified the selected walk-ons should be guests' : 'I verified this player should be a walk-on'}
+    </label>
+  </section>;
+}
+
+function GroupMembershipReview({ review, onClose }) {
+  const dialog = useRef(null);
+  const [confirmed, setConfirmed] = useState(false);
+  useEffect(() => {
+    const el = dialog.current;
+    if (el.showModal) el.showModal();
+    else el.open = true;
+    return () => el.close?.();
+  }, []);
+  return <dialog ref={dialog} aria-label="Review group memberships" onCancel={() => onClose()}
+    className="border rounded p-3" style={{ maxWidth: 'min(32rem, 95vw)', maxHeight: '90vh', overflowY: 'auto' }}>
+    <button type="button" className="btn btn-outline-secondary" onClick={() => onClose()}>Cancel</button>
+    <MembershipWarning group warning={review.warning} confirmed={confirmed} onConfirm={setConfirmed}
+      onReview={playerId => onClose({ playerId })} />
+    <button type="button" className="btn btn-primary" disabled={!confirmed}
+      onClick={() => onClose({ confirmed: true })}>Continue group check-in · {sides[review.side]}</button>
+  </dialog>;
+}
+
+function SelectedPlayer({ player, date, suggestion, projectedCounts, working, rentalRequested, onRentalChange, onAssessment, onPreference, onAssign, request, onWaiver, onRetry, onRename, onNext, onRound, onPause, rapid, nextStop, wristbandAction, children, needsConfirmation }) {
   const { side, membershipStatus, experienceBand, assignedExperienceBand, canSetExperience, gamesLogged } = player;
   const heading = useRef(null);
   useEffect(() => { heading.current?.focus(); }, [player.playerId]);
@@ -222,6 +264,7 @@ function SelectedPlayer({ player, date, suggestion, projectedCounts, working, re
           {countFormat.format(gamesLogged)} {gamesLogged === 1 ? 'game' : 'games'} logged
         </span>}
       </div>
+      {children}
       {membershipStatus === 'guest' && <details className="admin-checkin__edit-name" key={player.playerId + player.displayName}><summary>Edit walk-on name</summary>
         <form className="admin-checkin__form" onSubmit={event => { event.preventDefault(); onRename(event.currentTarget.elements.displayName.value.trim()); }}>
           <label>Walk-on name or callsign<input name="displayName" defaultValue={player.displayName} minLength={2} maxLength={80} required readOnly={working} /></label>
@@ -265,7 +308,7 @@ function SelectedPlayer({ player, date, suggestion, projectedCounts, working, re
       <div className="admin-checkin__buttons admin-checkin__decisions">
         <div className={side ? 'admin-checkin__move' : 'admin-checkin__team-actions'}>
           {choices.map(choice => (
-          <button className={`btn btn-${side ? 'outline-primary' : 'primary'}`} type="button" data-team-choice={!side ? choice : undefined} key={choice} disabled={working || (!side && player.waiverStatus !== 'signed')} onClick={() => onAssign(choice)}>
+          <button className={`btn btn-${side ? 'outline-primary' : 'primary'}`} type="button" data-team-choice={!side ? choice : undefined} key={choice} disabled={working || needsConfirmation || (!side && player.waiverStatus !== 'signed')} onClick={() => onAssign(choice)}>
             {side ? (player.buddyName ? 'Move both buddies to ' : 'Move to ') : 'Check in as '}{rapid && !side ? deskSide(choice) : sides[choice]}{!side && rentalRequested ? ' & open rental' : ''}
           </button>
           ))}
@@ -297,6 +340,7 @@ export default function AdminFieldCheckIn({ request }) {
   const [working, setWorking] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [groupWorking, setGroupWorking] = useState(false);
+  const [groupReview, setGroupReview] = useState(null);
   const [checkInRevision, setCheckInRevision] = useState(0);
   const [rosterError, setRosterError] = useState('');
   const [status, setStatus] = useState('');
@@ -502,8 +546,11 @@ export default function AdminFieldCheckIn({ request }) {
         }
         if (data.player.membershipStatus !== 'active') arrival.current.rapid = false;
         setEntryMode(data.player.membershipStatus === 'guest' ? 'walk-in' : 'member');
-        setSelected({ date: data.date, rosterVersion: data.rosterVersion, player: data.player, preferredSide: arrival.current.preferredSide, experienceEdited: guest && input.experienceBand !== undefined });
-        setStatus(data.player.side ? 'This player is already checked in.' : data.player.waiverStatus === 'signed' ? 'Choose a side to check in.' : 'Verify the player’s signed waiver below.');
+        const memberWarning = guest && !data.player.side && data.memberWarning;
+        setSelected({ date: data.date, rosterVersion: data.rosterVersion, player: data.player, memberWarning,
+          preferredSide: arrival.current.preferredSide, experienceEdited: guest && input.experienceBand !== undefined });
+        setStatus(data.player.side ? 'This player is already checked in.' : memberWarning ? 'Review membership before check-in.'
+          : data.player.waiverStatus === 'signed' ? 'Choose a side to check in.' : 'Verify the player’s signed waiver below.');
       } else if (data.matches?.length) {
         setMatches(data.matches);
         setStatus(data.directoryUnavailable ? 'Showing today’s walk-ons. Account search is temporarily unavailable.' : 'Select the matching player.');
@@ -587,6 +634,42 @@ export default function AdminFieldCheckIn({ request }) {
       ...(row.waiverRef && { waiverRef: row.waiverRef }) }, guest, undefined, row.needsRental, { rapid: false, holdId: row.id });
   }
 
+  function reviewMember(playerId) {
+    const { player, date, preferredSide } = selected;
+    // Standard member lookup revalidates the waiver. A guest's waiting ticket
+    // and walk-on confirmation must never authorize a different account.
+    lookup({ playerId, ...(player.waiverStatus === 'signed' && player.waiverRef && { waiverRef: player.waiverRef }) },
+      false, date, rentalRequested, { rapid: false, holdId: null, preferredSide });
+  }
+
+  // Keep the group selection locked while staff review this exact admission.
+  // Only an affirmative choice can retry it, with the original roster version.
+  const groupRequest = useCallback(async (url, options) => {
+    const { body, signal } = options || {};
+    if (url !== path || !['arriveGroup', 'assignGroup'].includes(body?.action)) return request(url, options);
+    let attempt = body;
+    for (;;) {
+      try {
+        return await request(url, { ...options, body: attempt });
+      } catch (failure) {
+        const warning = failure.data?.memberWarning;
+        if (signal.aborted || failure.status !== 409 || !warning || attempt.memberConfirmation === warning.confirmation) throw failure;
+        const confirmed = await new Promise(resolve => {
+          const cancel = () => resolve(false);
+          signal.addEventListener('abort', cancel, { once: true });
+          setGroupReview({ warning, date: body.date, side: body.side, finish: value => {
+            signal.removeEventListener('abort', cancel);
+            resolve(value);
+          } });
+        });
+        if (!confirmed || signal.aborted) {
+          throw Object.assign(new Error('Group check-in paused. Review the selected guests before continuing.'), { cancelled: true });
+        }
+        attempt = { ...body, memberConfirmation: warning.confirmation };
+      }
+    }
+  }, [request]);
+
   function applyAssignment(data, player, nextStop) {
     if (data.counts && data.players) setBoard(current => putResult(current, data));
     if (data.player) {
@@ -607,8 +690,9 @@ export default function AdminFieldCheckIn({ request }) {
     if (!selected || selected.player.membershipStatus !== 'guest' || clearConfirmation) return;
     const { player, date, rosterVersion } = selected;
     if (!player.side) {
-      setSelected({ ...selected, player: { ...player, displayName } });
-      setStatus('Walk-on name updated for this check-in.');
+      lookup({ displayName, ...(player.waiverRef && { waiverRef: player.waiverRef }),
+        ...(selected.experienceEdited && { experienceBand: player.experienceBand }) },
+      true, date, rentalRequested, { ...arrival.current, preferredSide: selected.preferredSide });
       return;
     }
     void run(async signal => {
@@ -646,7 +730,7 @@ export default function AdminFieldCheckIn({ request }) {
   }
 
   function assign(side) {
-    if (!selected || clearConfirmation) return;
+    if (!selected || clearConfirmation || needsConfirmation) return;
     const { player, date, rosterVersion } = selected;
     if (!player.side && player.waiverStatus !== 'signed') return;
     const newGuest = player.membershipStatus === 'guest' && !player.side;
@@ -664,6 +748,7 @@ export default function AdminFieldCheckIn({ request }) {
             ...(!player.side && player.waiverRef ? { waiverRef: player.waiverRef } : {}),
             ...(rosterVersion ? { rosterVersion } : {}),
             ...(newGuest ? { displayName: player.displayName } : { playerId: player.playerId, revision: player.revision }),
+            ...(newGuest && selected.memberConfirmation && { memberConfirmation: selected.memberConfirmation }),
             ...(player.canSetExperience && (!newGuest || selected.experienceEdited) ? { experienceBand: player.experienceBand } : {}),
           },
         });
@@ -692,6 +777,11 @@ export default function AdminFieldCheckIn({ request }) {
         }
       } catch (failure) {
         if (!signal.aborted) {
+          if (newGuest && failure.status === 409 && failure.data?.memberWarning) {
+            setSelected({ ...selected, memberWarning: failure.data.memberWarning, memberConfirmation: null });
+            setStatus('Review membership before check-in.');
+            return;
+          }
           if (rosterVersion && failure.data?.rosterVersion && failure.data.rosterVersion !== rosterVersion) {
             if (failure.data.counts && failure.data.players) setBoard(current => putResult(current, failure.data));
             setSelected(null);
@@ -885,6 +975,8 @@ export default function AdminFieldCheckIn({ request }) {
 
   const players = board?.players ?? [];
   const checkInLocked = working || groupWorking || Boolean(clearConfirmation || rosterEdit);
+  const warning = !selected?.player.side && selected?.memberWarning;
+  const needsConfirmation = Boolean(warning && (!warning.confirmation || selected.memberConfirmation !== warning.confirmation));
   const canClear = Boolean(board?.rosterVersion && board.counts?.total > 0);
   const dateLabel = board?.date ? `${fieldDate.format(new Date(board.date + 'T00:00:00Z'))} · Pacific time` : 'Today at the field · Pacific time';
   const selectedRow = selected?.player.side && board?.players?.find(row => row.playerId === selected.player.playerId);
@@ -965,10 +1057,16 @@ export default function AdminFieldCheckIn({ request }) {
           {error && <p className="alert alert-danger" role="alert">{error}</p>}
           {matches.length > 0 && <><PlayerRows players={matches} onSelect={input => lookup({ ...input, ...(arrival.current.rapid && { deskScan: true }) })} disabled={checkInLocked} />
             <button className="btn btn-outline-secondary" type="button" disabled={checkInLocked} onClick={nextPlayer}>Back to search</button></>}
-          {selected && <SelectedPlayer player={visibleSelection} date={selected.date} rentalRequested={rentalRequested} onRentalChange={setRentalRequested} suggestion={recommendation} projectedCounts={recommendation && projectedTeamCounts(board, recommendation.side, 1)} working={checkInLocked} request={request} onRound={event => openRound(selected.player, event.currentTarget)}
+          {selected && <SelectedPlayer needsConfirmation={needsConfirmation} player={visibleSelection} date={selected.date} rentalRequested={rentalRequested} onRentalChange={setRentalRequested} suggestion={recommendation} projectedCounts={recommendation && projectedTeamCounts(board, recommendation.side, 1)} working={checkInLocked} request={request} onRound={event => openRound(selected.player, event.currentTarget)}
             wristbandAction={wristbandAction(visibleSelection)}
             onPreference={preferredSide => setSelected(current => current && { ...current, preferredSide })}
-            onPause={pauseVisit} rapid={arrival.current.rapid} nextStop={selected.nextStop} onWaiver={match => verifySelected(match.ref)} onRetry={() => verifySelected()} onAssessment={updateAssessment} onAssign={assign} onRename={renameWalkOn} onNext={nextPlayer} />}
+            onPause={pauseVisit} rapid={arrival.current.rapid} nextStop={selected.nextStop} onWaiver={match => verifySelected(match.ref)} onRetry={() => verifySelected()} onAssessment={updateAssessment} onAssign={assign} onRename={renameWalkOn} onNext={nextPlayer}>
+            {warning && <MembershipWarning warning={warning} onReview={reviewMember} disabled={checkInLocked} confirmed={!needsConfirmation}
+              onConfirm={checked => {
+                setSelected({ ...selected, memberConfirmation: checked ? warning.confirmation : null });
+                setStatus(checked ? 'Walk-on confirmed. Verify the waiver and choose a side.' : 'Review membership before check-in.');
+              }} />}
+          </SelectedPlayer>}
           {walkOnWaiverQuery !== null && !selected && <section id="admin-checkin-waiver-search" aria-labelledby="admin-checkin-waiver-title">
             <h3 id="admin-checkin-waiver-title">Check in a walk-on by waiver</h3>
             <p>Choose the participant’s signed waiver to review their walk-on check-in.</p>
@@ -977,7 +1075,13 @@ export default function AdminFieldCheckIn({ request }) {
           </section>}
           <FieldSectionLinks label="Check-in sections" items={checkInSections} />
           <DeskWaiting request={request} ticket={pausedTicket} disabled={checkInLocked} onResume={resumeVisit} revision={checkInRevision} />
-          <StaffGroupLookup request={request} board={board} onSelect={lookup} disabled={working || Boolean(clearConfirmation || rosterEdit)}
+          {groupReview && <GroupMembershipReview key={groupReview.warning.confirmation} review={groupReview}
+            onClose={choice => {
+              setGroupReview(null);
+              groupReview.finish(choice?.confirmed);
+              if (choice?.playerId) lookup({ playerId: choice.playerId }, false, groupReview.date);
+            }} />}
+          <StaffGroupLookup request={groupRequest} board={board} onSelect={lookup} disabled={working || Boolean(clearConfirmation || rosterEdit)}
             wristbandAction={wristbandAction}
             rosterVersion={board?.rosterVersion} checkInRevision={checkInRevision} onWorking={setGroupWorking}
             onBoardRead={acceptGroupBoard} onAssigned={result => {

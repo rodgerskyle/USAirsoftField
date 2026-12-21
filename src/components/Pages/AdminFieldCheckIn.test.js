@@ -774,3 +774,91 @@ test('staff round actions from a roster row refresh the playing headcounts while
   fireEvent.click(screen.getByRole('button', { name: 'Close round controls' }));
   expect(screen.queryByText(round.title)).toBeNull();
 });
+
+const memberWarning = {
+  matches: [{ playerId: checkedInPlayer.playerId, displayName: 'Scout', legalName: 'Sam Stone', guestName: guest.displayName }],
+  confirmation: 'match-token',
+};
+const conflict = warning => ({ status: 409, data: { memberWarning: warning } });
+const clickButton = name => fireEvent.click(screen.getByRole('button', { name }));
+
+async function previewWalkOn(request, rental = false) {
+  render(<AdminFieldCheckIn request={request} />);
+  await screen.findByText('2 checked in');
+  clickButton('Create a walk-in');
+  fireEvent.change(screen.getByLabelText('Player name or callsign'), {target: {value: guest.displayName}});
+  clickButton(rental ? 'Continue with rental' : 'Continue');
+  await screen.findByLabelText('Walk-on experience');
+}
+
+test('a possible member blocks both sides and can be reviewed with the signed waiver and rental choice', async () => {
+  const request = jest.fn().mockResolvedValueOnce(initialRoster)
+    .mockResolvedValueOnce({ ...initialRoster, player: { ...guest, waiverRef: 'signed-ref' }, memberWarning })
+    .mockResolvedValueOnce({ ...initialRoster, player: { ...checkedInPlayer, side: null, waiverStatus: 'signed' } });
+  await previewWalkOn(request, true);
+  expect(screen.getByRole('region', { name: 'Active membership found' })).toHaveTextContent('Sam Stone');
+  expect(screen.getByRole('button', { name: /Check in as Camo/ })).toBeDisabled();
+  expect(screen.getByRole('button', { name: /Check in as Solid/ })).toBeDisabled();
+  clickButton('Review member · Scout');
+  await screen.findByText('Membership active');
+  expect(screen.getByLabelText('Open rental form after check-in')).toBeChecked();
+  expect(request.mock.calls[2][1].body).toEqual({
+    action: 'lookup', includeBalance: true, playerId: checkedInPlayer.playerId, waiverRef: 'signed-ref',
+  });
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+test('a fresh server warning requires another confirmation and a new guest never inherits it', async () => {
+  const request = jest.fn().mockResolvedValueOnce(initialRoster)
+    .mockResolvedValueOnce({ ...initialRoster, player: guest, memberWarning })
+    .mockRejectedValueOnce(conflict({ matches: [], unavailable: true, confirmation: 'unverified-token' }))
+    .mockResolvedValueOnce({ ...initialRoster, player: { ...guest, side: 'solid' }, outcome: 'checked-in' })
+    .mockResolvedValueOnce({ ...initialRoster, player: guest, memberWarning });
+  await previewWalkOn(request);
+  const confirm = () => fireEvent.click(screen.getByLabelText('I verified this player should be a walk-on'));
+  confirm();
+  clickButton('Check in as Solid');
+  await screen.findByText('Check membership manually');
+  expect(request.mock.calls[2][1].body.memberConfirmation).toBe('match-token');
+  expect(screen.getByRole('button', { name: 'Check in as Solid' })).toBeDisabled();
+  confirm();
+  clickButton('Check in as Solid');
+  await screen.findByText('Field Guest checked in as Solid.');
+  expect(request.mock.calls[3][1].body.memberConfirmation).toBe('unverified-token');
+  clickButton('Check in next player');
+  clickButton('Create a walk-in');
+  fireEvent.change(screen.getByLabelText('Player name or callsign'), {target: {value: guest.displayName}});
+  clickButton('Continue');
+  expect(await screen.findByLabelText('I verified this player should be a walk-on')).not.toBeChecked();
+});
+
+test.each(['arriveGroup', 'assignGroup'])('a flagged %s can be cancelled or confirmed for that selection only', async action => {
+  const group = { id: 'group', name: 'Family', date, entries: [{ id: 'first', kind: 'guest', displayName: guest.displayName }] };
+  const position = { entryId: 'first', arrivedAt: 'now', waiverStatus: 'signed' };
+  const request = jest.fn().mockResolvedValueOnce(versionedRoster)
+    .mockResolvedValueOnce({ groups: [group], page: 1, totalPages: 1 })
+    .mockResolvedValueOnce({ group, today: date })
+    .mockResolvedValueOnce({ ...versionedRoster, groupAssignments: { version: 'v1', entries: [position] } })
+    .mockRejectedValueOnce(conflict(memberWarning)).mockRejectedValueOnce(conflict(memberWarning))
+    .mockResolvedValueOnce({ ...versionedRoster, checkedInCount: 1, groupAssignments: { version: 'v2', entries: [{ ...position, side: 'solid' }] } });
+  render(<AdminFieldCheckIn request={request} />);
+  await screen.findByText('2 checked in');
+  fireEvent.change(screen.getByLabelText('Group name or code'), {target: {value: 'Family'}});
+  clickButton('Find group');
+  const here = await screen.findByRole('checkbox', { name: /Here now/ });
+  if (action === 'arriveGroup') fireEvent.click(here);
+  const assign = action === 'arriveGroup' ? 'Check in 1 ready to Solid' : 'Assign Field Guest to Solid';
+  clickButton(assign);
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(dialog.getByRole('button', { name: /Continue group/ })).toBeDisabled();
+  fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+  await screen.findByText(/Group check-in paused/);
+  expect(request).toHaveBeenCalledTimes(5);
+  clickButton(assign);
+  const review = within(await screen.findByRole('dialog'));
+  fireEvent.click(review.getByRole('checkbox'));
+  fireEvent.click(review.getByRole('button', { name: /Continue group/ }));
+  await screen.findByText(/1 checked in to Solid|Field Guest assigned to Solid/);
+  expect(request.mock.calls[5][1].body.action).toBe(action);
+  expect(request.mock.calls[6][1].body).toEqual({ ...request.mock.calls[5][1].body, memberConfirmation: 'match-token' });
+});

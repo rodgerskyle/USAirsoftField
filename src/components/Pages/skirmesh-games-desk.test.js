@@ -47,3 +47,45 @@ test('a confirmed Skirmesh profile with no game-day check-in is linked but exclu
     section.remove();
   }
 });
+
+test('an individual correction on a locked game sends only the assigned review and reads back the saved results', async () => {
+    const section = document.createElement('section');
+    section.innerHTML = '<footer></footer>';
+    document.body.appendChild(section);
+    const game = { id:42, name:'Gridlock', startTime:'2026-12-20T18:52:00Z', endTime:'2026-12-20T19:19:20Z' };
+    const writes = [];
+    const desk = mountSkirmeshGames(section, async body => {
+        if (body.action === 'live') return { live:false, game:null };
+        if (body.action === 'archive') return { games:[{ ...game, imported:true, reviewed:true }] };
+        const saved = body.action === 'confirmPersonalReport';
+        if (saved) writes.push(body);
+        return {
+            game, teams:[], matches:[], modes:[], players:[], eligible:[], reviewed:true,
+            awards:{ reason:'unsupported', players:[] },
+            personalReview:{callSign:'Test Operator', objectives:3, points:14,
+                ...(saved ? {saved:true, daily:3, weekly:3, captures:3} : {confirmation:'one-use'})}
+        };
+    });
+    const click = async key => {
+        section.querySelector('[data-sg="' + key + '"]').click();
+        await Promise.resolve();
+    };
+    try {
+        desk.update(true, false);
+        const panel = section.querySelector('details');
+        panel.open = true;
+        panel.dispatchEvent(new Event('toggle'));
+        await Promise.resolve();
+        await click('archive');
+        await click('open');
+        expect(writes).toHaveLength(0);
+        await click('confirmPersonalReport');
+        expect(writes).toEqual([{action:'confirmPersonalReport', id:42, confirmation:'one-use'}]);
+        expect(panel.textContent).toContain('Personal report verified');
+        expect(panel.textContent).toContain('Weekly progress · 3/5');
+        expect(panel.querySelector('[data-sg="confirmPersonalReport"]')).toBeNull();
+    } finally {
+        desk.destroy();
+        section.remove();
+    }
+});
