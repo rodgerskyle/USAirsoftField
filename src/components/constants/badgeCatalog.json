@@ -443,7 +443,7 @@
   },
   {
     "id": "skirmesh-gridlock",
-    "name": "Gridlock MVP",
+    "name": "Gridlock",
     "description": "Capture at least one point. Each capture scores 3 and each assist adds 1. Active members on the roster earn this patch each game they lead in verified MVP points. Tied leaders qualify with at least 1 point.",
     "label": "SKIRMESH MVP",
     "automaticAward": true,
@@ -451,7 +451,7 @@
   },
   {
     "id": "skirmesh-dead-drop",
-    "name": "Dead Drop MVP",
+    "name": "Dead Drop",
     "description": "Score 1 for each supply pack you bank at your Blue Conex. Active members on the roster earn this patch each game they lead in verified MVP points. Tied leaders qualify with at least 1 point.",
     "label": "SKIRMESH MVP",
     "automaticAward": true,
@@ -459,7 +459,7 @@
   },
   {
     "id": "skirmesh-ghost-run",
-    "name": "Ghost Run MVP",
+    "name": "Ghost Run",
     "description": "Score 1 per full run. Check in at entry, visit both Blue Conexes and exit within 20 minutes. Active members on the roster earn this patch each game they lead in verified MVP points. Tied leaders qualify with at least 1 point.",
     "label": "SKIRMESH MVP",
     "automaticAward": true,
@@ -467,7 +467,7 @@
   },
   {
     "id": "skirmesh-last-reserves",
-    "name": "Last Reserves MVP",
+    "name": "Last Reserves",
     "description": "Score 1 for each Blue Conex capture or medical pack delivery. Active members on the roster earn this patch each game they lead in verified MVP points. Tied leaders qualify with at least 1 point.",
     "label": "SKIRMESH MVP",
     "automaticAward": true,
@@ -475,7 +475,7 @@
   },
   {
     "id": "skirmesh-vault-shift",
-    "name": "Vault Shift MVP",
+    "name": "Vault Shift",
     "description": "Score 1 for each drive recovery credited to you at your vault. Ownership changes add no extra points. Active members on the roster earn this patch each game they lead in verified MVP points. Tied leaders qualify with at least 1 point.",
     "label": "SKIRMESH MVP",
     "automaticAward": true,
@@ -483,7 +483,7 @@
   },
   {
     "id": "skirmesh-shield-down",
-    "name": "Shield Down MVP",
+    "name": "Shield Down",
     "description": "Score 1 per relay capture in the first 15 minutes and 1 for personally destroying the target afterward. Active members on the roster earn this patch each game they lead in verified MVP points. Tied leaders qualify with at least 1 point.",
     "label": "SKIRMESH MVP",
     "automaticAward": true,
