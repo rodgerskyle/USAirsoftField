@@ -28,8 +28,19 @@ const rotation = [
   ['wins', 3, 'Hat trick', 'Win 3 rounds'],
 ];
 
-function missionData(data) {
-  if (data?.date !== today() || !Array.isArray(data.days)) return null;
+function dailyGoals(current, at) {
+  const extra = rotation[Math.floor(at / dayMs) % rotation.length];
+  return [
+    ['rounds', 1, 'On the board', 'Finish a scored round'],
+    ['wins', 1, 'First victory', 'Win a round with your team'],
+    extra,
+  ].map(([metric, target, title, hint]) => ({ title, hint, target, count: current?.[metric] }));
+}
+
+function missionData(data, previous) {
+  const now = stamp(today());
+  const sunday = now - ((new Date(now).getUTCDay() + 6) % 7 + 1) * dayMs;
+  if (data?.date !== isoDay(previous ? sunday : now) || !Array.isArray(data.days)) return null;
   const end = stamp(data.date);
   const weekday = (new Date(end).getUTCDay() + 6) % 7;
   const start = end - weekday * dayMs;
@@ -40,17 +51,11 @@ function missionData(data) {
     if (row?.date !== isoDay(start + index * dayMs)) return null;
     days.push(valid(row.rounds) && valid(row.wins) && row.wins <= row.rounds ? row : null);
   }
-  const current = days[weekday];
-  const extra = rotation[Math.floor(end / dayMs) % rotation.length];
-  const tasks = [
-    ['rounds', 1, 'On the board', 'Finish a scored round'],
-    ['wins', 1, 'First victory', 'Win a round with your team'],
-    extra,
-  ].map(([metric, target, title, hint]) => ({ title, hint, target, count: current?.[metric] }));
+  const tasks = dailyGoals(days[weekday], end);
   const snapshot = data.skirmesh;
   const at = typeof snapshot?.updatedAt === 'string' ? Date.parse(snapshot.updatedAt) : NaN;
   const stats = Number.isFinite(at) && at > 0 && at <= Date.now() ? snapshot : null;
-  return { start, end, days, tasks, stats, objectives: data.objectiveProgress };
+  return { start, end, days, tasks, stats, previous, objectives: data.objectiveProgress };
 }
 
 function add(parent, tag, style, text) {
@@ -105,7 +110,7 @@ function drawDay(parent, { tasks, end }) {
   if (done === tasks.length) add(body, 'p', 'finish', 'All three missions complete. Check your battle reports for the day’s highlights.');
 }
 
-function drawWeek(parent, { days, start }) {
+function drawWeek(parent, { days, start, previous }) {
   const week = add(parent, 'div', 'week');
   const range = calendar.format(start) + ' – ' + calendar.format(start + 6 * dayMs);
   add(week, 'div', 'label', 'Weekly challenge · ' + range);
@@ -114,7 +119,7 @@ function drawWeek(parent, { days, start }) {
   const active = days.filter(day => day?.rounds > 0).length;
   const value = days.includes(null) && active < 2 ? null : active;
   status(title, value, 2);
-  add(week, 'p', 'desc', 'Finish a scored round on 2 different days this week.');
+  add(week, 'p', 'desc', 'Finish a scored round on 2 different days' + (previous ? '.' : ' this week.'));
   meter(week, 'Back for more', value, 2);
   const dates = add(week, 'ol', 'dates');
   ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].forEach((name, index) => {
@@ -122,14 +127,71 @@ function drawWeek(parent, { days, start }) {
     const day = days[index];
     const state = day === undefined ? 'Upcoming' : day === null ? 'Pending' : day.rounds > 0 ? 'Played' : 'No rounds';
     if (day?.rounds > 0) entry.dataset.played = 'true';
-    if (index === days.length - 1) entry.setAttribute('aria-current', 'date');
+    if (!previous && index === days.length - 1) entry.setAttribute('aria-current', 'date');
     entry.setAttribute('aria-label', name + ' ' + calendar.format(start + index * dayMs) + ', ' + state);
     add(entry, 'span', '', name);
     add(entry, 'strong', '', day?.rounds > 0 ? '✓' : day === null ? '?' : new Date(start + index * dayMs).getUTCDate());
   });
 }
 
-function drawObjectives(parent, { objectives, start, end }, setupUrl, gamesUrl) {
+function validObjectives(data) {
+  return data?.status === 'linked' && [data.daily, data.weekly, data.games].every(valid) &&
+    data.daily <= data.weekly && (data.games > 0 || data.weekly === 0);
+}
+
+function drawHistory(parent, { start, days, objectives, previous }) {
+  const stats = new Map();
+  if (validObjectives(objectives) && Array.isArray(objectives.byDay)) {
+    const dates = days.map((_, index) => isoDay(start + index * dayMs));
+    let games = 0, total = 0;
+    for (const row of objectives.byDay) {
+      if (!dates.includes(row?.date) || stats.has(row.date) ||
+          ![row.games, row.objectives, row.assists].every(valid) || !row.games) {
+        stats.clear();
+        break;
+      }
+      games += row.games;
+      total += row.objectives + row.assists;
+      stats.set(row.date, row);
+    }
+    if (games !== objectives.games || total !== objectives.weekly ||
+        (stats.get(dates.at(-1))?.objectives ?? 0) !== objectives.daily) stats.clear();
+  }
+  const block = add(parent, 'section', 'history');
+  add(block, 'h3', 'section-title', 'Missions by day');
+  const list = add(block, 'div', 'history-list');
+  const count = (n, label) => n + ' ' + label + (n === 1 ? '' : 's');
+  for (let i = days.length - 1; i >= 0; i--) {
+    const at = start + i * dayMs;
+    const day = days[i], report = stats.get(isoDay(at));
+    if (day?.rounds === 0 && !report) continue;
+    const goals = dailyGoals(day, at);
+    const earned = goals.filter(g => g.count >= g.target).length;
+    const entry = add(list, 'details', 'history-day');
+    const summary = add(entry, 'summary', 'history-summary');
+    add(summary, 'strong', 'history-date', ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][i] + ', ' + calendar.format(at));
+    add(summary, 'span', earned === 3 ? 'complete' : 'count', day ? earned + ' of 3 USAW goals' : 'Scores pending');
+    const totals = day ? [count(day.rounds, 'round'), count(day.wins, 'win')] : [];
+    if (report) totals.push(count(report.objectives, 'objective'), count(report.assists, 'assist'));
+    if (totals.length) add(summary, 'span', 'history-totals', totals.join(' · '));
+    for (const goal of goals) {
+      const row = add(entry, 'div', 'row');
+      add(row, 'span', 'desc', goal.hint);
+      status(row, goal.count, goal.target);
+    }
+    if (report) {
+      const row = add(entry, 'div', 'row');
+      add(row, 'span', 'desc', 'Skirmesh · Complete an objective');
+      status(row, report.objectives, 1);
+    }
+  }
+  if (!list.childElementCount) {
+    if (previous) add(block, 'p', 'desc', 'No scored rounds or reviewed objectives last week.');
+    else block.remove();
+  }
+}
+
+function drawObjectives(parent, { objectives, start, end, previous }, setupUrl, gamesUrl) {
   const block = add(parent, 'section', 'objectives');
   const header = add(block, 'div', 'row');
   add(header, 'h3', 'section-title', 'Skirmesh game progress');
@@ -143,20 +205,20 @@ function drawObjectives(parent, { objectives, start, end }, setupUrl, gamesUrl) 
     else add(block, 'p', 'note', 'Ask field staff for help with your callsign.');
     return;
   }
-  if (state !== 'linked' || ![objectives.daily, objectives.weekly, objectives.games].every(valid) ||
-      objectives.daily > objectives.weekly || (!objectives.games && objectives.weekly)) {
+  if (!validObjectives(objectives)) {
     add(block, 'p', 'desc', 'Skirmesh results are temporarily unavailable. Refresh to try again.');
     return;
   }
   if (gamesUrl) add(header, 'a', 'link', 'My Skirmesh games').href = gamesUrl;
   const { games, daily, weekly, runs } = objectives;
+  const periodName = previous ? 'last week' : 'this week';
   add(block, 'p', 'desc', games
-    ? games + (games === 1 ? ' game reviewed' : ' games reviewed') + ' this week. New results appear after staff review.'
-    : 'No reviewed games this week. Check in at USAW and register your band before each Skirmesh game.');
+    ? games + (games === 1 ? ' game reviewed ' : ' games reviewed ') + periodName + '. New results appear after staff review.'
+    : 'No reviewed games ' + periodName + '. Check in at USAW and register your band before each Skirmesh game.');
   const goals = add(block, 'div', 'challenges');
   for (const [period, title, count, target] of [
-    ['Today', 'Complete an objective', daily, 1],
-    ['This week', 'Complete or assist on 5 objectives', weekly, 5],
+    [previous ? 'Sunday · ' + calendar.format(end) : 'Today', 'Complete an objective', daily, 1],
+    [previous ? 'Last week' : 'This week', 'Complete or assist on 5 objectives', weekly, 5],
   ]) {
     const goal = add(goals, 'div', 'objective');
     const row = add(goal, 'div', 'row');
@@ -172,7 +234,7 @@ function drawObjectives(parent, { objectives, start, end }, setupUrl, gamesUrl) 
     [run.started, run.tasks, run.completed, run.failed].every(valid)
   ).slice(0, Math.min(games, 5)) : [];
   if (!recent.length) return;
-  add(block, 'h4', 'runs-title', 'Recent missions this week');
+  add(block, 'h4', 'runs-title', 'Recent missions ' + periodName);
   const list = add(block, 'ol', 'runs');
   for (const run of recent) {
     const item = add(list, 'li', 'run');
@@ -211,7 +273,8 @@ function drawPreviews(parent, stats) {
 
 function draw(parent, model, reportsUrl, skirmeshUrl, skirmeshReportsUrl) {
   const board = add(parent, 'div', 'board');
-  drawDay(board, model);
+  if (model.previous) drawHistory(board, model);
+  else drawDay(board, model);
   drawWeek(board, model);
   const caption = add(parent, 'div', 'caption');
   if (model.days.includes(null)) {
@@ -220,7 +283,10 @@ function draw(parent, model, reportsUrl, skirmeshUrl, skirmeshReportsUrl) {
   add(caption, 'p', 'note', 'Only verified USAW rounds count. Bonus credits don’t count as rounds. Daily missions reset at midnight Pacific and the week starts Monday.');
   add(caption, 'a', 'link', 'View battle reports').href = reportsUrl;
   drawObjectives(parent, model, skirmeshUrl, skirmeshReportsUrl);
-  drawPreviews(parent, model.stats);
+  if (!model.previous) {
+    drawHistory(parent, model);
+    drawPreviews(parent, model.stats);
+  }
 }
 
 export function mountPlayerMissions(root, { read, isCurrent, reportsUrl, skirmeshUrl, skirmeshReportsUrl, expanded = false }) {
@@ -229,11 +295,17 @@ export function mountPlayerMissions(root, { read, isCurrent, reportsUrl, skirmes
   card.setAttribute('aria-label', 'Player missions');
   const header = add(card, 'div', 'header');
   const intro = add(header, 'div', 'intro');
-  add(intro, 'h2', 'title', 'Daily missions');
+  const title = add(intro, 'h2', 'title', 'Daily missions');
   add(intro, 'p', 'subtitle', 'Track your rounds, weekly challenge and Skirmesh objectives.');
   const controls = add(header, 'div', 'controls');
   const toggle = expanded ? null : button(controls, 'View missions', () => setOpen(!open));
   const refresh = button(controls, 'Refresh', load);
+  let previous = false;
+  const switchWeek = button(controls, 'Last week', () => {
+    if (active) return;
+    previous = !previous;
+    load();
+  });
   const statusText = add(card, 'div', 'message');
   statusText.setAttribute('role', 'status');
   const body = add(card, 'div', 'body');
@@ -244,13 +316,16 @@ export function mountPlayerMissions(root, { read, isCurrent, reportsUrl, skirmes
     body.replaceChildren();
     statusText.replaceChildren();
     refresh.disabled = false;
+    switchWeek.disabled = false;
     visibleDay = null;
   }
 
   function setOpen(next) {
     cancel();
     open = next;
-    refresh.hidden = !open;
+    previous = false;
+    switchWeek.hidden = refresh.hidden = !open;
+    title.textContent = 'Daily missions';
     body.hidden = !open;
     if (toggle) {
       toggle.textContent = open ? 'Hide missions' : 'View missions';
@@ -261,6 +336,7 @@ export function mountPlayerMissions(root, { read, isCurrent, reportsUrl, skirmes
 
   function fail(denied) {
     refresh.hidden = true;
+    switchWeek.hidden = denied || !previous;
     statusText.textContent = denied ? 'Sign in with a registered USAW player account to view missions.'
       : 'Missions couldn’t load. Your scores are safe.';
     if (!denied) button(statusText, 'Try again', load);
@@ -273,6 +349,10 @@ export function mountPlayerMissions(root, { read, isCurrent, reportsUrl, skirmes
     const request = new AbortController();
     active = request;
     lastRead = Date.now();
+    title.textContent = previous ? 'Last week’s missions' : 'Daily missions';
+    switchWeek.textContent = previous ? 'This week' : 'Last week';
+    switchWeek.hidden = false;
+    switchWeek.disabled = true;
     refresh.hidden = false;
     refresh.disabled = true;
     statusText.textContent = 'Checking your results…';
@@ -283,15 +363,15 @@ export function mountPlayerMissions(root, { read, isCurrent, reportsUrl, skirmes
     }, 15000);
     request.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
     try {
-      const data = await read(request.signal);
+      const data = await read(request.signal, previous);
       if (active !== request) return;
       if (!isCurrent()) { fail(true); return; }
-      const model = missionData(data);
+      const model = missionData(data, previous);
       if (!model) { fail(false); return; }
       const view = document.createDocumentFragment();
       draw(view, model, reportsUrl, skirmeshUrl, skirmeshReportsUrl);
       body.replaceChildren(view);
-      visibleDay = data.date;
+      visibleDay = today();
       statusText.textContent = '';
     } catch (error) {
       if (active === request) fail(!isCurrent() || error?.status === 401 || error?.status === 403);
@@ -300,6 +380,7 @@ export function mountPlayerMissions(root, { read, isCurrent, reportsUrl, skirmes
       if (active === request) {
         active = null;
         refresh.disabled = false;
+        switchWeek.disabled = false;
       }
     }
   }

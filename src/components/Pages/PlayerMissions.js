@@ -14,7 +14,7 @@ export default function PlayerMissions({ auth, uid, expanded = false }) {
     let mounted = true;
     const isCurrent = () => mounted && auth.currentUser === user && user.uid === uid;
 
-    async function read(signal) {
+    async function read(signal, previous) {
       // A token refresh or a slow response can outlive the signed-in player.
       const ensureCurrent = () => {
         if (signal.aborted || !isCurrent()) throw new DOMException('Session changed', 'AbortError');
@@ -23,7 +23,7 @@ export default function PlayerMissions({ auth, uid, expanded = false }) {
       const token = await user.getIdToken();
       ensureCurrent();
       if (!token) throw new Error('Sign in to view missions.');
-      const response = await fetch(endpoint, {
+      const response = await fetch(previous ? endpoint + '?period=previous' : endpoint, {
         headers: { Authorization: 'Bearer ' + token },
         credentials: 'omit', cache: 'no-store', redirect: 'error', signal,
       });
