@@ -80,4 +80,18 @@ firebase deploy --config firebase.json --project usairsoftfield --only functions
 
 The runtime service account needs to read the official calendar and staff roles and read/write `_partyOrganizerTexts`. Restrict calendar contacts to staff and dispatch receipts to the backend in the official Realtime Database rules, including inherited permissions. The callable verifies the staff member’s active calendar role, fetches the current private checklist through Companion using the caller’s ID token, and checks the saved name, number and field date against the selection. It sends only to the saved organizer contact.
 
-An accepted result means Twilio accepted the message. Find its delivery status in Twilio Messaging Logs with the message SID from `_partyOrganizerTexts/{partyKey}/{messageFingerprint}`. A second click for the same booking, recipient and message reuses the receipt. An explicit provider rejection releases the receipt to allow a retry. A timeout or interrupted save leaves a pending receipt. Wait for the function invocation to finish, then reconcile the receipt against the Twilio log using the saved recipient, last four digits and start time. If Twilio accepted the message, set its receipt to `status: accepted` with the matching SID. If the provider confirms no message was sent or delivery definitively failed, remove only that receipt to permit a new attempt. The automated tests use an in-process mock sender.
+### Upgrading an existing sender
+
+Deploy the callable first. The existing website can continue to send with it. Run these commands from `firebase/admin-player-email` with the existing secrets and a signed-in Firebase CLI.
+
+```sh
+npm ci --prefix functions
+npm test --prefix functions
+firebase deploy --config firebase.json --project usairsoftfield --only functions:admin-player-email:sendPartyOrganizerText
+```
+
+Opening a linked booking requests `action: status` with `lookupPhone`. The lookup cannot send, even if an old deployment receives it. An ordinary send reuses any accepted receipt. **Resend organizer link** asks for confirmation and submits the displayed count with `action: resend`. The server reserves that count once, even if two staff members act together.
+
+Twilio acceptance establishes the send time. Check Twilio Messaging Logs for delivery. The private receipt is at `_partyOrganizerTexts/{bookingId}/{recipientAndLinkFingerprint}`. The booking ID falls back to the party key for legacy bookings. The receipt includes the latest SID, accepted time and count. Earlier SIDs and times stay in `history`. The website sees only the masked number, count, time and status. Old receipts at `_partyOrganizerTexts/{partyKey}/{messageFingerprint}` count when the saved details still match their original fingerprint.
+
+A definite provider rejection restores the previous receipt. If a send is pending after the function finishes, reconcile it against the messaging log using the number and start time. A pending resend retains the earlier successful SID, time and count. If the new message was accepted, preserve the previous SID and time in history and record the new SID, accepted time and incremented count. If the service confirms there was no new message, restore the prior accepted receipt or clear only an unaccepted first attempt. Never clear an earlier success to trigger a resend. The automated tests mock all outgoing messages.
