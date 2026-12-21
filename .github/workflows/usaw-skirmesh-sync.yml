@@ -1,0 +1,62 @@
+name: Sync USAW Skirmesh awards
+
+on:
+  schedule:
+    # Start a field session, or replace a finished one. No desk is needed.
+    - cron: "3-58/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+
+concurrency:
+  group: usaw-skirmesh-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/master' && github.repository == 'rodgerskyle/USAirsoftField'
+    runs-on: ubuntu-latest
+    timeout-minutes: 185
+    env:
+      SYNC_URL: https://app.usairsoftfield.com/api/skirmesh/sync
+    steps:
+      - name: Check finished games once per minute while the field is active
+        shell: bash
+        run: |
+          set -euo pipefail
+          audience=$(jq -rn --arg url "$SYNC_URL" '$url | @uri')
+          check_games() {
+            local token response
+            token=$(curl -fsS --max-time 8 --proto '=https' \
+              -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$audience" \
+              | jq -er '.value | strings | select(length > 0)') || return 1
+            printf '::add-mask::%s\n' "$token"
+            response=$(curl -fsS --max-time 52 --proto '=https' -X POST \
+              -H "Authorization: Bearer $token" "$SYNC_URL") || return 1
+            active=$(jq -er '.active | select(type == "boolean") | tostring' <<< "$response") || return 1
+          }
+
+          # Keep a single worker on a steady clock. Never echo player or game data.
+          # The next pending scheduled run takes over after a bounded session.
+          failures=0
+          start=$(date +%s)
+          for ((i=0; i<180; i++)); do
+            delay=$((start + i*60 - $(date +%s)))
+            if (( delay > 0 )); then sleep "$delay"; fi
+            if check_games; then
+              failures=0
+              echo "USAW sync acknowledged."
+              if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+                if (( i >= 1 )); then exit 0; fi
+              elif [[ "$active" == false ]]; then
+                exit 0
+              fi
+            else
+              failures=$((failures + 1))
+              echo "::warning::Sync unavailable. The next check will retry."
+              if (( failures >= 3 )); then exit 1; fi
+            fi
+          done
+          test "$failures" -eq 0
