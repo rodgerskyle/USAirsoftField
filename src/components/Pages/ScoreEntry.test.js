@@ -829,3 +829,160 @@ test('the website rejects a false-valued official admin role', async () => {
     expect(screen.getByRole('heading', { name: 'Sign in' })).toBeVisible();
     expect(requestStaffFieldTool).not.toHaveBeenCalled();
 });
+
+describe('individual results for past scheduled games', () => {
+    const endpoint = '/api/staff-scheduled-scores';
+    const date = '2026-11-18';
+    const day = '2026-10-18';
+    const game = {
+        gameId: 'f4d07ab5-9f9a-4008-8d7e-b4f12c3a8522', roundNumber: 1, title: 'Evening game', mode: 'Countdown',
+        startedAt: '2026-11-19T00:00:00.000Z', endsAt: '2026-11-19T00:25:00.000Z',
+    };
+    const later = { ...game, gameId: 'cb52bed9-ffbb-4009-b927-aab44f8b3398',
+        startedAt: '2026-11-19T01:00:00.000Z', endsAt: '2026-11-19T01:25:00.000Z' };
+    const requests = () => requestStaffFieldTool.mock.calls
+        .filter(call => call[2] === endpoint && call[3].body.action !== 'list').map(call => call[3].body);
+    const answered = ({ playerId, result }) => ({ ok: true, playerId, result, duplicate: false, day,
+        eventId: playerId === firstId ? sourceId : extraWinId });
+    const picker = () => screen.getByRole('combobox', { name: 'Scheduled game and time' });
+    const click = name => act(async () => fireEvent.click(screen.getByRole('button', { name })));
+    const choose = async selectedGame => {
+        await act(async () => fireEvent.change(picker(), { target: { value: selectedGame.gameId + ':' + selectedGame.roundNumber } }));
+    };
+    async function open(history = answered) {
+        requestStaffFieldTool.mockImplementation(async (_firebase, _actor, url, { body }) => {
+            if (url !== endpoint) return { ok: true };
+            if (body.action === 'list') return { date: body.date, games: body.date === date ? [game, later] : [] };
+            return history(body);
+        });
+        const page = renderScore();
+        await page.verify(admin);
+        selectRound('solid');
+        expect(requestStaffFieldTool).not.toHaveBeenCalled();
+        await click('Past scheduled game');
+        await act(async () => fireEvent.change(screen.getByLabelText('Game date (Pacific)'), { target: { value: date } }));
+        return page;
+    }
+    let confirm;
+    beforeEach(() => { confirm = jest.spyOn(window, 'confirm').mockReturnValue(true); });
+    afterEach(() => confirm.mockRestore());
+
+    test('requires a precise time, team and confirmation, then scores only the chosen player on the original field day', async () => {
+        const page = await open();
+        await scan(firstId);
+        expect(picker()).toHaveValue('');
+        expect(picker()).toHaveTextContent(/4:00/);
+        expect(picker()).toHaveTextContent(/5:00/);
+        expect(modeField()).toBeDisabled();
+        expect(teamField()).toBeDisabled();
+        expect(recordButton('win')).toBeDisabled();
+        await choose(game);
+        expect(modeField()).toHaveValue('Countdown');
+        expect(teamField()).toHaveValue('');
+        expect(recordButton('loss')).toBeDisabled();
+        fireEvent.change(teamField(), { target: { value: 'camo' } });
+        expect(screen.getByRole('region', { name: 'Selected player' })).toHaveTextContent(/Evening game/);
+        confirm.mockReturnValueOnce(false);
+        await record('win');
+        expect(confirm.mock.calls[0][0]).toMatch(/win.+River Lane.+Camo/);
+        expect(confirm.mock.calls[0][0]).toContain('4:00');
+        expect(requests()).toEqual([]);
+        const before = Date.now();
+        await record('win');
+        expect(requests()).toEqual([{
+            action: 'record', gameId: game.gameId, roundNumber: 1, side: 'camo', startedAt: game.startedAt,
+            playerId: firstId, result: 'win', mode: game.mode, operationAt: expect.any(Number), operationId: expect.stringMatching(/^[\da-f-]{36}$/i),
+        }]);
+        expect(requests()[0].operationAt).toBeGreaterThanOrEqual(before);
+        expect(requestStaffFieldTool).not.toHaveBeenCalledWith(page.firebase, admin.uid, '/api/staff-round-result-receipts',
+            expect.objectContaining({ body: expect.objectContaining({ action: 'sync' }) }));
+        expect(screen.getByText(/Win saved for River Lane/)).toHaveTextContent(/Nov 18, 2026.+4:00/);
+        expect(screen.getByText('Win recorded for River Lane.').closest('.score-entry-recent')).toHaveTextContent('4:00');
+        await click('Add extra results');
+        expect(screen.getByRole('region', { name: 'Admin score override' })).toHaveTextContent(/Nov 18.+4:00/);
+        await scan(secondId);
+        fireEvent.change(teamField(), { target: { value: 'solid' } });
+        await record('loss');
+        expect(requests()[1]).toMatchObject({ gameId: game.gameId, playerId: secondId, result: 'loss', side: 'solid' });
+        await click('Clear entries');
+        await scan(firstId);
+        expect(recordButton('loss')).toBeDisabled();
+        await choose(later);
+        expect(teamField()).toHaveValue('');
+        fireEvent.change(teamField(), { target: { value: 'solid' } });
+        expect(recordButton('loss')).toBeEnabled();
+        await choose(game);
+        fireEvent.change(teamField(), { target: { value: 'solid' } });
+        expect(recordButton('loss')).toBeDisabled();
+        expect(recordPlayerResult).not.toHaveBeenCalled();
+        expect(voidPlayerResult).not.toHaveBeenCalled();
+        await click('Score now');
+        expect(modeField()).toBeEnabled();
+        expect(teamField()).toHaveValue('solid');
+        expect(screen.queryByRole('region', { name: 'Selected player' })).toBeNull();
+        await scan(firstId);
+        await record('loss');
+        expect(recordPlayerResult).toHaveBeenCalledTimes(1);
+        expect(requests()).toHaveLength(2);
+    });
+
+    test('a retry after a reload preserves the exact game and original operation, while status checks cannot write', async () => {
+        let restored = false;
+        const page = await open(body => {
+            if (body.action === 'status') return { ok: true, confirmed: false, retryable: true };
+            if (!restored) throw new Error('Service unavailable.');
+            return answered(body);
+        });
+        await choose(game);
+        fireEvent.change(teamField(), { target: { value: 'solid' } });
+        await scan(firstId);
+        await record('loss');
+        const original = requests()[0];
+        expect(requests()[1]).toEqual({ ...original, action: 'status' });
+        expect(screen.getByText('Pending confirmations').closest('.card')).toHaveTextContent(/Evening game/);
+        expect(recordButton('win')).toBeDisabled();
+        page.unmount();
+        await renderScore().verify(admin);
+        expect(modeField()).toBeEnabled();
+        await click('Check saved status');
+        restored = true;
+        await click('Retry same submission');
+        expect(requests().slice(2)).toEqual([{ ...original, action: 'status' }, original]);
+        expect(screen.getByText('Loss recorded for River Lane.')).toBeVisible();
+        expect(recordPlayerResult).not.toHaveBeenCalled();
+        expect(checkScoreOperation).not.toHaveBeenCalled();
+    });
+
+    test.each([true, false])('patches follow an original confirmed entry and skip team duplicates (duplicate %s)', async duplicate => {
+        await open(body => {
+            if (body.action === 'record' && !duplicate) throw new Error('Timed out.');
+            return { ...answered(body), duplicate, ...(body.action === 'status' && { confirmed: true }) };
+        });
+        await choose(game);
+        fireEvent.change(teamField(), { target: { value: 'camo' } });
+        await scan(firstId);
+        fireEvent.click(screen.getByRole('button', { name: 'Countdown', pressed: false }));
+        await unlockRoundPatches();
+        await record('win');
+        expect(awardRoundPatch).toHaveBeenCalledTimes(duplicate ? 0 : 1);
+        if (duplicate) expect(screen.getByText('Win already recorded for River Lane.')).toBeVisible();
+        else expect(awardRoundPatch).toHaveBeenCalledWith(expect.anything(), {
+            playerId: firstId, day, eventId: sourceId, badgeId: 'countdown',
+        }, 'staff-test-token', expect.any(AbortSignal));
+        await scan(firstId);
+        expect(recordButton('loss')).toBeDisabled();
+    });
+
+    test('a stale or conflicting schedule never falls back to a current score', async () => {
+        await open(() => { throw Object.assign(new Error('Game was changed.'), { data: { retryable: false } }); });
+        await choose(later);
+        fireEvent.change(teamField(), { target: { value: 'solid' } });
+        await scan(firstId);
+        await record('loss');
+        expect(screen.getByText('Game was changed.')).toBeVisible();
+        expect(screen.queryByText('Pending confirmations')).toBeNull();
+        expect(recordPlayerResult).not.toHaveBeenCalled();
+        expect(requests()).toHaveLength(1);
+        expect(requests()[0].gameId).toBe(later.gameId);
+    });
+});
