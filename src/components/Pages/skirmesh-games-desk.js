@@ -131,13 +131,27 @@ function modeOptions(modes, modeId) {
     '<optgroup label="Other USAW formats">' + options(modes.filter(m => !m.rotation && m.id !== 'report-only')) + '</optgroup>';
 }
 
+// Only a staff-authorized, server-verified personal correction can appear here.
+function personalReview(report) {
+  const entry = report.personalReview;
+  if (!report.reviewed || !entry || !entry.callSign) return '';
+  const title = e(entry.callSign) + ' · ' + number(entry.objectives) + ' objectives · ' + number(entry.points) + ' pts';
+  if (entry.saved) return '<div class="sg-proposal" role="status"><h3>Personal report verified</h3><p>' + title +
+    '</p><p>Sunday objectives · ' + number(entry.daily) + ' · Weekly progress · ' + number(entry.weekly) +
+    '/5 · Career captures · ' + number(entry.captures) + '</p></div>';
+  if (entry.blocked) return '<p role="alert">' + e(entry.blocked) + '</p>';
+  return '<div class="sg-proposal"><h3>One-time player correction</h3><p>' + title +
+    '</p><p>Credit this player’s verified captures only. The roster, locked review and team results stay unchanged.</p>' +
+    btn('confirmPersonalReport', 'Record verified captures for ' + e(entry.callSign), true) + '</div>';
+}
+
 function reportView(report, preview) {
   const {game, modes, modeId, reviewed} = report;
   const editable = !preview && !reviewed;
   return '<div class="round-desk-heading"><h3 tabindex="-1">' + e(game.name) + ' · #' + game.id + '</h3>' +
     btn('back','Back to games') + '</div><p class="sg-meta">' + when(game.startTime) + ' PT · ' +
     number(Math.round((Date.parse(game.endTime) - Date.parse(game.startTime)) / 60000)) + ' min</p>' +
-    teams(report.teams,false) +
+    personalReview(report) + teams(report.teams,false) +
     (report.unassignedPoints ? '<p>' + number(report.unassignedPoints) + ' points without a team.</p>' : '') +
     '<p class="sg-meta">Ranks use Skirmesh points. Team totals include team-only and unnamed actions. USAW wins and losses stay separate.</p>' +
     (editable ? '<label class="field">USAW game mode<select data-mode><option value="">Choose a mode</option>' +
@@ -248,6 +262,7 @@ export function mountSkirmeshGames(section,request) {
     status.removeAttribute('data-error');
     status.textContent = action === 'review' ? 'Saving referee review…' : opening ? 'Opening game report…' : action === 'archive' ?
       'Loading saved reports…' : action === 'past' && !body.before ? 'Checking recent results and importing finished games…' : 'Checking Skirmesh…';
+    if (action === 'confirmPersonalReport') status.textContent = 'Verifying the saved game and membership link…';
     try {
       const data = await request(body,connection.signal);
       if (!activity() || controller !== connection) return;
@@ -289,7 +304,8 @@ export function mountSkirmeshGames(section,request) {
         showPage();
       }
       status.dataset.error = 'true';
-      status.textContent = (action === 'review' || action === 'preview') && error.status === 409 ?
+      status.textContent = action === 'confirmPersonalReport' ? 'Correction unconfirmed. Reopen the saved game to verify its status.' :
+        (action === 'review' || action === 'preview') && error.status === 409 ?
         'The game or linked members changed. Reopen the report before saving.' :
         action === 'review' ? 'Save unconfirmed. Reopen this game and verify the review before trying again.' :
         error.status === 429 ? 'Skirmesh is busy. Wait a few minutes before trying again.' :
@@ -316,7 +332,9 @@ export function mountSkirmeshGames(section,request) {
     else if (action === 'refresh') void load(cursor(active,stack.at(-1)),stack);
     else if (action === 'next' && next) void load(cursor(active,next),[...stack,next]);
     else if (action === 'prev' && stack.length > 1) void load(cursor(active,stack.at(-2)),stack.slice(0,-1));
-    else if (action === 'open') {
+    else if (action === 'confirmPersonalReport' && report?.reviewed && report.personalReview?.confirmation && !preview) {
+      void load({action,id:report.game.id,confirmation:report.personalReview.confirmation});
+    } else if (action === 'open') {
       const gameId = Number(button.dataset.gameNumber);
       if (page?.games.some(g => g.id === gameId)) void load({action:'report',id:gameId});
     } else if (action === 'back') {

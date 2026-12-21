@@ -244,6 +244,7 @@ export default function StaffGroupLookup({ request, onSelect, onAssigned, onBoar
         setNotice(entry.displayName + ' assigned to ' + teamLabels[side] + '.');
       } catch (error) {
         if (signal.aborted) return;
+        if (error.cancelled) throw error;
         setAssignments(null);
         if (error.status !== 409) throw error;
         await openById(group.id, signal);
