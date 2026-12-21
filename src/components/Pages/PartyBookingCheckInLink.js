@@ -54,9 +54,11 @@ function OrganizerText({ firebase, uid, date, partyKey, token, booking, contactC
         ...(action === 'resend' && { expectedCount }),
       });
       if (operation.current !== key || firebase.auth.currentUser?.uid !== uid) return;
-      if (data?.lastFour !== lastFour || !Number.isSafeInteger(data.count) ||
-          !(data.status === 'accepted' && data.count > 0 ||
-            action === 'status' && (data.status === 'unsent' && data.count === 0 || data.status === 'pending'))) {
+      const sent = data?.status === 'accepted' && data.count > 0;
+      const unsent = data?.status === 'unsent' && data.count === 0;
+      const lookup = action === 'status' && (unsent || data?.status === 'pending');
+      if (data?.lastFour !== lastFour || !Number.isSafeInteger(data.count) || data.count < 0 ||
+          (!sent && !lookup) || (data.acceptedAt != null && !Number.isFinite(new Date(data.acceptedAt).getTime()))) {
         throw new Error('Text status could not be verified. Refresh before sending another text.');
       }
       setReceipt(data);
@@ -87,7 +89,7 @@ function OrganizerText({ firebase, uid, date, partyKey, token, booking, contactC
       <div role="status" aria-live="polite">
         <p>{name} · number ending in {lastFour}</p>
         {busy === 'status' ? <p>Checking text history…</p> : <>
-          {receipt?.status === 'unsent' && <p>No text recorded for this number and link.</p>}
+          {receipt?.status === 'unsent' && <p>No text recorded for the saved booking, number and link.</p>}
           {receipt?.count > 0 && <>
             <p><strong>{receipt.count === 1 ? '1 text sent' : receipt.count + ' texts sent'}</strong>
               {receipt.acceptedAt > 0 && <> · Last sent {textTime.format(receipt.acceptedAt)}</>}</p>
