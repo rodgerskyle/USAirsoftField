@@ -180,6 +180,9 @@ test('loads only the selected patch standings and keeps the full catalog visible
     ['Ninja Warrior 25', 'ninja-warrior-25'], ['Ninja Warrior 50', 'ninja-warrior-50'],
     ['Bayonet 100', 'bayonet-100'], ['Player of the Month', 'player-of-the-month'],
     ['Heart of the Hive MVP', 'heart-of-the-hive'],
+    ['Standard Bearer', 'skirmesh-standard-bearer'],
+    ['Force Multiplier', 'skirmesh-force-multiplier'],
+    ['Salvage Crew', 'skirmesh-salvage-crew'],
   ]) {
     fireEvent.click(tileTitle(name).closest('button'));
     expect(await screen.findByText('No players have earned this patch yet.')).toBeVisible();
@@ -373,7 +376,8 @@ test('offers the expanded patch collection in the unlocked staff award picker', 
   expect(patchIds).not.toContain('player-of-the-month');
   expect(patchIds).not.toContain('heart-of-the-hive');
   expect(within(otherPatches).getByRole('option', { name: 'Hivefall Victor' })).toHaveValue('hivefall-victor');
-  for (const milestone of ['ninja-warrior-25', 'ninja-warrior-50', 'bayonet-100']) {
+  for (const milestone of ['ninja-warrior-25', 'ninja-warrior-50', 'bayonet-100',
+    'skirmesh-standard-bearer', 'skirmesh-force-multiplier', 'skirmesh-salvage-crew']) {
     expect(patchIds).not.toContain(milestone);
   }
   for (const retired of ['first-game', 'team-death-match', 'bb-confetti', 'tactical-click']) {

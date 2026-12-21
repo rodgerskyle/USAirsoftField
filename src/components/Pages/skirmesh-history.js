@@ -115,7 +115,7 @@ function gameCard(game) {
   if (game.locations.length) detail.append(heading('Actions by location'), tally('Locations', game.locations));
   if (game.patches.length) {
     detail.append(heading('Patch preview'), el('strong', game.patches.map(patchName).join(' · ')),
-      note('Preview only. Staff review official patch awards separately.'));
+      note('These game mode suggestions are separate from your automatic Skirmesh career patches.'));
   }
   card.append(head, detail);
   return card;
@@ -160,7 +160,7 @@ function summary(data, includeBands) {
       mission.append(el('span', title), el('strong', fmt(m.count) + ' / ' + fmt(m.target)), meter);
       group.append(mission);
     }
-    panel.append(group, note('Progress uses reviewed USAW games. Staff review awards separately.'));
+    panel.append(group, note('Reviewed USAW games count toward career patches in My missions.'));
   }
   if (latest) panel.append(heading('Game reports'), note('Rank uses Skirmesh points. Ties share a place. Select a game for actions and locations.'));
   else panel.append(note('No reviewed USAW games yet. Register with your Skirmesh callsign and check in at USAW. Staff match your callsign to your check-in for each finished game.'));
