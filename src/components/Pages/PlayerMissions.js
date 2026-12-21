@@ -39,7 +39,7 @@ export default function PlayerMissions({ auth, uid, expanded = false }) {
     }
 
     const dispose = mountPlayerMissions(root.current, {
-      read, isCurrent, expanded, reportsUrl: '#battle-reports',
+      read, isCurrent, expanded, reportsUrl: '#battle-reports', assetOrigin: new URL(endpoint).origin,
       skirmeshUrl: '/account?section=skirmesh',
       skirmeshReportsUrl: '/account?section=skirmesh&reports=1',
     });

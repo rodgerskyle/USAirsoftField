@@ -8,7 +8,7 @@ const id = n => count(n) && n > 0;
 const when = value => stamp.format(Date.parse(value));
 const e = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const number = value => Number.isFinite(value) ? value.toLocaleString('en-US', {maximumFractionDigits: 3}) : '—';
-const views = {live:'Live game',past:'Finished games',archive:'Saved games',bands:'Wristbands'};
+const views = {live:'Live game',past:'Finished games',archive:'Saved games',awards:'Auto awards',bands:'Wristbands'};
 const btn = (action, label, primary = false, gameId = null) => '<button class="btn btn-' + (primary ? 'primary' : 'secondary') +
   '" type="button" data-sg="' + action + '"' + (gameId ? ' data-game-number="' + gameId + '"' : '') + '>' + label + '</button>';
 
@@ -39,13 +39,38 @@ function livePanel({live, game, sync}) {
 function gameList({games, sync}, saved) {
   if (!Array.isArray(games) || games.some(g => !id(g.id))) throw Error();
   return '<p>' + (saved ? 'Saved USAW reports are available even when Skirmesh is offline.' :
-    'Opening the latest list imports up to three games from the last 48 hours. Choose any finished game to save and review its report.') + '</p>' +
+    'Opening the latest list imports up to three games from the last 48 hours. Choose any finished game to save and review its report. Check Auto awards for member MVP patches and mission Battle Badges.') + '</p>' +
     (games.length ? '<ul class="sg-list">' + games.map(game => {
       const label = game.reviewed ? 'View review' : game.imported ? 'Review report' : 'Import report';
       return '<li><span><b>' + e(game.name) + ' · #' + game.id + '</b><small>' + when(game.startTime) + ' PT' +
         (game.reviewed ? ' · Reviewed' : game.imported ? ' · Saved' : '') +
         '</small></span>' + btn('open', label + '<span class="sg-a11y"> for game #' + game.id + '</span>',false,game.id) + '</li>';
     }).join('') + '</ul>' : '<p>' + (saved ? 'No saved games here yet. Check Finished games to import one.' : 'No finished games on this page.') + '</p>') + stampLine(sync);
+}
+
+function awardList({awards}) {
+  if (!Array.isArray(awards)) throw Error();
+  if (!awards.length) return '<p>No automatic awards on this page. Check Finished games to import recent results.</p>';
+  const games = new Map();
+  const grants = new Set();
+  awards.forEach((award,index) => {
+    const {gameId,mode,playedAt,grantId,callSign,kind,name,reason,announced} = award;
+    if (!id(gameId) || typeof playedAt !== 'string' || !Number.isFinite(Date.parse(playedAt)) || !['virtual','battle'].includes(kind) ||
+        ![mode,grantId,callSign,name,reason].every(v => typeof v === 'string' && v.trim()) ||
+        typeof announced !== 'boolean' || grants.has(grantId)) throw Error();
+    grants.add(grantId);
+    if (!games.has(gameId)) games.set(gameId,{mode,playedAt,rows:[]});
+    const label = (kind === 'virtual' ? 'MVP patch' : 'Battle Badge') + ' · ' + e(name);
+    games.get(gameId).rows.push('<li><span><b>' + e(callSign) + '</b><small class="sg-state">' + label +
+      '</small><small>' + e(reason) + '</small></span>' +
+      '<button type="button" class="btn btn-secondary" data-sg="announce" data-award-index="' + index + '"' +
+      (announced ? ' disabled>Queued for TV' : '>Show on Barracks TV') +
+      '<span class="sg-a11y"> · ' + e(callSign) + ' · ' + label + '</span></button></li>');
+  });
+  return '<p><strong>Open the Barracks TV first.</strong> Choose one award at a time. Each callout shows the player’s callsign and award once.</p>' +
+    Array.from(games,([gameId,{mode,playedAt,rows}]) =>
+      '<div class="round-desk-heading"><h3>' + e(mode) + ' · #' + gameId + '</h3><small>' +
+      when(playedAt) + ' PT</small></div><ul class="sg-list">' + rows.join('') + '</ul>').join('');
 }
 
 function bandList({players,sync}) {
@@ -98,17 +123,19 @@ function reviewSummary({awards,eligible,modes,reviewed,reviewedAt,modeId,matches
   const selected = new Set(eligible);
   const sharing = matches.filter(m => selected.has(m.callSign));
   const unmatched = eligible.length - sharing.length;
+  const rotation = modes.some(m => m.id === modeId && m.rotation);
   const reportOnly = modeId === 'report-only' || awards.reason === 'unsupported';
-  const heading = {tie:'Tie for first · Referee decision needed',empty:'No qualifying member score',
+  const heading = rotation ? 'Skirmesh member reports' : {tie:'Tie for first in impact',empty:'No qualifying member score',
     unsupported:'Report only · No award suggestions for this mode',review:'Review the game with a referee',
-    winner:'Battle Badge candidate · ' + e(awards.winner)}[awards.reason];
+    winner:'Impact leader · ' + e(awards.winner)}[awards.reason];
   const patches = awards.players.filter(p => selected.has(p.callSign) && p.patches?.length);
   return '<div class="sg-proposal" tabindex="-1"><h3>' + (reviewed ? 'Referee review saved' : 'Review preview') + '</h3><strong>' +
     (heading || 'Review needed') + '</strong><p>' + eligible.length + ' selected' +
-    (reportOnly ? '' : ' · Highest impact across both teams') + '</p>' +
+    (rotation || reportOnly ? '' : ' · Impact across both teams') + '</p>' +
     (patches.length ? '<ul class="sg-list">' + patches.map(p => '<li><b>' + e(p.callSign) + '</b><span>' +
       p.patches.map(key => e(titles.get(key) || key)).join(' · ') + '</span></li>').join('') + '</ul>' : '') +
-    '<p>Saving verified player reports can unlock Skirmesh career patches. Match points, mode patches and Battle Badges stay separate.</p>' +
+    '<p>Saving verified player reports can unlock Skirmesh career patches.</p>' +
+    (rotation ? '<p>Open Auto awards for verified MVP patches, mission Battle Badges and individual Barracks TV callouts.</p>' : '') +
     (reviewed ? '<p>Only checked USAW matches received private reports.</p>' :
       sharing.length ? '<h4>Saving shares private reports with</h4>' +
       '<ul class="sg-list">' + sharing.map(m => '<li><b>' + e(m.playerName) + '</b><span>' +
@@ -131,27 +158,13 @@ function modeOptions(modes, modeId) {
     '<optgroup label="Other USAW formats">' + options(modes.filter(m => !m.rotation && m.id !== 'report-only')) + '</optgroup>';
 }
 
-// Only a staff-authorized, server-verified personal correction can appear here.
-function personalReview(report) {
-  const entry = report.personalReview;
-  if (!report.reviewed || !entry || !entry.callSign) return '';
-  const title = e(entry.callSign) + ' · ' + number(entry.objectives) + ' objectives · ' + number(entry.points) + ' pts';
-  if (entry.saved) return '<div class="sg-proposal" role="status"><h3>Personal report verified</h3><p>' + title +
-    '</p><p>Sunday objectives · ' + number(entry.daily) + ' · Weekly progress · ' + number(entry.weekly) +
-    '/5 · Career captures · ' + number(entry.captures) + '</p></div>';
-  if (entry.blocked) return '<p role="alert">' + e(entry.blocked) + '</p>';
-  return '<div class="sg-proposal"><h3>One-time player correction</h3><p>' + title +
-    '</p><p>Credit this player’s verified captures only. The roster, locked review and team results stay unchanged.</p>' +
-    btn('confirmPersonalReport', 'Record verified captures for ' + e(entry.callSign), true) + '</div>';
-}
-
 function reportView(report, preview) {
   const {game, modes, modeId, reviewed} = report;
   const editable = !preview && !reviewed;
   return '<div class="round-desk-heading"><h3 tabindex="-1">' + e(game.name) + ' · #' + game.id + '</h3>' +
     btn('back','Back to games') + '</div><p class="sg-meta">' + when(game.startTime) + ' PT · ' +
     number(Math.round((Date.parse(game.endTime) - Date.parse(game.startTime)) / 60000)) + ' min</p>' +
-    personalReview(report) + teams(report.teams,false) +
+    teams(report.teams,false) +
     (report.unassignedPoints ? '<p>' + number(report.unassignedPoints) + ' points without a team.</p>' : '') +
     '<p class="sg-meta">Ranks use Skirmesh points. Team totals include team-only and unnamed actions. USAW wins and losses stay separate.</p>' +
     (editable ? '<label class="field">USAW game mode<select data-mode><option value="">Choose a mode</option>' +
@@ -217,11 +230,12 @@ export function mountSkirmeshGames(section,request) {
       holder.innerHTML = livePanel(page);
       timer = setTimeout(refreshLive,300000);
     } else {
-      holder.innerHTML = active === 'bands' ? bandList(page) : gameList(page,active === 'archive');
+      holder.innerHTML = active === 'awards' ? awardList(page) :
+        active === 'bands' ? bandList(page) : gameList(page,active === 'archive');
     }
     next = id(page.next) ? page.next : null;
     nav.innerHTML = (stack.length > 1 ? btn('prev','Previous page') : '') +
-      (next ? btn('next',active === 'bands' ? 'Next members' : 'Older games') : '') + btn('refresh','Refresh ' + views[active].toLowerCase());
+      (next ? btn('next',active === 'bands' ? 'Next members' : active === 'awards' ? 'Older awards' : 'Older games') : '') + btn('refresh','Refresh ' + views[active].toLowerCase());
   }
   function markCount() {
     const verify = find('[data-verify]');
@@ -240,7 +254,7 @@ export function mountSkirmeshGames(section,request) {
   }
   const cursor = (key,value) => ({action:key,...(value != null && {[key === 'bands' ? 'offset' : 'before']:value})});
 
-  async function load(body,trail = []) {
+  async function load(body,trail = [],callout = null) {
     if (!activity() || locked || controller) return;
     clearTimeout(timer);
     const {action} = body;
@@ -260,13 +274,22 @@ export function mountSkirmeshGames(section,request) {
     }
     controls();
     status.removeAttribute('data-error');
-    status.textContent = action === 'review' ? 'Saving referee review…' : opening ? 'Opening game report…' : action === 'archive' ?
+    status.textContent = callout ? 'Sending callout to the Barracks TV…' :
+      action === 'awards' ? 'Loading automatic awards…' : action === 'review' ? 'Saving referee review…' : opening ? 'Opening game report…' : action === 'archive' ?
       'Loading saved reports…' : action === 'past' && !body.before ? 'Checking recent results and importing finished games…' : 'Checking Skirmesh…';
-    if (action === 'confirmPersonalReport') status.textContent = 'Verifying the saved game and membership link…';
     try {
       const data = await request(body,connection.signal);
       if (!activity() || controller !== connection) return;
       if (connection.signal.aborted) throw Error();
+      if (callout) {
+        if (data?.announced !== true || data.grantId !== body.grantId) throw Error();
+        const award = page.awards[callout.dataset.awardIndex];
+        award.announced = true;
+        callout.disabled = true;
+        callout.firstChild.textContent = 'Queued for TV';
+        status.textContent = award.callSign + ' · ' + award.name + ' queued for the Barracks TV.';
+        return;
+      }
       if (isPage) {
         if (data.next != null && (!id(data.next) || stack.includes(data.next))) throw Error();
         page = data;
@@ -295,6 +318,13 @@ export function mountSkirmeshGames(section,request) {
         status.textContent = 'Verify staff access before reopening this desk.';
         return;
       }
+      if (callout) {
+        callout.disabled = true;
+        callout.firstChild.textContent = 'Unconfirmed · Refresh auto awards';
+        status.dataset.error = 'true';
+        status.textContent = 'Couldn’t confirm the TV callout. Refresh auto awards before trying again.';
+        return;
+      }
       if (isPage) {
         holder.replaceChildren();
         nav.innerHTML = (trail.length > 1 ? btn('prev','Previous page') : '') + btn('refresh','Try again');
@@ -304,7 +334,7 @@ export function mountSkirmeshGames(section,request) {
         showPage();
       }
       status.dataset.error = 'true';
-      status.textContent = action === 'confirmPersonalReport' ? 'Correction unconfirmed. Reopen the saved game to verify its status.' :
+      status.textContent = action === 'awards' ? 'Couldn’t load automatic awards. Try again shortly.' :
         (action === 'review' || action === 'preview') && error.status === 409 ?
         'The game or linked members changed. Reopen the report before saving.' :
         action === 'review' ? 'Save unconfirmed. Reopen this game and verify the review before trying again.' :
@@ -332,8 +362,9 @@ export function mountSkirmeshGames(section,request) {
     else if (action === 'refresh') void load(cursor(active,stack.at(-1)),stack);
     else if (action === 'next' && next) void load(cursor(active,next),[...stack,next]);
     else if (action === 'prev' && stack.length > 1) void load(cursor(active,stack.at(-2)),stack.slice(0,-1));
-    else if (action === 'confirmPersonalReport' && report?.reviewed && report.personalReview?.confirmation && !preview) {
-      void load({action,id:report.game.id,confirmation:report.personalReview.confirmation});
+    else if (action === 'announce' && active === 'awards') {
+      const award = page?.awards[button.dataset.awardIndex];
+      if (award && !award.announced) void load({action,grantId:award.grantId},[],button);
     } else if (action === 'open') {
       const gameId = Number(button.dataset.gameNumber);
       if (page?.games.some(g => g.id === gameId)) void load({action:'report',id:gameId});
