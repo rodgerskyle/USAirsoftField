@@ -1,6 +1,7 @@
 // Shared staff workspace for Field Companion and the main website. All durable
 // state, including the timer, comes from the authenticated event service.
 import { SKIRMESH_ROUND_MISSIONS } from './skirmesh-round-rules.js';
+import { cashLabel, cashMeters, heistCash } from './heist-cash.js';
 const skirmeshMode=r=>SKIRMESH_ROUND_MISSIONS.find(m=>m.id===r.modeId||
   (!r.modeId&&[m.name.toLowerCase(),m.id].includes(r.title.trim().toLowerCase())));
 const playerOutcome={camo:'Camo wins',solid:'Solid wins',both_win:'Both teams win',both_loss:'Both teams lose'};
@@ -21,14 +22,14 @@ const blankRound = (title='',briefing='',points=1) => ({title,minutes:25,briefin
 const emptyPlan = () => ({title:'',date:'',notes:'',rounds:[blankRound()]});
 const templates = {
   heist:()=>({format:'heist',title:'The Countdown Heist',date:'2026-12-31',
-    notes:'Camo Crew vs. Solid Crew. Jobs 1–5 award 2 points each. The finale awards 4. Draws split the points equally. Skipped jobs score zero. The crew with the most event points wins the day.',
+    notes:'9 AM – 3 PM in Anderson, CA. HK Army raffle prize – Hostile Boogie Man Hi-Capa airsoft pistol. Camo Crew vs. Solid Crew. Jobs 1–5 award 2 points each. The finale awards 4. Draws split the points equally. Skipped jobs score zero. The crew with the most event points wins the day.',
     rounds:[
       blankRound('Secure the Routes','Hold a majority of the routes at the horn.',2),
       blankRound('Crack the Vault','Attackers must extract the designated cases. Defenders protect the vault.',2),
       blankRound('The Counter-Heist','Swap attackers and defenders. Use the same vault, cases and time limit.',2),
       blankRound('Split the Score','Send packets and one three-point case down different routes. Case values count only inside this job.',2),
       blankRound('Player’s Choice Job','Let players vote between shipment interception and extraction. Brief both crews on the winning choice.',2),
-      {...blankRound('The Last Getaway','Carry one visible bag at a time. Drop it when hit. Either crew can recover it. Banked bags are safe and worth 1 each. Special extractions open in the final 5 minutes and pay 2 per bag. Banks stay open. Unbanked loot scores zero at the horn.',4),minutes:15},
+      {...blankRound('The Last Getaway','Carry one visible bag at a time. Drop it when hit. Either crew can recover it. Banked bags are safe and worth $10,000 each. Special extractions open in the final 5 minutes and pay $20,000 per bag. Banks stay open. Unbanked loot scores zero at the horn.',4),minutes:15},
     ]}),
   cold:()=>({title:'Operation Cold Start',date:'',notes:'Track time advantages in the round notes. Confirm the overall winner after the finale.',
     rounds:[blankRound('Bottle Domination'),blankRound('Power Struggle','The winning team gets a 15-second advantage in the finale. A draw gives neither team an advantage.'),
@@ -53,11 +54,10 @@ function tally(item) {
   return totals;
 }
 const leader=score=>score.camo===score.solid?'draw':score.camo>score.solid?'camo':'solid';
-const lootPoints=side=>side.bank+side.extract*2;
-const lootWinner=loot=>leader({camo:lootPoints(loot.camo),solid:lootPoints(loot.solid)});
+const lootWinner=loot=>leader({camo:heistCash(loot.camo),solid:heistCash(loot.solid)});
 const lootSummary=loot=>['camo','solid'].map(side=>{
   const bags=loot[side];
-  return sides[side]+' '+lootPoints(bags)+' ('+bags.bank+' banked, '+bags.extract+' extracted)';
+  return sides[side]+' '+cashLabel(heistCash(bags))+' ('+bags.bank+' banked, '+bags.extract+' extracted)';
 }).join(' · ');
 const byDate=(a,b)=>a.date.localeCompare(b.date)||a.title.localeCompare(b.title);
 const isHistory = item=>item.status==='finished'||item.status==='cancelled';
@@ -74,8 +74,9 @@ const previewLink='<a class="ops-btn" href="'+e(heistDemo)+'" target="_blank" re
 const heistButton=()=>button('template','Countdown Heist','ops-gold','data-value="heist"');
 function heistBanner(useTemplate) {
   return '<section class="ops-heist" aria-label="The Countdown Heist"><img src="'+heistLogo+'" alt="The Countdown Heist">'+
-    '<div><strong>'+(useTemplate?'Dec 31 · Six jobs':'Five jobs and a 15-minute getaway')+'</strong>'+
-    '<small>Preview with sample scores. The live TV stays unchanged.</small></div>'+
+    '<div><strong>'+(useTemplate?'Dec 31 · 9 AM – 3 PM':'9 AM – 3 PM · Six jobs')+'</strong>'+
+    '<small>Preview with sample scores. The live TV stays unchanged.</small><br>'+
+    '<a class="ops-prize-link" href="https://app.usairsoftfield.com/assets/series/heist-poster.png" target="_blank" rel="noopener noreferrer">Event poster · HK Army Hi-Capa raffle</a></div>'+
     group(useTemplate?heistButton():'',previewLink)+'</section>';
 }
 function scoreStrip(totals,series=false) {
@@ -137,7 +138,7 @@ function roundList(item,current,controls=false) {
     const now=i===current && item.status==='live';
     return '<li '+(now?'aria-current="step"':'')+'><span class="ops-number">'+two(i+1)+'</span><div class="ops-line">'+
       '<strong>'+e(r.title)+'</strong><small>'+r.minutes+' min · '+pts(r.points)+'</small>'+
-      (finale&&r.loot?'<small>Getaway loot · '+e(lootSummary(r.loot))+'</small>':'')+
+      (finale&&r.loot?'<small>Heist cash · '+e(lootSummary(r.loot))+'</small>':'')+
       (skirmeshMode(r)?'<small>Skirmesh · '+e(skirmeshMode(r).name)+'</small>':'')+
       (r.playerResult&&r.credit?'<small>'+playerOutcome[r.playerResult]+' · '+r.credit.saved+' of '+(r.credit.camo+r.credit.solid)+' player records saved</small>':'')+
       (r.briefing?'<details><summary>Briefing</summary>'+notes(r.briefing)+'</details>':'')+'</div>'+
@@ -149,15 +150,20 @@ function resultOptions(index,correcting=false,choices=['camo','solid','draw','sk
     side==='skip'?'ops-link':'ops-'+side,indexAttr(index)+' data-value="'+side+'"')));
 }
 function lootPanel(loot) {
-  return '<div class="ops-loot"><div class="ops-flex"><h4>Getaway loot</h4>'+
-    button('loot',loot?'Update loot':'Enter loot','ops-gold',indexAttr(lastJob))+'</div>'+
-    '<small data-extraction></small><p>'+(loot?e(lootSummary(loot)):'Save both crews’ counts, even if zero, before recording the finale.')+'</p>'+
-    '<small>Loot decides the 4-point finale. Only event points count toward the day.</small></div>';
+  return '<div class="ops-loot"><div class="ops-flex"><h4>Heist cash</h4>'+
+    button('loot',loot?'Update deposits':'Enter deposits','ops-gold',indexAttr(lastJob))+'</div>'+
+    '<div class="ops-tills">'+['camo','solid'].map(side=>{
+      const counts=loot?.[side];
+      return '<div>'+sides[side]+' Crew<b data-cash="'+side+'"></b><small>'+
+        (counts?counts.bank+' banked · '+counts.extract+' extracted':'No deposits saved')+'</small></div>';
+    }).join('')+'</div><small data-extraction></small>'+
+    (loot?'':'<p>Save both crews’ counts, even if zero, before recording the finale.</p>')+
+    '<small>Bank $10,000 per bag or extract $20,000 in the final five minutes. Heist cash decides only the 4-point finale.</small></div>';
 }
 function lootFields(loot) {
   return '<div class="ops-deposits">'+['camo','solid'].map(side=>
     '<fieldset><legend>'+sides[side]+'</legend>'+
-    [['bank','Banked ×1'],['extract','Extracted ×2']].map(([key,label])=>
+    [['bank','Banked · $10,000 each'],['extract','Extracted · $20,000 each']].map(([key,label])=>
       '<label>'+label+'<input type="number" min="0" max="999" required inputmode="numeric" aria-label="'+sides[side]+' '+label+
       '" data-bag="'+key+'" name="'+side+'-'+key+'" value="'+e(loot?.[side][key]??0)+'"></label>').join('')+
     '<b data-sum="'+side+'"></b></fieldset>').join('')+'</div><small data-extraction></small>';
@@ -258,7 +264,7 @@ function editor(plan,editing,conflicted) {
     '<div class="ops-event-fields"><label>Event name<input name="title" maxlength="80" required value="'+e(plan.title)+'"></label>'+
     '<label>Field date (Pacific)<input type="date" required name="date" value="'+e(plan.date)+'"></label></div>'+
     '<label>Staff notes (optional)<textarea rows="2" name="notes" maxlength="1200">'+e(plan.notes)+'</textarea></label>'+
-    '<h3>Round plan</h3><p>'+(heist?'The six jobs have a fixed order and point values. You can edit names and the first five timers. In the 15-minute finale, banked bags count once and special extractions count double. Loot decides only the finale.':'Enter the points for winning each round. Use 0 for a warm-up. Draws and skipped rounds give neither side points.')+'</p>'+
+    '<h3>Round plan</h3><p>'+(heist?'The six jobs have a fixed order and point values. You can edit names and the first five timers. In the 15-minute finale, banked bags earn $10,000 each. Special extractions in the last 5 minutes earn $20,000 each. Heist cash decides only the finale.':'Enter the points for winning each round. Use 0 for a warm-up. Draws and skipped rounds give neither side points.')+'</p>'+
     rows+'<div class="ops-flex">'+(heist?'':button('add-round','Add round','',plan.rounds.length>=24?'disabled':''))+'<b data-total></b></div>'+
     '<div class="ops-rule ops-actions"><button type="submit" class="ops-btn ops-primary">'+(conflicted?'Save as separate plan':editing?'Save changes':'Save event')+'</button>'+
     button('discard','Cancel','ops-link')+'</div></form>';
@@ -281,10 +287,10 @@ function confirmCopy(item,action,index,value) {
   const subject=item?item.title+' · '+eventDate(item):'';
   switch(action) {
     case 'broadcast':
-      if(value==='start')return ['Start a public broadcast?',subject+'. '+tvDisclosure+(isHeist(item)?' The finale shows saved loot counts.':'')+' TV turns off 60 minutes after the event ends or when you stop it.','Start TV'];
+      if(value==='start')return ['Start a public broadcast?',subject+'. '+tvDisclosure+(isHeist(item)?' The finale shows saved heist cash totals.':'')+' TV turns off 60 minutes after the event ends or when you stop it.','Start TV'];
       if(value==='replay')return ['Replay the intro?',subject+'. Every connected TV will play the intro again. The event clock and scores stay unchanged.','Replay intro'];
       return ['Stop the public broadcast?',subject+'. All connected TVs will return to standby. The event clock and results stay unchanged.','Stop TV'];
-    case 'loot':return ['Getaway loot','Enter total bags deposited so far, including earlier deposits. Saving replaces both crews’ counts and updates any connected TV.','Save loot'];
+    case 'loot':return ['Heist cash','Enter the total number of bags so far, including earlier deposits. Saving replaces both crews’ counts and updates the cash meters on any connected TV.','Save deposits'];
     case 'activate':return ['Activate this event?',subject+'. Choose Start round to start the first clock. Activation ends any previous broadcast and leaves TV off.','Activate event'];
     case 'deactivate':return ['Return to planning?',subject+'. You can edit the plan and activate it again later.'+(item.onAir?' This stops the public broadcast.':''),'Return to planning'];
     case 'cancel':return ['Cancel this event?',subject+'. It will move to Series history, where you can restore it.','Cancel event'];
@@ -348,7 +354,7 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
       }
       const ready=Object.values(bags).every(n=>Number.isInteger(n)&&n>=0&&n<=999);
       if(!ready)valid=false;
-      dialog.querySelector('[data-sum="'+side+'"]').textContent=ready?'Loot · '+lootPoints(bags):'Enter 0–999';
+      dialog.querySelector('[data-sum="'+side+'"]').textContent=ready?'Cash · '+cashLabel(heistCash(bags)):'Enter 0–999';
       counts[side]=bags;
     }
     dialog.querySelector('[data-op="confirm"]').disabled=!valid;
@@ -371,11 +377,12 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
     if(isHeist(event())&&r===event().rounds[lastJob]&&r.startedAt) {
       const line=seconds>300?'Special extractions open at 5:00.':
         !seconds?'Time up. Count only bags deposited by the horn.':
-        r.pausedSeconds!=null?'Clock paused. Count deposits made before the pause.':'Special extractions are open. Each bag earns 2.';
+        r.pausedSeconds!=null?'Clock paused. Count deposits made before the pause.':'Special extractions are open. Each special extraction earns $20,000.';
       shell.querySelectorAll('[data-extraction]').forEach(node=>{if(node.textContent!==line)node.textContent=line;});
       if(review?.action==='loot')dialog.querySelectorAll('[data-bag="extract"]').forEach(node=>{node.disabled=seconds>300;});
     }
   }
+  const drawCash=cashMeters();
   function draw() {
     const history=view==='history',running=view==='rounds';
     const items=events.filter(x=>isHistory(x)===history).sort(byDate);
@@ -416,6 +423,8 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
       if(view==='events'&&links.briefing)html+='<div class="ops-actions"><a class="ops-btn" href="'+e(links.briefing)+
         '" target="_blank" rel="noopener noreferrer">Rotation &amp; briefings</a></div>';
       body.innerHTML=html;
+      const finale=isHeist(item)&&running&&item.rounds[lastJob];
+      drawCash(finale?.startedAt?item.id+'/'+finale.startedAt:null,finale?.loot,body);
       tick();
     }
     if(view!==shownView){shownView=view;onViewChange?.(view);}
@@ -519,7 +528,7 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
         more=untried(stats)>0&&(!posting||untried(stats)<untried(earlier));
         message(stats.remaining?'Round saved. '+stats.saved+' player records saved, '+stats.remaining+' pending.':
           'Round saved. '+unit(stats.saved,'player record')+' saved.',!more&&stats.remaining>0);
-      } else message(notice||(command?.action==='loot'?'Getaway loot saved. Review the counts before ending the finale.':
+      } else message(notice||(command?.action==='loot'?'Deposits saved. Review the cash totals before ending the finale.':
         updating?'Lineup updated.':command?'Saved.':quiet?'Updated from another staff device.':''));
       draw();
       if(updating&&find('.ops-lineup')) {

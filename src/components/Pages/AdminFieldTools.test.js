@@ -412,6 +412,8 @@ test('offers the daytime Countdown Heist and a read-only TV preview from the eve
   openCheckIn(admin, { path: '/admin/field/operations' });
   const preview = await screen.findByRole('link', { name: 'Preview Heist TV' });
   expect(preview).toHaveAttribute('href', 'https://app.usairsoftfield.com/operation-series-tv.html?demo=1&event=countdown-heist');
+  expect(screen.getByText('Dec 31 · 9 AM – 3 PM')).toBeVisible();
+  expect(screen.getByRole('link', { name: /Event poster · HK Army Hi-Capa raffle/ })).toHaveAttribute('href', 'https://app.usairsoftfield.com/assets/series/heist-poster.png');
   // This jsdom predates browser UUID support used to identify a new draft.
   const prior = Object.getOwnPropertyDescriptor(window, 'crypto');
   Object.defineProperty(window, 'crypto', { configurable: true, value: { randomUUID: () => 'ed4a779c-772e-48bb-b4d6-fcbc73e8fafe' } });
@@ -423,6 +425,7 @@ test('offers the daytime Countdown Heist and a read-only TV preview from the eve
   }
   expect(screen.getByDisplayValue('2026-12-31')).toBeVisible();
   expect(screen.getByDisplayValue('The Last Getaway')).toBeVisible();
+  expect(screen.getByDisplayValue(/Banked bags are safe and worth \$10,000 each.*\$20,000 per bag/)).toBeVisible();
   expect(Array.from(document.querySelectorAll('[name="points"]'), input => input.value)).toEqual(['2','2','2','2','2','4']);
   expect(fetch).toHaveBeenCalledTimes(2);
 });
