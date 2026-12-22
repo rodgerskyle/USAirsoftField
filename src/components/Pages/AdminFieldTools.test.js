@@ -404,3 +404,25 @@ test.each([
   expect(mountOperationSeries).not.toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();
 });
+
+test('offers the daytime Countdown Heist and a read-only TV preview from the event desk', async () => {
+  mountOperationSeries.mockImplementation(jest.requireActual('./operation-series').mountOperationSeries);
+  fetch.mockResolvedValueOnce(reply({ isStaff: true, expiresAt: expiry() }))
+    .mockResolvedValueOnce(reply({ serverNow: new Date().toISOString(), events: [] }));
+  openCheckIn(admin, { path: '/admin/field/operations' });
+  const preview = await screen.findByRole('link', { name: 'Preview Heist TV' });
+  expect(preview).toHaveAttribute('href', 'https://app.usairsoftfield.com/operation-series-tv.html?demo=1&event=countdown-heist');
+  // This jsdom predates browser UUID support used to identify a new draft.
+  const prior = Object.getOwnPropertyDescriptor(window, 'crypto');
+  Object.defineProperty(window, 'crypto', { configurable: true, value: { randomUUID: () => 'ed4a779c-772e-48bb-b4d6-fcbc73e8fafe' } });
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Countdown Heist' }));
+  } finally {
+    if (prior) Object.defineProperty(window, 'crypto', prior);
+    else delete window.crypto;
+  }
+  expect(screen.getByDisplayValue('2026-12-31')).toBeVisible();
+  expect(screen.getByDisplayValue('The Last Getaway')).toBeVisible();
+  expect(Array.from(document.querySelectorAll('[name="points"]'), input => input.value)).toEqual(['2','2','2','2','2','4']);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});

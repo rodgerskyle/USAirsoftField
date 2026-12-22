@@ -8,6 +8,10 @@ const sides = {camo:'Camo',solid:'Solid',draw:'Draw',skip:'Skipped'};
 const phases = {planned:'Planned',live:'Live',finished:'Final',cancelled:'Cancelled'};
 const views = {events:'Event desk',rounds:'Event round controls',hivefall:'Hivefall controls',history:'Series history'};
 const seriesTV = 'https://app.usairsoftfield.com/operation-series-tv.html';
+const heistDemo = seriesTV+'?demo=1&event=countdown-heist';
+const heistLogo = 'https://app.usairsoftfield.com/assets/series/countdown-heist.png';
+const isHeist = item=>item?.format==='heist';
+const lastJob = 5;
 const tvDisclosure = 'Anyone with the TV link can see the event name and date, current and past round names, clock, points, results and all-time series wins and draws. Staff notes and referee briefings stay private.';
 const formatDay = new Intl.DateTimeFormat('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
 const eventDate = item => formatDay.format(new Date(item.date+'T12:00:00Z'));
@@ -16,6 +20,16 @@ const e = escapeText;
 const blankRound = (title='',briefing='',points=1) => ({title,minutes:25,briefing,points});
 const emptyPlan = () => ({title:'',date:'',notes:'',rounds:[blankRound()]});
 const templates = {
+  heist:()=>({format:'heist',title:'The Countdown Heist',date:'2026-12-31',
+    notes:'Camo Crew vs. Solid Crew. Jobs 1–5 award 2 points each. The finale awards 4. Draws split the points equally. Skipped jobs score zero. The crew with the most event points wins the day.',
+    rounds:[
+      blankRound('Secure the Routes','Hold a majority of the routes at the horn.',2),
+      blankRound('Crack the Vault','Attackers must extract the designated cases. Defenders protect the vault.',2),
+      blankRound('The Counter-Heist','Swap attackers and defenders. Use the same vault, cases and time limit.',2),
+      blankRound('Split the Score','Send packets and one three-point case down different routes. Case values count only inside this job.',2),
+      blankRound('Player’s Choice Job','Let players vote between shipment interception and extraction. Brief both crews on the winning choice.',2),
+      {...blankRound('The Last Getaway','Carry one visible bag at a time. Drop it when hit. Either crew can recover it. Banked bags are safe and worth 1 each. Special extractions open in the final 5 minutes and pay 2 per bag. Banks stay open. Unbanked loot scores zero at the horn.',4),minutes:15},
+    ]}),
   cold:()=>({title:'Operation Cold Start',date:'',notes:'Track time advantages in the round notes. Confirm the overall winner after the finale.',
     rounds:[blankRound('Bottle Domination'),blankRound('Power Struggle','The winning team gets a 15-second advantage in the finale. A draw gives neither team an advantage.'),
       blankRound('Cold Start finale','Check the time advantages from earlier rounds before starting.')] }),
@@ -24,13 +38,27 @@ const templates = {
 };
 function planOf(item) {
   const {title,date,notes}=item;
-  return {title,date,notes,rounds:item.rounds.map(({title,minutes,points,briefing,modeId})=>({title,minutes,points,briefing,modeId}))};
+  return {title,date,notes,...(isHeist(item)?{format:'heist'}:{}),
+    rounds:item.rounds.map(({title,minutes,points,briefing,modeId})=>({title,minutes,points,briefing,modeId}))};
 }
 function tally(item) {
   const totals={camo:0,solid:0};
-  for(const r of item.rounds) if (r.result==='camo'||r.result==='solid') totals[r.result]+=r.points;
+  for(const r of item.rounds) {
+    if (r.result==='camo'||r.result==='solid') totals[r.result]+=r.points;
+    else if (isHeist(item)&&r.result==='draw') {
+      totals.camo+=r.points/2;
+      totals.solid+=r.points/2;
+    }
+  }
   return totals;
 }
+const leader=score=>score.camo===score.solid?'draw':score.camo>score.solid?'camo':'solid';
+const lootPoints=side=>side.bank+side.extract*2;
+const lootWinner=loot=>leader({camo:lootPoints(loot.camo),solid:lootPoints(loot.solid)});
+const lootSummary=loot=>['camo','solid'].map(side=>{
+  const bags=loot[side];
+  return sides[side]+' '+lootPoints(bags)+' ('+bags.bank+' banked, '+bags.extract+' extracted)';
+}).join(' · ');
 const byDate=(a,b)=>a.date.localeCompare(b.date)||a.title.localeCompare(b.title);
 const isHistory = item=>item.status==='finished'||item.status==='cancelled';
 const untouched = item=>item.rounds.every(round=>!round.result&&!round.startedAt);
@@ -42,13 +70,21 @@ const button=(action,text,kind='',attrs='')=>'<button type="button" class="ops-b
 const group=(...buttons)=>'<div class="ops-actions">'+buttons.join('')+'</div>';
 const indexAttr=i=>'data-index="'+i+'"';
 const notes=value=>value?'<p class="ops-notes">'+e(value)+'</p>':'';
+const previewLink='<a class="ops-btn" href="'+e(heistDemo)+'" target="_blank" rel="noopener noreferrer">Preview Heist TV</a>';
+const heistButton=()=>button('template','Countdown Heist','ops-gold','data-value="heist"');
+function heistBanner(useTemplate) {
+  return '<section class="ops-heist" aria-label="The Countdown Heist"><img src="'+heistLogo+'" alt="The Countdown Heist">'+
+    '<div><strong>'+(useTemplate?'Dec 31 · Six jobs':'Five jobs and a 15-minute getaway')+'</strong>'+
+    '<small>Preview with sample scores. The live TV stays unchanged.</small></div>'+
+    group(useTemplate?heistButton():'',previewLink)+'</section>';
+}
 function scoreStrip(totals,series=false) {
   return '<div class="ops-score" aria-label="'+(series?'Series wins':'Event points')+'">'+
     ['camo','solid'].map(side=>'<div class="ops-'+side+'"><div><b>'+sides[side]+'</b><span>'+
       (series?'Event wins':'Event points')+'</span></div><strong>'+totals[side]+'</strong></div>').join('')+'</div>';
 }
-function hero(label,title,detail,action,photo) {
-  return '<div class="ops-hero"><img src="'+e(photo)+'" alt=""><div><div class="ops-kicker">'+e(label)+
+function hero(label,title,detail,action,photo,heist=false) {
+  return '<div class="ops-hero'+(heist?' ops-heist-hero':'')+'"><img src="'+e(heist?heistLogo:photo)+'" alt=""><div><div class="ops-kicker">'+e(label)+
     '</div><h2>'+e(title)+'</h2><p>'+e(detail)+'</p>'+(action||'')+'</div></div>';
 }
 function hivefallTools(links) {
@@ -57,7 +93,7 @@ function hivefallTools(links) {
     group(...tools.filter(([key])=>links[key]).map(([key,label])=>'<a class="ops-btn" href="'+e(links[key])+
     '" target="_blank" rel="noopener noreferrer">'+label+'</a>'))+'</section>';
 }
-function television(item,otherLive,url=seriesTV) {
+function television(item,otherLive,url=seriesTV,heist=false) {
   const onAir=item?.onAir===true;
   const live=item?.status==='live';
   const control=(mode,label,kind='')=>button('broadcast',label,kind,'data-id="'+e(item.id)+'" data-value="'+mode+'"');
@@ -68,14 +104,14 @@ function television(item,otherLive,url=seriesTV) {
     '<span class="ops-air" data-on-air="'+onAir+'">'+(onAir?'On air':'Off')+'</span></div>'+
     '<p>'+(item?'<strong>'+e(item.title)+'</strong> · ':'')+help+'</p>'+
     group(onAir?control('stop','Stop TV','ops-primary'):live?control('start','Start TV','ops-primary'):'',
-      onAir&&live?control('replay','Replay intro'):'',link(url,'Open TV'),link(url+'?demo=1','Local demo'))+
+      onAir&&live?control('replay','Replay intro'):'',link(url,'Open TV'),heist?previewLink:link(url+'?demo=1','Local demo'))+
     '<small>Both links open in new tabs without changing the broadcast. The local demo uses sample scores.</small></section>';
 }
 function empty(photo,hasHistory) {
   return hero('USAW  /  Event planning',hasHistory?'Plan your next operation':'Plan your first operation','Set the round order, run the clock and track Camo vs. Solid.',
     button('new','New event','ops-primary'),photo)+
     '<section class="ops-block"><h3>Start with a series format</h3><p>Choose a starting point, then edit the rounds and pick a field date.</p>'+
-    '<div class="ops-formats">'+[['cold','Cold Start','Three rounds with a deciding finale'],['hive','Hivefall','Five sectors · First to three']].map(([key,title,detail])=>
+    heistBanner(true)+'<div class="ops-formats">'+[['cold','Cold Start','Three rounds with a deciding finale'],['hive','Hivefall','Five sectors · First to three']].map(([key,title,detail])=>
       '<button type="button" data-op="template" data-value="'+key+'"><strong>'+title+'</strong><span>'+detail+'</span></button>').join('')+'</div></section>';
 }
 function listEvents(items,selected,history) {
@@ -96,19 +132,35 @@ function historyScreen(events,photo) {
 }
 function roundList(item,current,controls=false) {
   return '<section class="ops-block"><h3>Round order</h3><ol class="ops-rows">'+item.rounds.map((r,i)=>{
-    const actions=controls && item.status==='live' && r.result && !r.playerResult?button('correct','Correct','ops-link',indexAttr(i)+' aria-label="Correct result for round '+(i+1)+'"'):'';
+    const finale=isHeist(item)&&i===lastJob;
+    const actions=controls && item.status==='live' && r.result && !r.playerResult && !finale?button('correct','Correct','ops-link',indexAttr(i)+' aria-label="Correct result for round '+(i+1)+'"'):'';
     const now=i===current && item.status==='live';
     return '<li '+(now?'aria-current="step"':'')+'><span class="ops-number">'+two(i+1)+'</span><div class="ops-line">'+
       '<strong>'+e(r.title)+'</strong><small>'+r.minutes+' min · '+pts(r.points)+'</small>'+
+      (finale&&r.loot?'<small>Getaway loot · '+e(lootSummary(r.loot))+'</small>':'')+
       (skirmeshMode(r)?'<small>Skirmesh · '+e(skirmeshMode(r).name)+'</small>':'')+
       (r.playerResult&&r.credit?'<small>'+playerOutcome[r.playerResult]+' · '+r.credit.saved+' of '+(r.credit.camo+r.credit.solid)+' player records saved</small>':'')+
       (r.briefing?'<details><summary>Briefing</summary>'+notes(r.briefing)+'</details>':'')+'</div>'+
       '<div class="ops-outcome">'+(r.result?'<b data-side="'+r.result+'">'+sides[r.result]+'</b>':now?'<b>'+(r.startedAt?'Current':'Next')+'</b>':'')+actions+'</div></li>';
   }).join('')+'</ol></section>';
 }
-function resultOptions(index,correcting=false) {
-  return group(...['camo','solid','draw','skip'].map(side=>button(correcting?'change':'result',side==='skip'?'Skip round':side==='draw'?'Draw':sides[side]+' wins',
+function resultOptions(index,correcting=false,choices=['camo','solid','draw','skip']) {
+  return group(...choices.map(side=>button(correcting?'change':'result',side==='skip'?'Skip round':side==='draw'?'Draw':sides[side]+' wins',
     side==='skip'?'ops-link':'ops-'+side,indexAttr(index)+' data-value="'+side+'"')));
+}
+function lootPanel(loot) {
+  return '<div class="ops-loot"><div class="ops-flex"><h4>Getaway loot</h4>'+
+    button('loot',loot?'Update loot':'Enter loot','ops-gold',indexAttr(lastJob))+'</div>'+
+    '<small data-extraction></small><p>'+(loot?e(lootSummary(loot)):'Save both crews’ counts, even if zero, before recording the finale.')+'</p>'+
+    '<small>Loot decides the 4-point finale. Only event points count toward the day.</small></div>';
+}
+function lootFields(loot) {
+  return '<div class="ops-deposits">'+['camo','solid'].map(side=>
+    '<fieldset><legend>'+sides[side]+'</legend>'+
+    [['bank','Banked ×1'],['extract','Extracted ×2']].map(([key,label])=>
+      '<label>'+label+'<input type="number" min="0" max="999" required inputmode="numeric" aria-label="'+sides[side]+' '+label+
+      '" data-bag="'+key+'" name="'+side+'-'+key+'" value="'+e(loot?.[side][key]??0)+'"></label>').join('')+
+    '<b data-sum="'+side+'"></b></fieldset>').join('')+'</div><small data-extraction></small>';
 }
 function lineup(round,index) {
   const stats=round.credit;
@@ -134,10 +186,14 @@ function activeRound(item,index) {
   if(index<0) {
     const score=tally(item);
     const leading=score.camo===score.solid?'The points are tied.':(score.camo>score.solid?'Camo':'Solid')+' leads on points.';
-    return '<section class="ops-block"><h3>Confirm the event result</h3><p>'+leading+' Choose the result under this operation’s rules, including any deciding finale.</p>'+
-      group(...['camo','solid','draw'].map(side=>button('finish',side==='draw'?'Draw':sides[side]+' wins','ops-'+side,'data-value="'+side+'"')))+'</section>';
+    const choices=isHeist(item)?[leader(score)]:['camo','solid','draw'];
+    return '<section class="ops-block"><h3>Confirm the event result</h3><p>'+leading+
+      (isHeist(item)?' Confirm the result from the event points.':' Choose the result under this operation’s rules, including any deciding finale.')+'</p>'+
+      group(...choices.map(side=>button('finish',side==='draw'?'Draw':sides[side]+' wins','ops-'+side,'data-value="'+side+'"')))+'</section>';
   }
   const r=item.rounds[index],paused=r.pausedSeconds!=null, started=!!r.startedAt;
+  const finale=isHeist(item)&&index===lastJob;
+  const choices=finale?(r.loot?[lootWinner(r.loot),'skip']:['skip']):undefined;
   const mission=skirmeshMode(r);
   const briefing=(r.briefing?'<div class="ops-brief"><h4>Referee briefing · Staff only</h4>'+notes(r.briefing)+'</div>':'')+
     (mission?'<div class="ops-brief"><h4>Skirmesh · '+e(mission.name)+'</h4><p>'+e(mission.mission)+'</p>'+
@@ -150,7 +206,7 @@ function activeRound(item,index) {
   return '<section class="ops-block ops-run" aria-label="Run the event round"><div class="ops-flex"><div><div class="ops-label">Round '+(index+1)+' of '+item.rounds.length+' · '+r.minutes+' min · '+pts(r.points)+'</div><h3>'+
     e(r.title)+'</h3></div><div class="ops-clock"><strong data-ops-clock role="timer">'+clock(r.minutes*60)+'</strong><span data-ops-state></span></div></div>'+
     briefing+(started?group(button(paused?'resume':'pause',paused?'Resume clock':'Pause clock','ops-primary',indexAttr(index)))+
-      lineup(r,index)+'<div class="ops-rule"><h4>End round and record result</h4>'+resultOptions(index)+'</div>':prepare)+'</section>';
+      (finale?lootPanel(r.loot):'')+lineup(r,index)+'<div class="ops-rule"><h4>End round and record result</h4>'+resultOptions(index,false,choices)+'</div>':prepare)+'</section>';
 }
 function eventControls(item,otherLive,tv) {
   const live=item.status==='live',index=item.rounds.findIndex(r=>!r.result);
@@ -164,7 +220,7 @@ function eventControls(item,otherLive,tv) {
     tv+(item.notes?'<details class="ops-block"><summary>Event notes</summary>'+notes(item.notes)+'</details>':'')+
     roundList(item,index,true)+'<small>Each confirmed round counts once for members in its lineup. The overall event result adds no extra game.</small>';
 }
-function detail(item,otherLive,photo,tv) {
+function detail(item,otherLive,photo,tv,tvHeist) {
   const planned=item.status==='planned',live=item.status==='live',completed=item.status==='finished';
   const index=item.rounds.findIndex(r=>!r.result), n=item.rounds.length, total=item.rounds.reduce((s,r)=>s+r.minutes,0);
   const outcome=completed?(item.winner==='draw'?'Draw':sides[item.winner]+' won')+' · ':'';
@@ -176,7 +232,8 @@ function detail(item,otherLive,photo,tv) {
   if (item.status==='cancelled') actions.unshift(button('restore','Restore plan'));
   if (completed && !otherLive) actions.push(button('reopen','Reopen for correction'));
   return hero(phases[item.status]+'  /  '+eventDate(item),item.title,outcome+unit(n,'round')+' · '+total+' min of play',
-    planned&&!otherLive?button('activate','Activate event','ops-primary'):live?button('rounds','Open event round controls','ops-primary'):'',photo)+
+    group(planned&&!otherLive?button('activate','Activate event','ops-primary'):live?button('rounds','Open event round controls','ops-primary'):'',
+      isHeist(item)&&(!tv||!tvHeist)?previewLink:''),photo,isHeist(item))+
     (otherLive&&(planned||completed)?'<p class="ops-alert">Finish '+e(otherLive.title)+' before '+(planned?'activating':'reopening')+' this event.</p>':'')+
     pendingCredits(item)+(live||completed?scoreStrip(tally(item)):'')+tv+
     (item.notes?'<details class="ops-block" '+(planned?'open':'')+'><summary>Event notes</summary>'+notes(item.notes)+'</details>':'')+
@@ -184,30 +241,32 @@ function detail(item,otherLive,photo,tv) {
 }
 
 function editor(plan,editing,conflicted) {
+  const heist=isHeist(plan);
   const rows=plan.rounds.map((r,i)=>'<fieldset data-round><legend>Round '+(i+1)+'</legend>'+
     '<div class="ops-fields"><label>Round name<input name="roundTitle" required maxlength="80" value="'+e(r.title)+'"></label>'+
-    '<label>Minutes<input type="number" name="minutes" min="1" max="180" required inputmode="numeric" value="'+e(r.minutes)+'"></label>'+
-    '<label>Points<input type="number" name="points" min="0" max="99" required inputmode="numeric" value="'+e(r.points)+'"></label></div>'+
+    '<label>Minutes<input type="number" name="minutes" min="1" max="180" required inputmode="numeric" value="'+e(r.minutes)+'"'+(heist&&i===lastJob?' readonly':'')+'></label>'+
+    '<label>Points<input type="number" name="points" min="0" max="99" required inputmode="numeric" value="'+e(r.points)+'"'+(heist?' readonly':'')+'></label></div>'+
     '<label>Skirmesh mode<select name="modeId"><option value="">Detect from round name</option>'+
     SKIRMESH_ROUND_MISSIONS.map(m=>'<option value="'+m.id+'" '+(r.modeId===m.id?'selected':'')+'>'+e(m.name)+'</option>').join('')+
     '</select><small>For a custom event title, choose the game you’ll run in Skirmesh.</small></label>'+
     '<div class="ops-adjust"><details '+(r.briefing?'open':'')+'><summary>Referee briefing</summary><textarea name="briefing" rows="2" aria-label="Briefing for round '+(i+1)+'" maxlength="600">'+e(r.briefing)+'</textarea></details>'+
-    group(...[['up','Move up',i===0],['down','Move down',i===plan.rounds.length-1],['remove','Remove',plan.rounds.length===1]].map(([action,label,disabled])=>
-      button(action,label,'ops-link',indexAttr(i)+' aria-label="'+label+' round '+(i+1)+'"'+(disabled?' disabled':''))))+'</div></fieldset>').join('');
-  return '<form class="ops-block ops-plan"><div class="ops-flex"><h2>'+(editing?'Edit plan':'New event')+'</h2>'+button('discard','Cancel','ops-link')+'</div>'+
-    (!editing?'<div class="ops-actions"><span>Quick start</span>'+button('template','Cold Start','','data-value="cold"')+button('template','Hivefall','','data-value="hive"')+'</div>':'')+
+    (heist?'':group(...[['up','Move up',i===0],['down','Move down',i===plan.rounds.length-1],['remove','Remove',plan.rounds.length===1]].map(([action,label,disabled])=>
+      button(action,label,'ops-link',indexAttr(i)+' aria-label="'+label+' round '+(i+1)+'"'+(disabled?' disabled':'')))))+'</div></fieldset>').join('');
+  return '<form class="ops-block ops-plan"'+(heist?' data-format="heist"':'')+'><div class="ops-flex"><h2>'+(editing?'Edit plan':'New event')+'</h2>'+button('discard','Cancel','ops-link')+'</div>'+
+    (!editing?'<div class="ops-actions"><span>Quick start</span>'+(heist?'':heistButton())+button('template','Cold Start','','data-value="cold"')+button('template','Hivefall','','data-value="hive"')+'</div>':'')+
+    (heist?heistBanner(false):'')+
     '<div class="ops-event-fields"><label>Event name<input name="title" maxlength="80" required value="'+e(plan.title)+'"></label>'+
     '<label>Field date (Pacific)<input type="date" required name="date" value="'+e(plan.date)+'"></label></div>'+
     '<label>Staff notes (optional)<textarea rows="2" name="notes" maxlength="1200">'+e(plan.notes)+'</textarea></label>'+
-    '<h3>Round plan</h3><p>Enter the points for winning each round. Use 0 for a warm-up. Draws and skipped rounds give neither side points.</p>'+
-    rows+'<div class="ops-flex">'+button('add-round','Add round','',plan.rounds.length>=24?'disabled':'')+'<b data-total></b></div>'+
+    '<h3>Round plan</h3><p>'+(heist?'The six jobs have a fixed order and point values. You can edit names and the first five timers. In the 15-minute finale, banked bags count once and special extractions count double. Loot decides only the finale.':'Enter the points for winning each round. Use 0 for a warm-up. Draws and skipped rounds give neither side points.')+'</p>'+
+    rows+'<div class="ops-flex">'+(heist?'':button('add-round','Add round','',plan.rounds.length>=24?'disabled':''))+'<b data-total></b></div>'+
     '<div class="ops-rule ops-actions"><button type="submit" class="ops-btn ops-primary">'+(conflicted?'Save as separate plan':editing?'Save changes':'Save event')+'</button>'+
     button('discard','Cancel','ops-link')+'</div></form>';
 }
 function readPlan(form) {
   const value=(area,name)=>area.querySelector('[name="'+name+'"]').value;
   const number=(area,name)=>value(area,name)===''?'':Number(value(area,name));
-  return {title:value(form,'title'),date:value(form,'date'),notes:value(form,'notes'),
+  return {title:value(form,'title'),date:value(form,'date'),notes:value(form,'notes'),...(isHeist(form.dataset)?{format:'heist'}:{}),
     rounds:Array.from(form.querySelectorAll('[data-round]'),r=>({
       title:value(r,'roundTitle'),minutes:number(r,'minutes'),points:number(r,'points'),briefing:value(r,'briefing'),
       ...(value(r,'modeId')?{modeId:value(r,'modeId')}:{}),
@@ -222,9 +281,10 @@ function confirmCopy(item,action,index,value) {
   const subject=item?item.title+' · '+eventDate(item):'';
   switch(action) {
     case 'broadcast':
-      if(value==='start')return ['Start a public broadcast?',subject+'. '+tvDisclosure+' TV turns off 60 minutes after the event ends or when you stop it.','Start TV'];
+      if(value==='start')return ['Start a public broadcast?',subject+'. '+tvDisclosure+(isHeist(item)?' The finale shows saved loot counts.':'')+' TV turns off 60 minutes after the event ends or when you stop it.','Start TV'];
       if(value==='replay')return ['Replay the intro?',subject+'. Every connected TV will play the intro again. The event clock and scores stay unchanged.','Replay intro'];
       return ['Stop the public broadcast?',subject+'. All connected TVs will return to standby. The event clock and results stay unchanged.','Stop TV'];
+    case 'loot':return ['Getaway loot','Enter total bags deposited so far, including earlier deposits. Saving replaces both crews’ counts and updates any connected TV.','Save loot'];
     case 'activate':return ['Activate this event?',subject+'. Choose Start round to start the first clock. Activation ends any previous broadcast and leaves TV off.','Activate event'];
     case 'deactivate':return ['Return to planning?',subject+'. You can edit the plan and activate it again later.'+(item.onAir?' This stops the public broadcast.':''),'Return to planning'];
     case 'cancel':return ['Cancel this event?',subject+'. It will move to Series history, where you can restore it.','Cancel event'];
@@ -238,7 +298,10 @@ function confirmCopy(item,action,index,value) {
     case 'result':
     case 'change': {
       const result=value==='draw'?'Draw':value==='skip'?'Skip round':sides[value]+' wins';
-      const affected=(value==='camo'||value==='solid')?sides[value]+' receives '+unit(round.points,'point')+'.':'Neither team receives points.';
+      const affected=(value==='camo'||value==='solid')?sides[value]+' receives '+unit(round.points,'point')+'.':
+        isHeist(item)&&value==='draw'?'Each crew receives '+unit(round.points/2,'point')+'.':'Neither team receives points.';
+      const loot=isHeist(item)&&index===lastJob?(value==='skip'?' Skipping clears all finale loot.':
+        ' '+lootSummary(round.loot)+'. Confirming locks the loot and finale result.'):'';
       const stats=round.credit;
       const records=action==='change'?' This changes only the event scoreboard.':
         value==='skip'?' No games, wins or losses will be recorded.':
@@ -247,7 +310,7 @@ function confirmCopy(item,action,index,value) {
           (value==='draw'?'Choose the player result below. The event stays a draw.':sides[value]+' players win and '+sides[value==='camo'?'solid':'camo']+' players lose.')+
           ' Confirming locks this round’s player results.':
           ' No members are in this lineup. Only the event score will change.';
-      return [result+'?', 'Round '+(index+1)+' · '+round.title+'. '+(action==='change'?'Replaces the previous result. ':'')+affected+records,
+      return [result+'?', 'Round '+(index+1)+' · '+round.title+'. '+(action==='change'?'Replaces the previous result. ':'')+affected+loot+records,
         action==='change'?'Save correction':value==='skip'?'Skip round':'Save result'];
     }
     case 'remove':return ['Remove round '+(index+1)+'?','This removes it from the plan you’re editing.','Remove round'];
@@ -274,6 +337,23 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
     feedback.textContent=text;
     feedback.classList.toggle('ops-error',error);
   }
+  function readLoot() {
+    const counts={};
+    let valid=true;
+    for(const side of ['camo','solid']) {
+      const bags={};
+      for(const key of ['bank','extract']) {
+        const input=dialog.querySelector('[name="'+side+'-'+key+'"]');
+        bags[key]=input.disabled?0:input.valueAsNumber;
+      }
+      const ready=Object.values(bags).every(n=>Number.isInteger(n)&&n>=0&&n<=999);
+      if(!ready)valid=false;
+      dialog.querySelector('[data-sum="'+side+'"]').textContent=ready?'Loot · '+lootPoints(bags):'Enter 0–999';
+      counts[side]=bags;
+    }
+    dialog.querySelector('[data-op="confirm"]').disabled=!valid;
+    return valid?counts:null;
+  }
   function tick() {
     const target=find('[data-ops-clock]'),r=nextRound();
     if(!target||!r)return;
@@ -288,6 +368,13 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
     if(pause)pause.disabled=seconds===0;
     const rest=find('[data-op="break"]');
     if(rest)rest.disabled=!!r.breakEndsAt&&seconds>0;
+    if(isHeist(event())&&r===event().rounds[lastJob]&&r.startedAt) {
+      const line=seconds>300?'Special extractions open at 5:00.':
+        !seconds?'Time up. Count only bags deposited by the horn.':
+        r.pausedSeconds!=null?'Clock paused. Count deposits made before the pause.':'Special extractions are open. Each bag earns 2.';
+      shell.querySelectorAll('[data-extraction]').forEach(node=>{if(node.textContent!==line)node.textContent=line;});
+      if(review?.action==='loot')dialog.querySelectorAll('[data-bag="extract"]').forEach(node=>{node.disabled=seconds>300;});
+    }
   }
   function draw() {
     const history=view==='history',running=view==='rounds';
@@ -309,15 +396,16 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
       // A final can remain public even after its event leaves the active desk.
       const airing=events.find(x=>x.onAir===true && (x.status==='live'||x.status==='finished'));
       const source=airing||(item?.status==='live'?item:null);
-      const tv=(history&&!airing)||(view==='events'&&item?.status==='live')?'':television(source,other,links.seriesTV);
+      const tv=(history&&!airing)||(view==='events'&&item?.status==='live')?'':television(source,other,links.seriesTV,isHeist(source||item));
       let html='';
       if(history&&!item)html=tv+historyScreen(items,photo);
       else if(item) {
         if(history)html+=group(button('history','All past events','ops-link'));
         else if(items.length>1)html+='<label class="ops-switch">Event<select data-event>'+items.map(ev=>'<option value="'+e(ev.id)+'" '+(ev.id===selection?'selected':'')+'>'+e(ev.title)+' · '+eventDate(ev)+' · '+phases[ev.status]+'</option>').join('')+'</select></label>';
         const otherLive=other?.id!==item.id?other:null;
-        html+=running?eventControls(item,otherLive,tv):detail(item,otherLive,photo,tv);
+        html+=running?eventControls(item,otherLive,tv):detail(item,otherLive,photo,tv,isHeist(source||item));
         if(view==='events'&&items.length>1)html+=listEvents(items,selection,false);
+        if(view==='events'&&!isHeist(item))html+=heistBanner(true);
       } else if(running) {
         html=hero('Event round controls','No scheduled events','Create a plan in the Event desk to run your first round.',
           button('events','Open event desk','ops-primary'),photo)+tv;
@@ -352,14 +440,18 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
     const draw=action==='result'&&value==='draw'&&target.rounds[index]?.gameId;
     const choice=draw?'<label>Player records<select data-draw-credit><option value="">Choose a result</option>'+
       '<option value="both_win">Both teams win</option><option value="both_loss">Both teams lose</option></select></label>':'';
-    dialog.innerHTML='<h3>'+e(title)+'</h3><p>'+e(text)+'</p>'+choice+(ok?'':resultOptions(index,true))+
+    dialog.innerHTML='<h3>'+e(title)+'</h3><p>'+e(text)+'</p>'+choice+
+      (action==='loot'?lootFields(target.rounds[index].loot):'')+(ok?'':resultOptions(index,true))+
       group(button('dismiss','Go back'),ok?button('confirm',ok,'ops-primary'):'');
     if(draw)dialog.querySelector('[data-op="confirm"]').disabled=true;
     if(!dialog.open) {
       if(typeof dialog.showModal==='function')dialog.showModal();
       else dialog.setAttribute('open','');
     }
-    dialog.querySelector('[data-op="dismiss"]').focus();
+    if(action==='loot'){
+      tick();readLoot();
+      dialog.querySelector('input').select();
+    } else dialog.querySelector('[data-op="dismiss"]').focus();
   }
   function enable(enabled) {
     shell.setAttribute('aria-busy',String(!enabled));
@@ -373,6 +465,7 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
   }
   function adjust(action,index) {
     const plan=readPlan(find('form'));
+    if(isHeist(plan))return;
     let to=index;
     if(action==='remove'&&plan.rounds.length>1) {
       plan.rounds.splice(index,1);to=Math.min(index,plan.rounds.length-1);
@@ -426,11 +519,14 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
         more=untried(stats)>0&&(!posting||untried(stats)<untried(earlier));
         message(stats.remaining?'Round saved. '+stats.saved+' player records saved, '+stats.remaining+' pending.':
           'Round saved. '+unit(stats.saved,'player record')+' saved.',!more&&stats.remaining>0);
-      } else message(notice||(updating?'Lineup updated.':command?'Saved.':quiet?'Updated from another staff device.':''));
+      } else message(notice||(command?.action==='loot'?'Getaway loot saved. Review the counts before ending the finale.':
+        updating?'Lineup updated.':command?'Saved.':quiet?'Updated from another staff device.':''));
       draw();
       if(updating&&find('.ops-lineup')) {
         find('.ops-lineup').open=true;
         find('.ops-lineup').scrollIntoView?.({block:'nearest'});
+      } else if(command?.action==='loot') {
+        find('.ops-loot')?.scrollIntoView?.({block:'nearest'});
       } else if(broadcast) {
         enable(true);
         const target=find('.ops-broadcast h3')||feedback;
@@ -452,7 +548,8 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
         message('The saved event changed. Your edits are still here. Cancel to reload the saved version or save this as a separate plan.',true);
         const submit=find('[type="submit"]');
         submit.textContent='Save as separate plan';
-      } else if(posting)message('The round result is saved. Refresh to check progress, then resume pending player credits.',true);
+      } else if(command?.action==='loot')message('Could not confirm these counts. Refresh before updating loot. Your entry was '+lootSummary(command.loot)+'.',true);
+      else if(posting)message('The round result is saved. Refresh to check progress, then resume pending player credits.',true);
       else message(error.status?error.message:'Could not confirm the change. Check your connection and refresh the event desk.',true);
       feedback.scrollIntoView?.({block:'nearest'});
     } finally {
@@ -466,7 +563,8 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
       write('credit',{index:command.index});
     } else if(stale&&current()) {
       await sync();
-      if(current()&&!blocked&&!feedback.classList.contains('ops-error'))message('The event changed. Review the latest event before trying again.',true);
+      if(current()&&!blocked&&!feedback.classList.contains('ops-error'))message('The event changed. Review the latest event before trying again.'+
+        (command?.action==='loot'?' Your unsaved entry was '+lootSummary(command.loot)+'.':''),true);
     }
   }
   function write(action,extra={}) {
@@ -475,6 +573,11 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
   }
   function commitReview() {
     const {action,index,value,target}=review;
+    if(action==='loot') {
+      const loot=readLoot();
+      if(loot){dismiss();write(action,{index,loot});}
+      return;
+    }
     const decision=dialog.querySelector('[data-draw-credit]');
     if(decision&&!decision.value)return;
     const drawCredit=decision?.value;
@@ -488,6 +591,7 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
     else write(action);
   }
   function input() {
+    if(review?.action==='loot'){readLoot();return;}
     const form=find('form');
     if(!draft||!form)return;
     dirty=true;updateTotal(form);
@@ -545,7 +649,7 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
     else if(op==='copy')openPlan({...planOf(item),date:''});
     else if(op==='template'&&!dirty)openPlan(templates[value]());
     else if(op==='discard'&&!dirty){clearDraft();message('');draw();}
-    else if(['activate','deactivate','cancel','restore','finish','reopen','result','correct','remove','discard','template'].includes(op))ask(op,index,value);
+    else if(['activate','deactivate','cancel','restore','finish','reopen','result','correct','remove','discard','template','loot'].includes(op))ask(op,index,value);
     else if(['up','down','add-round'].includes(op))adjust(op,index);
     else if(['break','briefing','start','pause','resume'].includes(op))write(op,{index});
     else if(op==='open'){selection=id;message('');draw();focusTop();}
@@ -558,7 +662,7 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
   }
   function stopDialog(evt){evt.preventDefault();dismiss();}
   function check(){if(!document.hidden)void sync(null,true);}
-  function warn(evt){if(dirty){evt.preventDefault();evt.returnValue='';}}
+  function warn(evt){if(dirty||review?.action==='loot'){evt.preventDefault();evt.returnValue='';}}
   shell.addEventListener('click',click);
   shell.addEventListener('submit',submit);
   shell.addEventListener('input',input);
