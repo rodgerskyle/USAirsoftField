@@ -2,6 +2,7 @@
 // state, including the timer, comes from the authenticated event service.
 const sides = {camo:'Camo',solid:'Solid',draw:'Draw',skip:'Skipped'};
 const phases = {planned:'Planned',live:'Live',finished:'Final',cancelled:'Cancelled'};
+const views = {events:'Event desk',rounds:'Event round controls',hivefall:'Hivefall controls',history:'Series history'};
 const seriesTV = 'https://app.usairsoftfield.com/operation-series-tv.html';
 const tvDisclosure = 'Anyone with the TV link can see the event name and date, current and past round names, clock, points, results and all-time series wins and draws. Staff notes and referee briefings stay private.';
 const formatDay = new Intl.DateTimeFormat('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
@@ -46,11 +47,11 @@ function hero(label,title,detail,action,photo) {
   return '<div class="ops-hero"><img src="'+e(photo)+'" alt=""><div><div class="ops-kicker">'+e(label)+
     '</div><h2>'+e(title)+'</h2><p>'+e(detail)+'</p>'+(action||'')+'</div></div>';
 }
-function fieldTools(links) {
-  const tools=[['rounds','Round Controls'],['briefing','Rotation & briefings'],['tv','Barracks TV'],['hivefall','Hivefall controls'],['hivefallTV','Hivefall TV']];
-  return '<aside class="ops-block ops-tools"><h3>Field tools</h3><p>Open in a new tab. The series clock and results stay separate from Barracks TV and player records.</p>'+
-    '<div class="ops-actions">'+tools.filter(([key])=>links[key]).map(([key,label])=>'<a class="ops-btn" href="'+e(links[key])+
-    '" target="_blank" rel="noopener noreferrer">'+label+'</a>').join('')+'</div></aside>';
+function hivefallTools(links) {
+  const tools=[['hivefall','Open sector and winner desk'],['tv','Barracks TV with sectors'],['hivefallTV','Hivefall TV without sectors']];
+  return '<section class="ops-block ops-tools"><h2>Operation Hivefall</h2><p>Use the sector board to mark captures and reveal the winners. Record round results separately in Event round controls.</p>'+
+    group(...tools.filter(([key])=>links[key]).map(([key,label])=>'<a class="ops-btn" href="'+e(links[key])+
+    '" target="_blank" rel="noopener noreferrer">'+label+'</a>'))+'</section>';
 }
 function television(item,otherLive,url=seriesTV) {
   const onAir=item?.onAir===true;
@@ -89,9 +90,9 @@ function historyScreen(events,photo) {
     finals.length?unit(finals.length,'completed event')+' · '+unit(wins('draw'),'draw')+' · Scores listed Camo first':'Completed events will appear here after you confirm a winner or draw.',
     '',photo)+scoreStrip({camo:wins('camo'),solid:wins('solid')},true)+listEvents(events,null,true);
 }
-function roundList(item,current) {
+function roundList(item,current,controls=false) {
   return '<section class="ops-block"><h3>Round order</h3><ol class="ops-rows">'+item.rounds.map((r,i)=>{
-    const actions=item.status==='live' && r.result?button('correct','Correct','ops-link',indexAttr(i)+' aria-label="Correct result for round '+(i+1)+'"'):'';
+    const actions=controls && item.status==='live' && r.result?button('correct','Correct','ops-link',indexAttr(i)+' aria-label="Correct result for round '+(i+1)+'"'):'';
     const now=i===current && item.status==='live';
     return '<li '+(now?'aria-current="step"':'')+'><span class="ops-number">'+two(i+1)+'</span><div class="ops-line">'+
       '<strong>'+e(r.title)+'</strong><small>'+r.minutes+' min · '+pts(r.points)+'</small>'+
@@ -111,11 +112,28 @@ function activeRound(item,index) {
       group(...['camo','solid','draw'].map(side=>button('finish',side==='draw'?'Draw':sides[side]+' wins','ops-'+side,'data-value="'+side+'"')))+'</section>';
   }
   const r=item.rounds[index],paused=r.pausedSeconds!=null, started=!!r.startedAt;
-  return '<section class="ops-block ops-run"><div class="ops-flex"><div><div class="ops-label">Round '+(index+1)+' of '+item.rounds.length+' · '+pts(r.points)+'</div><h3>'+
+  const briefing=r.briefing?'<div class="ops-brief"><h4>Referee briefing · Staff only</h4>'+notes(r.briefing)+'</div>':'';
+  const prepare=group(button('break','Start 5-minute break','',indexAttr(index)),
+    r.briefingActive?'':button('briefing','Start briefing','',indexAttr(index)),
+    button('start','Start round','ops-primary',indexAttr(index)))+
+    '<div class="ops-flex"><small>Only staff can start the round.</small>'+
+    button('result','Skip round','ops-link',indexAttr(index)+' data-value="skip"')+'</div>';
+  return '<section class="ops-block ops-run" aria-label="Run the event round"><div class="ops-flex"><div><div class="ops-label">Round '+(index+1)+' of '+item.rounds.length+' · '+r.minutes+' min · '+pts(r.points)+'</div><h3>'+
     e(r.title)+'</h3></div><div class="ops-clock"><strong data-ops-clock role="timer">'+clock(r.minutes*60)+'</strong><span data-ops-state></span></div></div>'+
-    notes(r.briefing)+(started?group(button(paused?'resume':'pause',paused?'Resume clock':'Pause clock','ops-primary',indexAttr(index)))+
-      '<div class="ops-rule"><h4>Record round result</h4>'+resultOptions(index)+'</div>':
-      group(button('start','Start round','ops-primary',indexAttr(index)),button('result','Skip round','ops-link',indexAttr(index)+' data-value="skip"')))+'</section>';
+    briefing+(started?group(button(paused?'resume':'pause',paused?'Resume clock':'Pause clock','ops-primary',indexAttr(index)))+
+      '<div class="ops-rule"><h4>End round and record result</h4>'+resultOptions(index)+'</div>':prepare)+'</section>';
+}
+function eventControls(item,otherLive,tv) {
+  const live=item.status==='live',index=item.rounds.findIndex(r=>!r.result);
+  const ready=otherLive?'<p>'+e(otherLive.title)+' is live. Finish it before activating this event.</p>'+
+    group(button('open','Go to live event','ops-primary','data-id="'+e(otherLive.id)+'"')):
+    '<p>Activate this event to run its rounds. The clock and TV stay off until you start them.</p>'+
+    group(button('activate','Activate event','ops-primary'),button('events','Review plan'));
+  return '<header class="ops-flex ops-match"><div><div class="ops-label">'+phases[item.status]+' · '+eventDate(item)+'</div><h2>'+e(item.title)+'</h2></div>'+
+    '<span class="ops-air" data-on-air="'+!!item.onAir+'">'+(item.onAir?'Series TV on air':'Series TV off')+'</span></header>'+
+    (live?activeRound(item,index)+scoreStrip(tally(item)):'<section class="ops-block">'+ready+'</section>')+
+    tv+(item.notes?'<details class="ops-block"><summary>Event notes</summary>'+notes(item.notes)+'</details>':'')+
+    roundList(item,index,true)+'<small>The event clock and points are separate from game day rounds, player records and MVP voting.</small>';
 }
 function detail(item,otherLive,photo,tv) {
   const planned=item.status==='planned',live=item.status==='live',completed=item.status==='finished';
@@ -125,12 +143,13 @@ function detail(item,otherLive,photo,tv) {
   if (planned) actions.unshift(button('edit','Edit plan'));
   if (planned) actions.push(button('cancel','Cancel event','ops-link'));
   if (live&&untouched(item)) actions.push(button('deactivate','Return to planning'));
+  if (planned) actions.push(button('rounds','Event round controls'));
   if (item.status==='cancelled') actions.unshift(button('restore','Restore plan'));
   if (completed && !otherLive) actions.push(button('reopen','Reopen for correction'));
   return hero(phases[item.status]+'  /  '+eventDate(item),item.title,outcome+unit(n,'round')+' · '+total+' min of play',
-    planned&&!otherLive?button('activate','Activate event','ops-primary'):'',photo)+
+    planned&&!otherLive?button('activate','Activate event','ops-primary'):live?button('rounds','Open event round controls','ops-primary'):'',photo)+
     (otherLive&&(planned||completed)?'<p class="ops-alert">Finish '+e(otherLive.title)+' before '+(planned?'activating':'reopening')+' this event.</p>':'')+
-    (live||completed?scoreStrip(tally(item)):'')+(live?activeRound(item,index):'')+tv+
+    (live||completed?scoreStrip(tally(item)):'')+tv+
     (item.notes?'<details class="ops-block" '+(planned?'open':'')+'><summary>Event notes</summary>'+notes(item.notes)+'</details>':'')+
     group(...actions)+roundList(item,index);
 }
@@ -196,7 +215,7 @@ function confirmCopy(item,action,index,value) {
   }
 }
 
-export function mountOperationSeries(root,{view='events',request,links={}}) {
+export function mountOperationSeries(root,{view='events',request,links={},onViewChange}) {
   const photo=(links.tv||'').startsWith('/')?'https://app.usairsoftfield.com/assets/field-aerial.jpg':'/assets/field-aerial.jpg';
   root.innerHTML='<section class="ops-series" aria-label="Operation Series staff workspace"><div class="ops-nav"></div>'+
     '<div class="ops-status" role="status" aria-live="polite"></div><div class="ops-body"></div><dialog class="ops-review" aria-label="Review event change"></dialog></section>';
@@ -204,11 +223,10 @@ export function mountOperationSeries(root,{view='events',request,links={}}) {
   const find=q=>shell.querySelector(q);
   const nav=find('.ops-nav'),body=find('.ops-body'),feedback=find('.ops-status'),dialog=find('dialog');
   let selection=null,events=[],draft=null,review=null,disposed=false,pending=null,loaded=false,blocked=false;
-  let delta=0,returnFocus=null,dirty=false,conflicted=false;
+  let delta=0,returnFocus=null,dirty=false,conflicted=false,shownView;
   const event=()=>events.find(x=>x.id===selection);
   const live=()=>events.find(x=>x.status==='live');
   const nextRound=()=>event()?.rounds.find(r=>!r.result);
-  const activeTab=()=>view==='history';
   const current=()=>!disposed&&root.isConnected;
   function message(text,error=false) {
     feedback.textContent=text;
@@ -217,48 +235,60 @@ export function mountOperationSeries(root,{view='events',request,links={}}) {
   function tick() {
     const target=find('[data-ops-clock]'),r=nextRound();
     if(!target||!r)return;
-    const seconds=r.pausedSeconds??(r.endsAt?Math.max(0,Math.ceil((Date.parse(r.endsAt)-Date.now()-delta)/1000)):r.minutes*60);
-    const state=!r.startedAt?'Ready':r.pausedSeconds!=null?'Paused':seconds===0?'Time up':'Remaining';
+    const until=r.breakEndsAt||r.endsAt;
+    const seconds=r.pausedSeconds??(until?Math.max(0,Math.ceil((Date.parse(until)-Date.now()-delta)/1000)):r.minutes*60);
+    const state=r.breakEndsAt?(seconds?'Break':'Break over'):r.briefingActive?'Briefing':
+      !r.startedAt?'Ready':r.pausedSeconds!=null?'Paused':seconds===0?'Time up':'Remaining';
     target.textContent=clock(seconds);
     find('[data-ops-state]').textContent=state;
     target.parentElement.classList.toggle('ops-expired',seconds===0);
     const pause=find('[data-op="pause"]');
     if(pause)pause.disabled=seconds===0;
+    const rest=find('[data-op="break"]');
+    if(rest)rest.disabled=!!r.breakEndsAt&&seconds>0;
   }
   function draw() {
-    const history=activeTab();
+    const history=view==='history',running=view==='rounds';
     const items=events.filter(x=>isHistory(x)===history).sort(byDate);
     if(history)items.reverse();
     if(!history&&!items.some(x=>x.id===selection))selection=live()?.id||items[0]?.id||null;
     if(history&&!items.some(x=>x.id===selection))selection=null;
     const item=event();
     nav.hidden=!!draft;
-    nav.innerHTML=group(button('events','Event desk','ops-tab','aria-pressed="'+!history+'"'),button('history','Series history','ops-tab','aria-pressed="'+history+'"'))+
-      group(button('refresh','Refresh','ops-link'),loaded&&(events.length||history)?button('new','New event','ops-primary'):'');
+    nav.innerHTML=group(...Object.entries(views).map(([key,label])=>button(key,label,'ops-tab','aria-pressed="'+(view===key)+'"')))+
+      (view==='hivefall'?'':group(button('refresh','Refresh','ops-link'),loaded&&!running&&(events.length||history)?button('new','New event','ops-primary'):''));
     if(draft) {
       body.innerHTML=editor(draft.plan,!!draft.revision,conflicted);
       updateTotal(find('form'));
-    } else if(!loaded) body.replaceChildren();
+    } else if(view==='hivefall') body.innerHTML=hivefallTools(links);
+    else if(!loaded) body.replaceChildren();
     else {
       const other=live();
       // A final can remain public even after its event leaves the active desk.
       const airing=events.find(x=>x.onAir===true && (x.status==='live'||x.status==='finished'));
       const source=airing||(item?.status==='live'?item:null);
-      const tv=history&&!airing?'':television(source,other,links.seriesTV);
+      const tv=(history&&!airing)||(view==='events'&&item?.status==='live')?'':television(source,other,links.seriesTV);
       let html='';
       if(history&&!item)html=tv+historyScreen(items,photo);
       else if(item) {
         if(history)html+=group(button('history','All past events','ops-link'));
         else if(items.length>1)html+='<label class="ops-switch">Event<select data-event>'+items.map(ev=>'<option value="'+e(ev.id)+'" '+(ev.id===selection?'selected':'')+'>'+e(ev.title)+' · '+eventDate(ev)+' · '+phases[ev.status]+'</option>').join('')+'</select></label>';
-        html+=detail(item,other?.id!==item.id?other:null,photo,tv);
-        if(!history&&items.length>1)html+=listEvents(items,selection,false);
+        const otherLive=other?.id!==item.id?other:null;
+        html+=running?eventControls(item,otherLive,tv):detail(item,otherLive,photo,tv);
+        if(view==='events'&&items.length>1)html+=listEvents(items,selection,false);
+      } else if(running) {
+        html=hero('Event round controls','No scheduled events','Create a plan in the Event desk to run your first round.',
+          button('events','Open event desk','ops-primary'),photo)+tv;
       } else {
         const planning=empty(photo,events.length>0);
         html=airing?tv+planning:planning+tv;
       }
-      body.innerHTML=html+(!history?fieldTools(links):'');
+      if(view==='events'&&links.briefing)html+='<div class="ops-actions"><a class="ops-btn" href="'+e(links.briefing)+
+        '" target="_blank" rel="noopener noreferrer">Rotation &amp; briefings</a></div>';
+      body.innerHTML=html;
       tick();
     }
+    if(view!==shownView){shownView=view;onViewChange?.(view);}
   }
   function focusTop() {
     const target=body.querySelector('h2');
@@ -323,7 +353,7 @@ export function mountOperationSeries(root,{view='events',request,links={}}) {
       const response=await request(command,controller.signal);
       if(!current()||pending!==controller)return;
       if(!Array.isArray(response?.events)||!Number.isFinite(Date.parse(response.serverNow))||
-          (command&&response.changedId!==command.id))throw Error('Invalid event response.');
+          (command&&(response.changedId!==command.id||!response.events.some(x=>x.id===command.id))))throw Error('Invalid event response.');
       delta=Date.parse(response.serverNow)-Date.now();
       if(quiet&&(draft||review))return;
       const changed=events.length!==response.events.length||response.events.some(x=>!events.some(v=>v.id===x.id&&v.revision===x.revision&&v.onAir===x.onAir));
@@ -335,8 +365,8 @@ export function mountOperationSeries(root,{view='events',request,links={}}) {
       if(command&&!broadcast) {
         clearDraft();
         selection=response.changedId;
-        view=event()&&isHistory(event())?'history':'events';
-      } else if(quiet&&live()&&!activeTab()&&event()?.status!=='planned')selection=live().id;
+        view=isHistory(event())?'history':event().status==='live'?'rounds':'events';
+      } else if(quiet&&live()&&view!=='history'&&event()?.status!=='planned')selection=live().id;
       const notice=broadcast&&(events.some(x=>x.id===command.id&&x.onAir===true)
         ?(command.mode==='replay'?'Intro replay requested.':'TV is on air.'):'This event is off air.');
       message(notice||(command?'Saved.':quiet?'Updated from another staff device.':''));
@@ -445,10 +475,13 @@ export function mountOperationSeries(root,{view='events',request,links={}}) {
     else if(op==='discard'&&!dirty){clearDraft();message('');draw();}
     else if(['activate','deactivate','cancel','restore','finish','reopen','result','correct','remove','discard','template'].includes(op))ask(op,index,value);
     else if(['up','down','add-round'].includes(op))adjust(op,index);
-    else if(['start','pause','resume'].includes(op))write(op,{index});
+    else if(['break','briefing','start','pause','resume'].includes(op))write(op,{index});
     else if(op==='open'){selection=id;message('');draw();focusTop();}
-    else if(op==='events'||op==='history'){
-      view=op;selection=null;message('');draw();if(!loaded)void sync();
+    else if(Object.prototype.hasOwnProperty.call(views,op)){
+      if(op==='history'||view==='history')selection=null;
+      view=op;message('');draw();if(!loaded)void sync();
+      if(!target.classList.contains('ops-tab'))focusTop();
+      else find('[aria-pressed="true"]')?.focus({preventScroll:true});
     }
   }
   function stopDialog(evt){evt.preventDefault();dismiss();}

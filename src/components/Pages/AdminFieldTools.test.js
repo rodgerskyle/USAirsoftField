@@ -278,9 +278,10 @@ test('opens history after staff unlock, switches views and unmounts the event de
   expect(screen.getByRole('heading', { name: 'USAW Operation Series' })).toBeVisible();
   const history = mountOperationSeries.mock.calls[0][1];
   expect(history.view).toBe('history');
+  expect(history.links).not.toHaveProperty('rounds');
   expect(history.links).toMatchObject({
-    rounds: '/admin/field/rounds', briefing: '/admin/field/mission-tools',
-    hivefall: 'https://app.usairsoftfield.com/#staff/tool/hivefall',
+    briefing: '/admin/field/mission-tools',
+    hivefall: 'https://app.usairsoftfield.com/#staff-operation-series/hivefall',
     tv: '/barracks-tv', hivefallTV: '/barracks-tv?event=hivefall',
   });
   const { signal } = new AbortController();
@@ -304,6 +305,59 @@ test('opens history after staff unlock, switches views and unmounts the event de
   }));
   expect(cleanup).toHaveBeenCalledTimes(2);
   expect(screen.getByRole('heading', { name: 'Unlock field tools' })).toBeVisible();
+});
+
+test('the live event desk changes phases without fetching or updating the game day board', async () => {
+  mountOperationSeries.mockImplementation(jest.requireActual('./operation-series').mountOperationSeries);
+  const endpoint = 'https://app.usairsoftfield.com/api/operation-series';
+  const serverNow = new Date().toISOString();
+  const round = { title: 'Opening sector', minutes: 25, points: 1, briefing: 'Referee notes' };
+  const live = { id: 'event-1', date: '2027-01-16', title: 'Winter operation', status: 'live', revision: 3, rounds: [round] };
+  const briefing = { ...live, revision: 4, rounds: [{ ...round, briefingActive: true }] };
+  fetch.mockResolvedValueOnce(reply({ isStaff: true, expiresAt: expiry() }))
+    .mockResolvedValueOnce(reply({ serverNow, events: [live] }))
+    .mockResolvedValueOnce(reply({ serverNow, changedId: live.id, events: [briefing] }));
+  openCheckIn(admin, { path: '/admin/field/operations' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Open event round controls' }));
+  expect(screen.getByRole('button', { name: 'Start 5-minute break' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Start briefing' }));
+  await screen.findByText('Briefing', { selector: '[data-ops-state]' });
+  expect(screen.getByRole('timer')).toHaveTextContent('25:00');
+  expect(mountOperationSeries).toHaveBeenCalledTimes(1);
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([sessionEndpoint, endpoint, endpoint]);
+  expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual({ id: live.id, revision: 3, action: 'briefing', index: 0 });
+});
+
+test('keeps event rounds on the series desk and limits the MVP award to its Hivefall view', async () => {
+  const cleanup = jest.fn();
+  mountOperationSeries.mockImplementation((root, { view, onViewChange }) => {
+    onViewChange(view);
+    return cleanup;
+  });
+  fetch.mockResolvedValueOnce(reply({ isStaff: true, expiresAt: expiry() }))
+    .mockResolvedValueOnce(reply({ games: [] }));
+  openCheckIn(admin, { path: '/admin/field/operations?view=rounds' });
+  await waitFor(() => expect(mountOperationSeries).toHaveBeenCalledTimes(1));
+  const rounds = mountOperationSeries.mock.calls[0][1];
+  expect(rounds.view).toBe('rounds');
+  expect(screen.queryByRole('region', { name: 'Hivefall awards' })).toBeNull();
+  act(() => rounds.onViewChange('hivefall'));
+  fireEvent.click(screen.getByRole('button', { name: 'All tools' }));
+  expect(screen.getByRole('link', { name: 'Hivefall controls' })).toHaveAttribute('aria-current', 'page');
+  fireEvent.click(screen.getByRole('button', { name: 'Award Heart of the Hive MVP' }));
+  await screen.findByText(/Finish a game with a captured lineup/);
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([sessionEndpoint, 'https://app.usairsoftfield.com/api/hivefall/awards']);
+  act(() => rounds.onViewChange('rounds'));
+  expect(screen.queryByRole('region', { name: 'Hivefall awards' })).toBeNull();
+  expect(mountOperationSeries).toHaveBeenCalledTimes(1);
+  expect(cleanup).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'All tools' }));
+  expect(screen.getByRole('link', { name: 'Event round controls' })).toHaveAttribute('aria-current', 'page');
+  fireEvent.click(screen.getByRole('link', { name: 'Hivefall controls' }));
+  expect(cleanup).toHaveBeenCalledTimes(1);
+  expect(mountOperationSeries.mock.calls[1][1].view).toBe('hivefall');
+  expect(screen.getByRole('region', { name: 'Hivefall awards' })).toBeVisible();
 });
 
 test.each([

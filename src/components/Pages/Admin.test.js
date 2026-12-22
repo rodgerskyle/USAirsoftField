@@ -94,9 +94,10 @@ test('has a dedicated Operation Series section separate from regular game day', 
   const series = within(screen.getByRole('region', { name: 'USAW Operation Series' }));
   for (const [name, url] of [
     ['Event desk', '/admin/field/operations'],
+    ['Event round controls', '/admin/field/operations?view=rounds'],
     ['Series history', '/admin/field/operations?view=history'],
     ['Operation Series TV', 'https://app.usairsoftfield.com/operation-series-tv.html'],
-    ['Operation Hivefall', 'https://app.usairsoftfield.com/#staff/tool/hivefall'],
+    ['Hivefall controls', '/admin/field/operations?view=hivefall'],
     ['Hivefall TV', '/barracks-tv?event=hivefall'],
   ]) {
     const link = series.getByRole('link', { name });
