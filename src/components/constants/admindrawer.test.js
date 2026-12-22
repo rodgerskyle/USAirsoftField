@@ -137,7 +137,6 @@ test('opens Companion tools in a separate tab from the staff menu', () => {
   fireEvent.click(screen.getByRole('button', { name: 'All tools' }));
   for (const [name, path] of [
     ['Operation Series TV', '/operation-series-tv.html'],
-    ['Operation Hivefall', '/#staff/tool/hivefall'],
     ['Skirmesh Equipment', '/index.html#staff-skirmesh'],
   ]) {
     const link = screen.getByRole('link', { name });
@@ -146,6 +145,8 @@ test('opens Companion tools in a separate tab from the staff menu', () => {
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   }
   expect(screen.getByRole('link', { name: 'Event desk' })).toHaveAttribute('aria-current', 'page');
+  expect(screen.getByRole('link', { name: 'Event round controls' })).toHaveAttribute('href', '/admin/field/operations?view=rounds');
+  expect(screen.getByRole('link', { name: 'Hivefall controls' })).toHaveAttribute('href', '/admin/field/operations?view=hivefall');
 });
 
 test('hides Operation Series TV on the static waiver kiosk', () => {
