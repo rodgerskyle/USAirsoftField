@@ -1,5 +1,9 @@
 // Shared staff workspace for Field Companion and the main website. All durable
 // state, including the timer, comes from the authenticated event service.
+import { SKIRMESH_ROUND_MISSIONS } from './skirmesh-round-rules.js';
+const skirmeshMode=r=>SKIRMESH_ROUND_MISSIONS.find(m=>m.id===r.modeId||
+  (!r.modeId&&[m.name.toLowerCase(),m.id].includes(r.title.trim().toLowerCase())));
+const playerOutcome={camo:'Camo wins',solid:'Solid wins',both_win:'Both teams win',both_loss:'Both teams lose'};
 const sides = {camo:'Camo',solid:'Solid',draw:'Draw',skip:'Skipped'};
 const phases = {planned:'Planned',live:'Live',finished:'Final',cancelled:'Cancelled'};
 const views = {events:'Event desk',rounds:'Event round controls',hivefall:'Hivefall controls',history:'Series history'};
@@ -20,7 +24,7 @@ const templates = {
 };
 function planOf(item) {
   const {title,date,notes}=item;
-  return {title,date,notes,rounds:item.rounds.map(({title,minutes,points,briefing})=>({title,minutes,points,briefing}))};
+  return {title,date,notes,rounds:item.rounds.map(({title,minutes,points,briefing,modeId})=>({title,minutes,points,briefing,modeId}))};
 }
 function tally(item) {
   const totals={camo:0,solid:0};
@@ -92,10 +96,12 @@ function historyScreen(events,photo) {
 }
 function roundList(item,current,controls=false) {
   return '<section class="ops-block"><h3>Round order</h3><ol class="ops-rows">'+item.rounds.map((r,i)=>{
-    const actions=controls && item.status==='live' && r.result?button('correct','Correct','ops-link',indexAttr(i)+' aria-label="Correct result for round '+(i+1)+'"'):'';
+    const actions=controls && item.status==='live' && r.result && !r.playerResult?button('correct','Correct','ops-link',indexAttr(i)+' aria-label="Correct result for round '+(i+1)+'"'):'';
     const now=i===current && item.status==='live';
     return '<li '+(now?'aria-current="step"':'')+'><span class="ops-number">'+two(i+1)+'</span><div class="ops-line">'+
       '<strong>'+e(r.title)+'</strong><small>'+r.minutes+' min · '+pts(r.points)+'</small>'+
+      (skirmeshMode(r)?'<small>Skirmesh · '+e(skirmeshMode(r).name)+'</small>':'')+
+      (r.playerResult&&r.credit?'<small>'+playerOutcome[r.playerResult]+' · '+r.credit.saved+' of '+(r.credit.camo+r.credit.solid)+' player records saved</small>':'')+
       (r.briefing?'<details><summary>Briefing</summary>'+notes(r.briefing)+'</details>':'')+'</div>'+
       '<div class="ops-outcome">'+(r.result?'<b data-side="'+r.result+'">'+sides[r.result]+'</b>':now?'<b>'+(r.startedAt?'Current':'Next')+'</b>':'')+actions+'</div></li>';
   }).join('')+'</ol></section>';
@@ -103,6 +109,26 @@ function roundList(item,current,controls=false) {
 function resultOptions(index,correcting=false) {
   return group(...['camo','solid','draw','skip'].map(side=>button(correcting?'change':'result',side==='skip'?'Skip round':side==='draw'?'Draw':sides[side]+' wins',
     side==='skip'?'ops-link':'ops-'+side,indexAttr(index)+' data-value="'+side+'"')));
+}
+function lineup(round,index) {
+  const stats=round.credit;
+  if(!stats)return '<p class="ops-alert">No lineup was captured for this round. Only the series score will change.</p>';
+  const rows=(players,op,label)=>players.map(p=>'<li><span>'+e(p.displayName)+' · '+sides[p.side]+(p.member?'':' · Guest')+'</span>'+
+    button(op,label,'ops-link',indexAttr(index)+' data-value="'+e(p.playerId)+'" aria-label="'+label+' '+e(p.displayName)+'"')+'</li>').join('');
+  return '<details class="ops-lineup ops-rule"><summary>Review lineup · '+unit(stats.camo+stats.solid,'member')+' · '+unit(stats.guests,'guest')+'</summary>'+
+    '<p>Camo '+stats.camo+' · Solid '+stats.solid+' members. Remove anyone sitting out. Add late arrivals after check-in.</p>'+
+    '<ul class="ops-list">'+rows(round.players||[],'exclude','Sit out')+'</ul>'+
+    (round.candidates?.length?'<h4>Checked in, outside this lineup</h4><ul class="ops-list">'+rows(round.candidates,'include','Add')+'</ul>':'')+'</details>';
+}
+function pendingCredits(item) {
+  const pending=item.rounds.map((r,i)=>{
+    const stats=r.credit;
+    if(!r.playerResult||!stats?.remaining)return '';
+    const errors=stats.failures.map(f=>'<li>'+e(f.displayName)+' · '+e(f.error)+'</li>').join('');
+    return '<div><h4>Round '+(i+1)+' · '+e(r.title)+'</h4><p>'+stats.saved+' saved · '+stats.remaining+' pending</p>'+
+      (errors?'<ul>'+errors+'</ul>':'')+button('credit','Resume player credits','',indexAttr(i))+'</div>';
+  }).join('');
+  return pending?'<section class="ops-block ops-alert"><h3>Player credits pending</h3>'+pending+'</section>':'';
 }
 function activeRound(item,index) {
   if(index<0) {
@@ -112,16 +138,19 @@ function activeRound(item,index) {
       group(...['camo','solid','draw'].map(side=>button('finish',side==='draw'?'Draw':sides[side]+' wins','ops-'+side,'data-value="'+side+'"')))+'</section>';
   }
   const r=item.rounds[index],paused=r.pausedSeconds!=null, started=!!r.startedAt;
-  const briefing=r.briefing?'<div class="ops-brief"><h4>Referee briefing · Staff only</h4>'+notes(r.briefing)+'</div>':'';
+  const mission=skirmeshMode(r);
+  const briefing=(r.briefing?'<div class="ops-brief"><h4>Referee briefing · Staff only</h4>'+notes(r.briefing)+'</div>':'')+
+    (mission?'<div class="ops-brief"><h4>Skirmesh · '+e(mission.name)+'</h4><p>'+e(mission.mission)+'</p>'+
+      '<small>Run '+e(mission.name)+' in Skirmesh. Only verified actions count. Review the finished report below for daily and weekly goals.</small></div>':'');
   const prepare=group(button('break','Start 5-minute break','',indexAttr(index)),
     r.briefingActive?'':button('briefing','Start briefing','',indexAttr(index)),
     button('start','Start round','ops-primary',indexAttr(index)))+
-    '<div class="ops-flex"><small>Only staff can start the round.</small>'+
+    '<div class="ops-flex"><small>Starting captures the checked-in lineup.</small>'+
     button('result','Skip round','ops-link',indexAttr(index)+' data-value="skip"')+'</div>';
   return '<section class="ops-block ops-run" aria-label="Run the event round"><div class="ops-flex"><div><div class="ops-label">Round '+(index+1)+' of '+item.rounds.length+' · '+r.minutes+' min · '+pts(r.points)+'</div><h3>'+
     e(r.title)+'</h3></div><div class="ops-clock"><strong data-ops-clock role="timer">'+clock(r.minutes*60)+'</strong><span data-ops-state></span></div></div>'+
     briefing+(started?group(button(paused?'resume':'pause',paused?'Resume clock':'Pause clock','ops-primary',indexAttr(index)))+
-      '<div class="ops-rule"><h4>End round and record result</h4>'+resultOptions(index)+'</div>':prepare)+'</section>';
+      lineup(r,index)+'<div class="ops-rule"><h4>End round and record result</h4>'+resultOptions(index)+'</div>':prepare)+'</section>';
 }
 function eventControls(item,otherLive,tv) {
   const live=item.status==='live',index=item.rounds.findIndex(r=>!r.result);
@@ -131,9 +160,9 @@ function eventControls(item,otherLive,tv) {
     group(button('activate','Activate event','ops-primary'),button('events','Review plan'));
   return '<header class="ops-flex ops-match"><div><div class="ops-label">'+phases[item.status]+' · '+eventDate(item)+'</div><h2>'+e(item.title)+'</h2></div>'+
     '<span class="ops-air" data-on-air="'+!!item.onAir+'">'+(item.onAir?'Series TV on air':'Series TV off')+'</span></header>'+
-    (live?activeRound(item,index)+scoreStrip(tally(item)):'<section class="ops-block">'+ready+'</section>')+
+    pendingCredits(item)+(live?activeRound(item,index)+scoreStrip(tally(item)):'<section class="ops-block">'+ready+'</section>')+
     tv+(item.notes?'<details class="ops-block"><summary>Event notes</summary>'+notes(item.notes)+'</details>':'')+
-    roundList(item,index,true)+'<small>The event clock and points are separate from game day rounds, player records and MVP voting.</small>';
+    roundList(item,index,true)+'<small>Each confirmed round counts once for members in its lineup. The overall event result adds no extra game.</small>';
 }
 function detail(item,otherLive,photo,tv) {
   const planned=item.status==='planned',live=item.status==='live',completed=item.status==='finished';
@@ -149,7 +178,7 @@ function detail(item,otherLive,photo,tv) {
   return hero(phases[item.status]+'  /  '+eventDate(item),item.title,outcome+unit(n,'round')+' · '+total+' min of play',
     planned&&!otherLive?button('activate','Activate event','ops-primary'):live?button('rounds','Open event round controls','ops-primary'):'',photo)+
     (otherLive&&(planned||completed)?'<p class="ops-alert">Finish '+e(otherLive.title)+' before '+(planned?'activating':'reopening')+' this event.</p>':'')+
-    (live||completed?scoreStrip(tally(item)):'')+tv+
+    pendingCredits(item)+(live||completed?scoreStrip(tally(item)):'')+tv+
     (item.notes?'<details class="ops-block" '+(planned?'open':'')+'><summary>Event notes</summary>'+notes(item.notes)+'</details>':'')+
     group(...actions)+roundList(item,index);
 }
@@ -159,6 +188,9 @@ function editor(plan,editing,conflicted) {
     '<div class="ops-fields"><label>Round name<input name="roundTitle" required maxlength="80" value="'+e(r.title)+'"></label>'+
     '<label>Minutes<input type="number" name="minutes" min="1" max="180" required inputmode="numeric" value="'+e(r.minutes)+'"></label>'+
     '<label>Points<input type="number" name="points" min="0" max="99" required inputmode="numeric" value="'+e(r.points)+'"></label></div>'+
+    '<label>Skirmesh mode<select name="modeId"><option value="">Detect from round name</option>'+
+    SKIRMESH_ROUND_MISSIONS.map(m=>'<option value="'+m.id+'" '+(r.modeId===m.id?'selected':'')+'>'+e(m.name)+'</option>').join('')+
+    '</select><small>For a custom event title, choose the game you’ll run in Skirmesh.</small></label>'+
     '<div class="ops-adjust"><details '+(r.briefing?'open':'')+'><summary>Referee briefing</summary><textarea name="briefing" rows="2" aria-label="Briefing for round '+(i+1)+'" maxlength="600">'+e(r.briefing)+'</textarea></details>'+
     group(...[['up','Move up',i===0],['down','Move down',i===plan.rounds.length-1],['remove','Remove',plan.rounds.length===1]].map(([action,label,disabled])=>
       button(action,label,'ops-link',indexAttr(i)+' aria-label="'+label+' round '+(i+1)+'"'+(disabled?' disabled':''))))+'</div></fieldset>').join('');
@@ -178,6 +210,7 @@ function readPlan(form) {
   return {title:value(form,'title'),date:value(form,'date'),notes:value(form,'notes'),
     rounds:Array.from(form.querySelectorAll('[data-round]'),r=>({
       title:value(r,'roundTitle'),minutes:number(r,'minutes'),points:number(r,'points'),briefing:value(r,'briefing'),
+      ...(value(r,'modeId')?{modeId:value(r,'modeId')}:{}),
     }))};
 }
 function updateTotal(form) {
@@ -206,7 +239,16 @@ function confirmCopy(item,action,index,value) {
     case 'change': {
       const result=value==='draw'?'Draw':value==='skip'?'Skip round':sides[value]+' wins';
       const affected=(value==='camo'||value==='solid')?sides[value]+' receives '+unit(round.points,'point')+'.':'Neither team receives points.';
-      return [result+'?', 'Round '+(index+1)+' · '+round.title+'. '+(action==='change'?'Replaces the previous result. ':'')+affected,action==='change'?'Save correction':value==='skip'?'Skip round':'Save result'];
+      const stats=round.credit;
+      const records=action==='change'?' This changes only the event scoreboard.':
+        value==='skip'?' No games, wins or losses will be recorded.':
+        stats && stats.camo+stats.solid?
+          ' Save one game for each of '+(stats.camo+stats.solid)+' members (Camo '+stats.camo+', Solid '+stats.solid+'). '+
+          (value==='draw'?'Choose the player result below. The event stays a draw.':sides[value]+' players win and '+sides[value==='camo'?'solid':'camo']+' players lose.')+
+          ' Confirming locks this round’s player results.':
+          ' No members are in this lineup. Only the event score will change.';
+      return [result+'?', 'Round '+(index+1)+' · '+round.title+'. '+(action==='change'?'Replaces the previous result. ':'')+affected+records,
+        action==='change'?'Save correction':value==='skip'?'Skip round':'Save result'];
     }
     case 'remove':return ['Remove round '+(index+1)+'?','This removes it from the plan you’re editing.','Remove round'];
     case 'discard':return ['Discard changes?','Your unsaved edits will be lost.','Discard edits'];
@@ -307,8 +349,12 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
     if(!review)returnFocus=document.activeElement;
     review={action,index,value,target};
     const [title,text,ok]=confirmCopy(target,action,index,value);
-    dialog.innerHTML='<h3>'+e(title)+'</h3><p>'+e(text)+'</p>'+(ok?'':resultOptions(index,true))+
+    const draw=action==='result'&&value==='draw'&&target.rounds[index]?.gameId;
+    const choice=draw?'<label>Player records<select data-draw-credit><option value="">Choose a result</option>'+
+      '<option value="both_win">Both teams win</option><option value="both_loss">Both teams lose</option></select></label>':'';
+    dialog.innerHTML='<h3>'+e(title)+'</h3><p>'+e(text)+'</p>'+choice+(ok?'':resultOptions(index,true))+
       group(button('dismiss','Go back'),ok?button('confirm',ok,'ops-primary'):'');
+    if(draw)dialog.querySelector('[data-op="confirm"]').disabled=true;
     if(!dialog.open) {
       if(typeof dialog.showModal==='function')dialog.showModal();
       else dialog.setAttribute('open','');
@@ -346,9 +392,12 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
     if(disposed || blocked || pending || (quiet&&(document.hidden||draft||review)))return;
     const controller=new AbortController();
     pending=controller;
-    const timeout=setTimeout(()=>controller.abort(),18000);
-    if(!quiet){enable(false);message(command?'Saving…':'Loading events…');}
-    let stale=false;
+    const posting=command?.action==='credit',scoring=posting||command?.action==='result';
+    const earlier=posting?event()?.rounds[command.index]?.credit:null;
+    const untried=stats=>stats?stats.remaining-stats.failed:0;
+    const timeout=setTimeout(()=>controller.abort(),scoring?60000:18000);
+    if(!quiet){enable(false);message(posting?'Saving player records · '+earlier.saved+' saved, '+earlier.remaining+' pending…':command?'Saving…':'Loading events…');}
+    let stale=false,more=false;
     try {
       const response=await request(command,controller.signal);
       if(!current()||pending!==controller)return;
@@ -356,7 +405,8 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
           (command&&(response.changedId!==command.id||!response.events.some(x=>x.id===command.id))))throw Error('Invalid event response.');
       delta=Date.parse(response.serverNow)-Date.now();
       if(quiet&&(draft||review))return;
-      const changed=events.length!==response.events.length||response.events.some(x=>!events.some(v=>v.id===x.id&&v.revision===x.revision&&v.onAir===x.onAir));
+      const changed=events.length!==response.events.length||response.events.some(x=>!events.some(v=>v.id===x.id&&v.revision===x.revision&&
+        v.onAir===x.onAir&&JSON.stringify(v.rounds)===JSON.stringify(x.rounds)));
       events=response.events;
       loaded=true;
       if(quiet&&!changed){tick();if(feedback.dataset.delayed)message('');delete feedback.dataset.delayed;return;}
@@ -369,14 +419,24 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
       } else if(quiet&&live()&&view!=='history'&&event()?.status!=='planned')selection=live().id;
       const notice=broadcast&&(events.some(x=>x.id===command.id&&x.onAir===true)
         ?(command.mode==='replay'?'Intro replay requested.':'TV is on air.'):'This event is off air.');
-      message(notice||(command?'Saved.':quiet?'Updated from another staff device.':''));
+      const playerResult=scoring&&event()?.rounds[command.index];
+      const stats=playerResult?.credit;
+      const updating=command?.action==='include'||command?.action==='exclude';
+      if(playerResult?.playerResult && stats){
+        more=untried(stats)>0&&(!posting||untried(stats)<untried(earlier));
+        message(stats.remaining?'Round saved. '+stats.saved+' player records saved, '+stats.remaining+' pending.':
+          'Round saved. '+unit(stats.saved,'player record')+' saved.',!more&&stats.remaining>0);
+      } else message(notice||(updating?'Lineup updated.':command?'Saved.':quiet?'Updated from another staff device.':''));
       draw();
-      if(broadcast) {
+      if(updating&&find('.ops-lineup')) {
+        find('.ops-lineup').open=true;
+        find('.ops-lineup').scrollIntoView?.({block:'nearest'});
+      } else if(broadcast) {
         enable(true);
         const target=find('.ops-broadcast h3')||feedback;
         target.tabIndex=-1;
         target.focus();
-      } else if(command)focusTop();
+      } else if(command&&!posting)focusTop();
     } catch(error) {
       if(!current()||pending!==controller)return;
       if([401,403].includes(error.status)) {
@@ -392,7 +452,8 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
         message('The saved event changed. Your edits are still here. Cancel to reload the saved version or save this as a separate plan.',true);
         const submit=find('[type="submit"]');
         submit.textContent='Save as separate plan';
-      } else message(error.status?error.message:'Could not confirm the change. Check your connection and refresh the event desk.',true);
+      } else if(posting)message('The round result is saved. Refresh to check progress, then resume pending player credits.',true);
+      else message(error.status?error.message:'Could not confirm the change. Check your connection and refresh the event desk.',true);
       feedback.scrollIntoView?.({block:'nearest'});
     } finally {
       clearTimeout(timeout);
@@ -401,7 +462,9 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
         if(!disposed)enable(true);
       }
     }
-    if(stale&&current()) {
+    if(more&&current()&&!blocked){
+      write('credit',{index:command.index});
+    } else if(stale&&current()) {
       await sync();
       if(current()&&!blocked&&!feedback.classList.contains('ops-error'))message('The event changed. Review the latest event before trying again.',true);
     }
@@ -412,12 +475,15 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
   }
   function commitReview() {
     const {action,index,value,target}=review;
+    const decision=dialog.querySelector('[data-draw-credit]');
+    if(decision&&!decision.value)return;
+    const drawCredit=decision?.value;
     dismiss();
     if(action==='remove')adjust(action,index);
     else if(action==='discard'){clearDraft();message('');draw();void sync();}
     else if(action==='template')openPlan(templates[value]());
     else if(action==='broadcast')void sync({action,id:target.id,revision:target.revision,mode:value});
-    else if(action==='result'||action==='change')write(action==='change'?'correct':'result',{index,result:value});
+    else if(action==='result'||action==='change')write(action==='change'?'correct':'result',{index,result:value,...(drawCredit?{drawCredit}:{})});
     else if(action==='finish')write(action,{winner:value});
     else write(action);
   }
@@ -440,6 +506,10 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
     void sync({action:revision?'edit':'create',id,...(revision?{revision}:{}),...plan});
   }
   function change(evt) {
+    if(evt.target.matches('[data-draw-credit]')) {
+      dialog.querySelector('[data-op="confirm"]').disabled=!evt.target.value;
+      return;
+    }
     if(!evt.target.matches('[data-event]')||review)return;
     if(pending){
       if(shell.getAttribute('aria-busy')==='true'){evt.target.value=selection;return;}
@@ -469,6 +539,8 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
       if(source)ask(op,index,value,source);
     }
     else if(op==='refresh')void sync();
+    else if(op==='credit')write('credit',{index});
+    else if(op==='include'||op==='exclude')write(op,{index,playerId:value});
     else if(op==='edit')openPlan(planOf(item),item.id,item.revision);
     else if(op==='copy')openPlan({...planOf(item),date:''});
     else if(op==='template'&&!dirty)openPlan(templates[value]());
