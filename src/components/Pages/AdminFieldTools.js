@@ -14,6 +14,7 @@ import AdminFieldGroups from './AdminFieldGroups';
 import AdminFieldRounds from './AdminFieldRounds';
 import HivefallMvpAward from './HivefallMvpAward';
 import { mountRoundLineup } from './round-lineup-desk';
+import { mountSkirmeshGames } from './skirmesh-games-desk';
 import AdminFieldMembership from './AdminFieldMembership';
 import AdminFieldReports from './AdminFieldReports';
 import AdminFieldFeedback from './AdminFieldFeedback';
@@ -22,6 +23,19 @@ import AdminAccountUnlock from './AdminAccountUnlock';
 import '../constants/admin.css';
 import './AdminDashboard.css';
 import './AdminFieldTools.css';
+
+function EventSkirmeshReports({ request }) {
+  const root = useRef(null);
+  useEffect(() => {
+    const desk = mountSkirmeshGames(root.current, (body, signal) =>
+      request('/api/skirmesh/games', { method: 'POST', body, signal }));
+    desk.update(true, false);
+    return () => desk.destroy();
+  }, [request]);
+  return <section ref={root} className="field-rounds field-rounds-panel round-run-desk mt-3" aria-label="Event Skirmesh reports">
+    <footer>In Finished games, match the time, mode and players to this event before confirming mission credit.</footer>
+  </section>;
+}
 
 function OperationSeries({ request }) {
   const root = useRef(null);
@@ -55,6 +69,7 @@ function OperationSeries({ request }) {
   }, []);
   return <>
     <div ref={root} />
+    {view === 'rounds' && <EventSkirmeshReports request={request} />}
     {view === 'hivefall' && <section className="field-rounds field-rounds-panel mt-3" aria-label="Hivefall awards">
       <HivefallMvpAward request={request} />
     </section>}

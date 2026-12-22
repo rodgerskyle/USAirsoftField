@@ -84,6 +84,11 @@
 .ops-series .ops-run {border-top:4px solid var(--ops-accent);}
 .ops-series .ops-brief {border-inline-start:3px solid var(--ops-link);padding:.7rem 1rem;background:var(--ops-faint);}
 .ops-series .ops-run .ops-actions .ops-btn {flex:1 1 8rem;}
+.ops-series .ops-lineup summary {min-height:44px;padding:.65rem 0;}
+.ops-series .ops-lineup .ops-list {max-height:19rem;overflow:auto;margin:.55rem 0;}
+.ops-series .ops-lineup li {display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--ops-border);gap:.5rem;}
+.ops-series .ops-lineup .ops-list button {width:auto;flex:none;background:transparent;border-color:transparent;color:var(--ops-link);}
+.ops-series .ops-block.ops-alert ul {padding-left:1.25rem;max-height:12rem;overflow:auto;}
 .ops-series .ops-rule {border-top:1px solid var(--ops-border);padding-top:.85rem;}
 .ops-series .ops-rule h4 {margin-bottom:.7rem;}
 .ops-series .ops-rule .ops-btn:not(.ops-link) {flex:1 1 7rem;}

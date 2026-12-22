@@ -328,6 +328,40 @@ test('the live event desk changes phases without fetching or updating the game d
   expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual({ id: live.id, revision: 3, action: 'briefing', index: 0 });
 });
 
+test('event round controls offer opt-in Skirmesh review and cancel report reads on tab changes', async () => {
+  mountOperationSeries.mockImplementation(jest.requireActual('./operation-series').mountOperationSeries);
+  const endpoint = 'https://app.usairsoftfield.com/api/skirmesh/games';
+  let finish;
+  fetch.mockResolvedValueOnce(reply({ isStaff: true, expiresAt: expiry() }))
+    .mockResolvedValueOnce(reply({ serverNow: new Date().toISOString(), events: [] }))
+    .mockResolvedValueOnce(reply({ live: false, game: null }))
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  openCheckIn(admin, { path: '/admin/field/operations?view=rounds' });
+  await screen.findByText('No scheduled events');
+  const panel = screen.getByText('Skirmesh games & reports').closest('details');
+  expect(panel.open).toBe(false);
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([sessionEndpoint, 'https://app.usairsoftfield.com/api/operation-series']);
+  panel.open = true;
+  fireEvent(panel, new Event('toggle'));
+  await screen.findByText('No game running');
+  expect(fetch).toHaveBeenLastCalledWith(endpoint, expect.objectContaining({
+    method: 'POST', credentials: 'include', cache: 'no-store', body: JSON.stringify({ action: 'live' }),
+    headers: expect.objectContaining({ Authorization: 'Bearer firebase-field-id-token' }),
+  }));
+  fireEvent.click(screen.getByRole('button', { name: 'Saved games' }));
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(4));
+  const pending = fetch.mock.calls[3][1];
+  expect(JSON.parse(pending.body)).toEqual({ action: 'archive' });
+  fireEvent.click(screen.getByRole('button', { name: 'Series history' }));
+  expect(pending.signal.aborted).toBe(true);
+  expect(screen.queryByText('Skirmesh games & reports')).toBeNull();
+  await act(async () => finish(reply({ games: [] })));
+  fireEvent.click(screen.getByRole('button', { name: 'Event round controls' }));
+  expect(screen.getByText('Skirmesh games & reports').closest('details').open).toBe(false);
+  expect(fetch).toHaveBeenCalledTimes(4);
+  expect(mountOperationSeries).toHaveBeenCalledTimes(1);
+});
+
 test('keeps event rounds on the series desk and limits the MVP award to its Hivefall view', async () => {
   const cleanup = jest.fn();
   mountOperationSeries.mockImplementation((root, { view, onViewChange }) => {
