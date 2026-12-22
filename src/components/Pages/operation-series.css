@@ -127,7 +127,34 @@
 .ops-series .ops-review:not([open]) {display:none;}
 .ops-series .ops-review::backdrop {background:#04162bb8;}
 .ops-series .ops-review .ops-actions {justify-content:flex-end;}
+.ops-series .ops-heist,.ops-series .ops-loot {
+  display:flex;align-items:center;flex-wrap:wrap;gap:1rem;min-width:0;
+  padding:1rem 1.15rem;background:linear-gradient(112deg,#081424,#162c47);color:#fff;
+  border-radius:11px;border:1px solid #947441;
+}
+.ops-series .ops-heist img {width:clamp(9rem,25cqi,13rem);max-width:100%;height:auto;}
+.ops-series .ops-heist div:first-of-type {flex:1 1 12rem;}
+.ops-series .ops-heist strong {font-size:1.1rem;display:block;margin-bottom:.2rem;}
+.ops-series .ops-heist small,.ops-series .ops-loot small {color:#d3e5fb;}
+.ops-series .ops-heist a.ops-btn {color:#fff;background:transparent;border-color:#8494aa;}
+.ops-series .ops-heist-hero {gap:1.25rem;background:linear-gradient(112deg,#081424,#162c47);border:1px solid #947441;}
+.ops-series .ops-heist-hero::before {display:none;}
+.ops-series .ops-heist-hero img {position:static;z-index:auto;opacity:1;width:38%;height:auto;object-fit:contain;order:1;margin-left:auto;}
+.ops-series .ops-heist-hero .ops-kicker {color:#ffe09b;}
+.ops-series .ops-heist-hero a.ops-btn {color:white;background:transparent;border-color:#8494aa;}
+.ops-series .ops-btn.ops-gold {color:#171b24;background:#ffd36b;border-color:#d4a746;}
+.ops-series .ops-loot {display:grid;gap:.5rem;}
+.ops-series .ops-loot h4,.ops-series .ops-loot p {font-weight:750;color:#ffe2a1;}
+.ops-series .ops-deposits {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem;}
+.ops-series .ops-deposits fieldset {padding:.5rem .65rem .75rem;}
+.ops-series .ops-deposits fieldset:first-child {border-top:4px solid #e6b716;}
+.ops-series .ops-deposits fieldset:last-child {border-top:4px solid #3381e4;}
+.ops-series .ops-deposits input {font-weight:700;font-variant-numeric:tabular-nums;padding-inline:.5rem;}
+.ops-series input:read-only {background:var(--ops-faint);}
+.ops-series .ops-deposits input:disabled {opacity:.55;}
 @container (max-width:38rem) {
+  .ops-series .ops-heist-hero {display:grid;grid-template-columns:minmax(0,1fr);}
+  .ops-series .ops-heist-hero img {order:0;width:75%;max-width:15rem;margin:0;}
   .ops-series .ops-hero>div {max-width:100%;}
   .ops-series .ops-hero::before {background:linear-gradient(90deg,#0a1f39 8%,rgba(10,31,57,.72));}
   .ops-series .ops-nav .ops-actions {flex:1 0 100%;justify-content:space-between;}
@@ -151,4 +178,21 @@
   .ops-series .ops-outcome {grid-column:2;display:flex;align-items:center;gap:.4rem;}
   .ops-series .ops-score>div {display:grid;}
   .ops-series .ops-flex .ops-btn {max-width:100%;}
+}
+.ops-series .ops-heist .ops-prize-link {display:inline-block;margin-top:.3rem;color:#ffdf8b;text-decoration:underline;text-underline-offset:.18em;font-size:.92rem;font-weight:700;}
+/* A fixed-width drum per decimal place. Only the final value is readable text. */
+.heist-digits {display:inline-flex;align-items:baseline;overflow:hidden;line-height:1;white-space:nowrap;vertical-align:bottom;font-variant-numeric:tabular-nums;}
+.heist-wheel {display:inline-block;position:relative;width:var(--drum-width,.68em);line-height:1;text-align:center;}
+.heist-wheel[data-run]::before {content:attr(data-run);position:absolute;bottom:100%;left:0;right:0;line-height:1;white-space:pre;}
+@keyframes heist-bank {from {transform:translateY(var(--travel));} to {transform:translateY(0);}}
+@media (prefers-reduced-motion:no-preference) {
+  .heist-wheel[data-run] {animation:heist-bank 1.1s cubic-bezier(.18,.5,.24,1) var(--delay) both;}
+}
+.ops-series .ops-tills {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem;}
+.ops-series .ops-tills>div {display:grid;gap:.3rem;background:#060e1c;border-left:3px solid #ffcf54;padding:.6rem;color:#ffda82;}
+.ops-series .ops-tills>div+div {border-color:#75c9ff;color:#9ad6ff;}
+.ops-series .ops-tills b {display:block;font-size:clamp(.94rem,3.9cqi,1.6rem);color:white;}
+.ops-series .ops-deposits [data-sum] {display:block;margin-top:.5rem;font-variant-numeric:tabular-nums;}
+@container (max-width:25rem) {
+  .ops-series .ops-tills,.ops-series .ops-deposits {grid-template-columns:1fr;}
 }
