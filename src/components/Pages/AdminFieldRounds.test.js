@@ -34,12 +34,10 @@ test('starts a staff-controlled round against its revision and reloads the offic
         return { ok: true, gameId: game.id };
     } });
     render(<AdminFieldRounds request={request} />);
-    expect(await screen.findByRole('link', { name: 'Hivefall sectors & winner controls' })).toHaveAttribute('href', 'https://app.usairsoftfield.com/#staff/tool/hivefall');
-    expect(screen.getByRole('link', { name: 'Open Barracks TV' })).toHaveAttribute('href', '/barracks-tv');
-    const eventTV = screen.getByRole('link', { name: 'Open Hivefall TV' });
-    expect(eventTV).toHaveAttribute('href', '/barracks-tv?event=hivefall');
-    expect(eventTV).toHaveAttribute('target', '_blank');
-    expect(eventTV).toHaveAccessibleDescription(/skips the sector board/);
+    expect(await screen.findByRole('link', { name: 'Open Barracks TV' })).toHaveAttribute('href', '/barracks-tv');
+    expect(screen.getByRole('link', { name: 'Preview TV effects' })).toHaveAttribute('href', '/barracks-tv?preview=effects');
+    expect(screen.queryByRole('link', { name: /Hivefall|Operation Series|Event round controls/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Heart of the Hive/i })).toBeNull();
     fireEvent.click(await screen.findByRole('button', { name: 'Start now' }));
 
     await screen.findByRole('button', { name: 'End round' });

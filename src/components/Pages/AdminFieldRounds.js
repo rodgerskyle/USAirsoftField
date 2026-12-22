@@ -7,7 +7,6 @@ import { FieldPinPicker, readMapPins, roundPinLocation } from './FieldRoundMap';
 import { RoundBriefingEditor } from './RoundBriefing';
 import { fieldStaffPaths } from '../constants/fieldStaffApi';
 import FieldSectionLinks from './FieldSectionLinks';
-import HivefallMvpAward from './HivefallMvpAward';
 import GameDayServiceTimes from './GameDayServiceTimes';
 import { mountRoundConsole, roundConsoleNotice } from './round-console';
 import './FieldRounds.css';
@@ -600,15 +599,10 @@ export default function AdminFieldRounds({ request }) {
                     <div className="field-rounds-card-header">
                         <h2 id="field-rounds-current" tabIndex={-1}>Current and scheduled rounds</h2>
                         <div className="field-rounds-actions">
-                            <a className="btn btn-outline-primary" href="https://app.usairsoftfield.com/#staff/tool/hivefall" target="_blank" rel="noreferrer">Hivefall sectors &amp; winner controls</a>
                             <a className="btn btn-outline-secondary" href={fieldStaffPaths.tv} target="_blank" rel="noreferrer">Open Barracks TV</a>
-                            <a className="btn btn-outline-primary" href={fieldStaffPaths.tv + '?event=hivefall'} target="_blank"
-                                rel="noopener noreferrer" aria-describedby="hivefall-tv-note">Open Hivefall TV</a>
                             <a className="btn btn-outline-secondary" href={fieldStaffPaths.tv + "?preview=effects"} target="_blank" rel="noopener noreferrer">Preview TV effects</a>
                         </div>
                     </div>
-                    <p id="hivefall-tv-note">Hivefall TV keeps the regular Barracks TV features and skips the sector board on this screen.</p>
-                    {board.isStaff && <HivefallMvpAward request={request} disabled={disabled} />}
                     {(rounds.active.length > 0 || rounds.upcoming.length > 0) &&
                         <p>Leave Barracks TV open on the display. Choose a round’s briefing map below to present from this device.</p>}
                     {!rounds.active.length && !rounds.upcoming.length && <p>No rounds are scheduled in the next seven days.</p>}

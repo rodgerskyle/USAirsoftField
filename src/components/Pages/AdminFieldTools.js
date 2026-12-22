@@ -1,5 +1,5 @@
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 
 import { withFirebase } from '../Firebase';
@@ -12,6 +12,7 @@ import './operation-series.css';
 import AdminFieldCheckIn from './AdminFieldCheckIn';
 import AdminFieldGroups from './AdminFieldGroups';
 import AdminFieldRounds from './AdminFieldRounds';
+import HivefallMvpAward from './HivefallMvpAward';
 import { mountRoundLineup } from './round-lineup-desk';
 import AdminFieldMembership from './AdminFieldMembership';
 import AdminFieldReports from './AdminFieldReports';
@@ -24,19 +25,40 @@ import './AdminFieldTools.css';
 
 function OperationSeries({ request }) {
   const root = useRef(null);
+  const desk = useRef(null);
+  const navigate = useNavigate();
   const { search } = useLocation();
-  const view = new URLSearchParams(search).get('view') === 'history' ? 'history' : 'events';
+  const query = new URLSearchParams(search).get('view');
+  const view = ['rounds', 'history', 'hivefall'].includes(query) ? query : 'events';
   useEffect(() => {
-    const destroy = mountOperationSeries(root.current, {
+    // Keep the selected event and its clock mounted when a desk tab updates the URL.
+    if (desk.current?.view === view && desk.current.request === request) return;
+    desk.current?.destroy();
+    const active = { view, request };
+    desk.current = active;
+    active.destroy = mountOperationSeries(root.current, {
       view,
+      onViewChange(next) {
+        if (desk.current !== active || active.view === next) return;
+        active.view = next;
+        navigate(fieldStaffPaths.operations + (next === 'events' ? '' : '?view=' + next), { replace: true });
+      },
       request: (body, signal) => request('/api/operation-series', {
         method: body ? 'POST' : 'GET', body: body || undefined, signal,
       }),
       links: operationLinks,
     });
-    return destroy;
-  }, [request, view]);
-  return <div ref={root} />;
+  }, [navigate, request, view]);
+  useEffect(() => () => {
+    desk.current?.destroy();
+    desk.current = null;
+  }, []);
+  return <>
+    <div ref={root} />
+    {view === 'hivefall' && <section className="field-rounds field-rounds-panel mt-3" aria-label="Hivefall awards">
+      <HivefallMvpAward request={request} />
+    </section>}
+  </>;
 }
 
 function TeamRoundResults({ request }) {
