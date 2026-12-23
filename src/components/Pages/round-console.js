@@ -1,5 +1,6 @@
 import { mountSkirmeshGames } from './skirmesh-games-desk.js';
 import { mountSkirmeshPrep } from './skirmesh-round-prep.js';
+import { isLayoutMode } from './skirmesh-layouts.js';
 import { mountRoundLineup } from './round-lineup-desk.js';
 
 // Shared with the field website's round desk. Both desks submit the displayed revisions.
@@ -18,13 +19,14 @@ export function roundConsoleNotice(body) {
     ? 'Round ended and MVP nominations are open.' : roundConsoleNotices[body.phase];
 }
 
-export function mountRoundConsole(root, { save, timingUrl, requestGames, requestLineup, scoresUrl }) {
+export function mountRoundConsole(root, { save, timingUrl, requestGames, requestLineup, scoresUrl, openBriefing }) {
   const section = document.createElement('section');
   section.className = 'card lg-round-ops field-rounds-panel round-run-desk';
   section.setAttribute('aria-label', 'Run the next round');
   section.innerHTML = `<header class="round-desk-heading"><h2>Run the next round</h2><span class="round-phase" data-phase-label role="status"></span></header>
     <label class="field">Game round<select data-console-round></select></label>
     <p data-console-state role="status"></p>
+    <button type="button" class="btn btn-secondary" data-console-briefing hidden>Skirmesh briefing map</button>
     <div class="round-phase-actions" data-prepare>
       <button type="button" class="btn btn-secondary" data-phase="break">Start 5-minute break</button>
       <button type="button" class="btn btn-secondary" data-phase="briefing">Start briefing on TV</button>
@@ -38,6 +40,7 @@ export function mountRoundConsole(root, { save, timingUrl, requestGames, request
   root.append(section);
   const lineup = requestLineup && mountRoundLineup(root, {request:requestLineup, scoresUrl});
   const picker = section.querySelector('select'), state = section.querySelector('[data-console-state]');
+  const mapButton = section.querySelector('[data-console-briefing]');
   const buttons = Array.from(section.querySelectorAll('[data-phase]'));
   let board, now, disabled, selected, optionsKey, sending = false;
   async function submit(body) {
@@ -53,7 +56,10 @@ export function mountRoundConsole(root, { save, timingUrl, requestGames, request
     section.hidden = !board?.isStaff;
     gameDesk?.update(board?.isStaff, locked || sending);
     lineup?.update(board?.isStaff, locked || sending);
-    if(section.hidden) return skirmesh.clear();
+    if(section.hidden) {
+      mapButton.hidden = true;
+      return skirmesh.clear();
+    }
     const today = day.format(new Date(now));
     const isToday = game => day.format(new Date(game.startsAt)) === today;
     const rounds = (board.games || []).filter(game =>
@@ -81,6 +87,8 @@ export function mountRoundConsole(root, { save, timingUrl, requestGames, request
     }
     if(selected) picker.value = selected.id;
     const hasStarted = selected && started(selected);
+    mapButton.hidden = !openBriefing || !isLayoutMode(selected?.modeId) || (hasStarted && Date.parse(selected.endsAt) <= now);
+    mapButton.disabled = sending || disabled;
     skirmesh.update(board, hasStarted ? null : selected, now, sending || disabled, running, future);
     const openPoll = board.mvpPoll && !board.mvpPoll.closed && Date.parse(board.mvpPoll.closesAt)>now;
     const selectedFinishedVote = board.mvpPastResults?.some(result => result.gameId === selected?.id) ||
@@ -116,6 +124,9 @@ export function mountRoundConsole(root, { save, timingUrl, requestGames, request
     if(state.textContent!==info.join(' ')) state.textContent=info.join(' ');
   }
   picker.addEventListener('change', () => update(board, now, disabled));
+  mapButton.addEventListener('click', () => {
+    if (board?.isStaff && !mapButton.hidden && !mapButton.disabled) openBriefing(selected);
+  });
   section.addEventListener('click',async event=>{
     const button = event.target.closest('button[data-phase]');
     if(!button || button.disabled || sending || disabled || !board?.isStaff) return;

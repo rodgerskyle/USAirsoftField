@@ -1,7 +1,11 @@
 // Shared staff workspace for Field Companion and the main website. All durable
 // state, including the timer, comes from the authenticated event service.
+import { mountBriefingMap } from './round-briefing-map.js';
+import { defaultObjectives, layoutModes, resolveLayoutMode } from './skirmesh-layouts.js';
 import { SKIRMESH_ROUND_MISSIONS } from './skirmesh-round-rules.js';
 import { cashLabel, cashMeters, heistCash } from './heist-cash.js';
+const layoutId=r=>resolveLayoutMode(r.modeId,r.title);
+const playtest=r=>layoutModes.find(mode=>mode.id===layoutId(r));
 const skirmeshMode=r=>SKIRMESH_ROUND_MISSIONS.find(m=>m.id===r.modeId||
   (!r.modeId&&[m.name.toLowerCase(),m.id].includes(r.title.trim().toLowerCase())));
 const playerOutcome={camo:'Camo wins',solid:'Solid wins',both_win:'Both teams win',both_loss:'Both teams lose'};
@@ -13,7 +17,7 @@ const heistDemo = seriesTV+'?demo=1&event=countdown-heist';
 const heistLogo = 'https://app.usairsoftfield.com/assets/series/countdown-heist.png';
 const isHeist = item=>item?.format==='heist';
 const lastJob = 5;
-const tvDisclosure = 'Anyone with the TV link can see the event name and date, current and past round names, clock, points, results and all-time series wins and draws. Staff notes and referee briefings stay private.';
+const tvDisclosure = 'Anyone with the TV link can see the event name and date, current and past round names, clock, points, results and all-time series wins and draws. During a map briefing, viewers also see objectives and map drawings. Staff notes and referee briefings stay private.';
 const formatDay = new Intl.DateTimeFormat('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
 const eventDate = item => formatDay.format(new Date(item.date+'T12:00:00Z'));
 const escapeText = text => String(text??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -40,7 +44,7 @@ const templates = {
 function planOf(item) {
   const {title,date,notes}=item;
   return {title,date,notes,...(isHeist(item)?{format:'heist'}:{}),
-    rounds:item.rounds.map(({title,minutes,points,briefing,modeId})=>({title,minutes,points,briefing,modeId}))};
+    rounds:item.rounds.map(({title,minutes,points,briefing,modeId,briefingMap})=>({title,minutes,points,briefing,modeId,briefingMap}))};
 }
 function tally(item) {
   const totals={camo:0,solid:0};
@@ -139,6 +143,7 @@ function roundList(item,current,controls=false) {
     return '<li '+(now?'aria-current="step"':'')+'><span class="ops-number">'+two(i+1)+'</span><div class="ops-line">'+
       '<strong>'+e(r.title)+'</strong><small>'+r.minutes+' min · '+pts(r.points)+'</small>'+
       (finale&&r.loot?'<small>Heist cash · '+e(lootSummary(r.loot))+'</small>':'')+
+      (playtest(r)?'<small>Box playtest · '+e(playtest(r).name)+'</small>':'')+
       (skirmeshMode(r)?'<small>Skirmesh · '+e(skirmeshMode(r).name)+'</small>':'')+
       (r.playerResult&&r.credit?'<small>'+playerOutcome[r.playerResult]+' · '+r.credit.saved+' of '+(r.credit.camo+r.credit.solid)+' player records saved</small>':'')+
       (r.briefing?'<details><summary>Briefing</summary>'+notes(r.briefing)+'</details>':'')+'</div>'+
@@ -200,8 +205,13 @@ function activeRound(item,index) {
   const r=item.rounds[index],paused=r.pausedSeconds!=null, started=!!r.startedAt;
   const finale=isHeist(item)&&index===lastJob;
   const choices=finale?(r.loot?[lootWinner(r.loot),'skip']:['skip']):undefined;
-  const mission=skirmeshMode(r);
+  const mission=skirmeshMode(r),layout=playtest(r);
   const briefing=(r.briefing?'<div class="ops-brief"><h4>Referee briefing · Staff only</h4>'+notes(r.briefing)+'</div>':'')+
+    (layout?'<div class="ops-brief"><h4>Box playtest · '+e(layout.name)+'</h4>'+
+      '<p>'+(started?'The map is locked for this round.':r.briefingActive?'Briefing active. Saved map changes appear on Event TV when on air.':
+        'Start briefing shows this map on Event TV when on air. Starting the round hides the map.')+'</p>'+
+      group(button('open-map',started?'Map and scorekeeper':'Briefing map','',indexAttr(index)))+
+      '<small>Local scores stay on this device. Record the round result separately.</small></div>':'')+
     (mission?'<div class="ops-brief"><h4>Skirmesh · '+e(mission.name)+'</h4><p>'+e(mission.mission)+'</p>'+
       '<small>Run '+e(mission.name)+' in Skirmesh. Only verified actions count. Review the finished report below for daily and weekly goals.</small></div>':'');
   const prepare=group(button('break','Start 5-minute break','',indexAttr(index)),
@@ -254,7 +264,10 @@ function editor(plan,editing,conflicted) {
     '<label>Points<input type="number" name="points" min="0" max="99" required inputmode="numeric" value="'+e(r.points)+'"'+(heist?' readonly':'')+'></label></div>'+
     '<label>Skirmesh mode<select name="modeId"><option value="">Detect from round name</option>'+
     SKIRMESH_ROUND_MISSIONS.map(m=>'<option value="'+m.id+'" '+(r.modeId===m.id?'selected':'')+'>'+e(m.name)+'</option>').join('')+
+    '<optgroup label="Box playtests · manual scoring">'+layoutModes.map(m=>'<option value="'+m.id+'" '+(r.modeId===m.id?'selected':'')+'>'+e(m.name)+'</option>').join('')+'</optgroup>'+
     '</select><small>For a custom event title, choose the game you’ll run in Skirmesh.</small></label>'+
+    '<div data-layout '+(layoutId(r)?'':'hidden')+'>'+button('open-map','Briefing map','',indexAttr(i))+
+      '<small>Box playtest · Staff score manually. No automated missions or patches.</small></div>'+
     '<div class="ops-adjust"><details '+(r.briefing?'open':'')+'><summary>Referee briefing</summary><textarea name="briefing" rows="2" aria-label="Briefing for round '+(i+1)+'" maxlength="600">'+e(r.briefing)+'</textarea></details>'+
     (heist?'':group(...[['up','Move up',i===0],['down','Move down',i===plan.rounds.length-1],['remove','Remove',plan.rounds.length===1]].map(([action,label,disabled])=>
       button(action,label,'ops-link',indexAttr(i)+' aria-label="'+label+' round '+(i+1)+'"'+(disabled?' disabled':'')))))+'</div></fieldset>').join('');
@@ -269,17 +282,22 @@ function editor(plan,editing,conflicted) {
     '<div class="ops-rule ops-actions"><button type="submit" class="ops-btn ops-primary">'+(conflicted?'Save as separate plan':editing?'Save changes':'Save event')+'</button>'+
     button('discard','Cancel','ops-link')+'</div></form>';
 }
-function readPlan(form) {
+function readPlan(form,previous) {
   const value=(area,name)=>area.querySelector('[name="'+name+'"]').value;
   const number=(area,name)=>value(area,name)===''?'':Number(value(area,name));
   return {title:value(form,'title'),date:value(form,'date'),notes:value(form,'notes'),...(isHeist(form.dataset)?{format:'heist'}:{}),
-    rounds:Array.from(form.querySelectorAll('[data-round]'),r=>({
-      title:value(r,'roundTitle'),minutes:number(r,'minutes'),points:number(r,'points'),briefing:value(r,'briefing'),
-      ...(value(r,'modeId')?{modeId:value(r,'modeId')}:{}),
-    }))};
+    rounds:Array.from(form.querySelectorAll('[data-round]'),(r,i)=>{
+      const round={title:value(r,'roundTitle'),minutes:number(r,'minutes'),points:number(r,'points'),briefing:value(r,'briefing'),
+        ...(value(r,'modeId')?{modeId:value(r,'modeId')}:{})};
+      const map=previous?.rounds[i]?.briefingMap;
+      // A different game uses its own default objectives. Never move marks between games.
+      if(map && layoutId(round)===map.objectives?.modeId)round.briefingMap=map;
+      return round;
+    })};
 }
 function updateTotal(form) {
   const rounds=readPlan(form).rounds;
+  form.querySelectorAll('[data-layout]').forEach((node,i)=>{node.hidden=!layoutId(rounds[i]);});
   form.querySelector('[data-total]').textContent=unit(rounds.length,'round')+' · '+rounds.reduce((a,r)=>a+(r.minutes||0),0)+' min';
 }
 function confirmCopy(item,action,index,value) {
@@ -327,7 +345,8 @@ function confirmCopy(item,action,index,value) {
 }
 
 export function mountOperationSeries(root,{view='events',request,links={},onViewChange}) {
-  const photo=(links.tv||'').startsWith('/')?'https://app.usairsoftfield.com/assets/field-aerial.jpg':'/assets/field-aerial.jpg';
+  const assetRoot=(links.tv||'').startsWith('/')?'https://app.usairsoftfield.com/assets/':'/assets/';
+  const photo=assetRoot+'field-aerial.jpg';
   root.innerHTML='<section class="ops-series" aria-label="Operation Series staff workspace"><div class="ops-nav"></div>'+
     '<div class="ops-status" role="status" aria-live="polite"></div><div class="ops-body"></div><dialog class="ops-review" aria-label="Review event change"></dialog></section>';
   const shell=root.firstElementChild;
@@ -435,12 +454,39 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
     if(shell.getBoundingClientRect().top<0)shell.scrollIntoView?.({block:'start'});
   }
   function dismiss() {
+    review?.mapView?.destroy();
+    dialog.classList.remove('ops-map-review');
+    dialog.setAttribute('aria-label','Review event change');
     review=null;
     if(dialog.open && typeof dialog.close==='function')dialog.close();
     else dialog.removeAttribute('open');
     dialog.replaceChildren();
     if(returnFocus?.isConnected)returnFocus.focus({preventScroll:true});
     returnFocus=null;
+  }
+  function openMap(index) {
+    const plan=draft ? readPlan(find('form'),draft.plan) : event();
+    const round=plan.rounds[index],modeId=layoutId(round);
+    if(!modeId)return;
+    const started=!!round.startedAt;
+    const map=round.briefingMap || {marks:[],view:{zoom:1,x:.5,y:.5},objectives:defaultObjectives(modeId)};
+    returnFocus=document.activeElement;
+    review={action:'map',index,plan,map};
+    dialog.classList.add('ops-map-review');
+    dialog.setAttribute('aria-label','Round '+(index+1)+' briefing map');
+    const info=draft?'Apply your map, then save the event plan.':started?'Round underway. Scores stay on this device.':
+      round.briefingActive?'Saving updates this briefing on Event TV when on air.':'Save the map, then start the briefing to show it on Event TV when on air.';
+    dialog.innerHTML='<header><small>Round '+(index+1)+' · '+e(playtest(round).name)+'</small><h3>'+e(round.title||'Briefing map')+'</h3><p>'+info+'</p></header>'+
+      '<div data-map-host></div>'+group(button('dismiss',started?'Close':'Cancel'),
+        started?'':button('confirm',draft?'Apply to plan':round.briefingActive?'Update briefing map':'Save map','ops-primary'));
+    if(typeof dialog.showModal==='function')dialog.showModal();
+    else dialog.setAttribute('open','');
+    dialog.scrollTop=0;
+    review.mapView=mountBriefingMap(dialog.querySelector('[data-map-host]'),{
+      imageUrl:assetRoot+'field-map.jpg',map,pins:{},modeId,editable:!started,
+      scoreKey:draft?undefined:'event:'+plan.id+':'+index,
+      onChange(next){review.map=next;review.changed=true;},
+    });
   }
   function ask(action,index,value,target=event()) {
     if(!review)returnFocus=document.activeElement;
@@ -473,7 +519,7 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
     find('[name="title"]').focus();
   }
   function adjust(action,index) {
-    const plan=readPlan(find('form'));
+    const plan=readPlan(find('form'),draft.plan);
     if(isHeist(plan))return;
     let to=index;
     if(action==='remove'&&plan.rounds.length>1) {
@@ -582,6 +628,19 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
   }
   function commitReview() {
     const {action,index,value,target}=review;
+    if(action==='map'){
+      const {plan,map}=review;
+      dismiss();
+      if(draft){
+        // Pin a detected game when staff applies a map so renaming the round keeps the layout.
+        plan.rounds[index].modeId=layoutId(plan.rounds[index]);
+        body.querySelectorAll('[name=modeId]')[index].value=plan.rounds[index].modeId;
+        plan.rounds[index].briefingMap=map;
+        draft.plan=plan;dirty=true;
+        message('Map applied. Save the plan to keep this change.');
+      } else if(!plan.rounds[index].startedAt)write('map',{index,briefingMap:map});
+      return;
+    }
     if(action==='loot') {
       const loot=readLoot();
       if(loot){dismiss();write(action,{index,loot});}
@@ -600,6 +659,7 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
     else write(action);
   }
   function input() {
+    if(review?.action==='map')return;
     if(review?.action==='loot'){readLoot();return;}
     const form=find('form');
     if(!draft||!form)return;
@@ -608,7 +668,7 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
   function submit(evt) {
     evt.preventDefault();
     if(!draft||pending||review)return;
-    const plan=readPlan(evt.target);
+    const plan=readPlan(evt.target,draft.plan);
     if(!plan.title.trim()||plan.rounds.some(r=>!r.title.trim())) {
       message('Enter a name for the event and every round.',true);
       body.querySelectorAll('input[name="title"],input[name="roundTitle"]').forEach(node=>{if(!node.value.trim())node.focus();});
@@ -619,6 +679,7 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
     void sync({action:revision?'edit':'create',id,...(revision?{revision}:{}),...plan});
   }
   function change(evt) {
+    if(draft && evt.target.matches('[name=modeId]')){input();return;}
     if(evt.target.matches('[data-draw-credit]')) {
       dialog.querySelector('[data-op="confirm"]').disabled=!evt.target.value;
       return;
@@ -646,7 +707,8 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
       return;
     }
     const item=event();
-    if(op==='new')openPlan(emptyPlan());
+    if(op==='open-map')openMap(index);
+    else if(op==='new')openPlan(emptyPlan());
     else if(op==='broadcast') {
       const source=events.find(x=>x.id===id);
       if(source)ask(op,index,value,source);
@@ -671,7 +733,7 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
   }
   function stopDialog(evt){evt.preventDefault();dismiss();}
   function check(){if(!document.hidden)void sync(null,true);}
-  function warn(evt){if(dirty||review?.action==='loot'){evt.preventDefault();evt.returnValue='';}}
+  function warn(evt){if(dirty||review?.changed||review?.action==='loot'){evt.preventDefault();evt.returnValue='';}}
   shell.addEventListener('click',click);
   shell.addEventListener('submit',submit);
   shell.addEventListener('input',input);

@@ -4,6 +4,7 @@ import { HelmetProvider } from 'react-helmet-async';
 import { MemoryRouter } from 'react-router-dom';
 import Gametypes, { gameModeIds, gameModeNames } from './Gametypes';
 import { SKIRMESH_MODES, SKIRMESH_CHECK_IN, SKIRMESH_RESPAWN, SKIRMESH_CHECK } from './skirmesh-modes';
+import { SKIRMESH_ROUND_MISSIONS } from './skirmesh-round-rules';
 
 const fieldModes = [
   'The Enemy within', 'Medic!', 'Bottle Domination', 'Flag Domination “Downtown”',
@@ -41,10 +42,10 @@ test('the first 59 modes keep their numbers and each new Skirmesh mode has a uni
   show();
   const names = [...legacyModes, ...skirmeshNames];
   const tabs = screen.getAllByRole('tab');
-  expect(SKIRMESH_MODES).toHaveLength(6);
-  expect(gameModeIds.size).toBe(65);
-  expect(new Set(gameModeNames).size).toBe(65);
-  expect(screen.getByRole('status')).toHaveTextContent('65 modes found');
+  expect(SKIRMESH_MODES).toHaveLength(11);
+  expect(gameModeIds.size).toBe(70);
+  expect(new Set(gameModeNames).size).toBe(70);
+  expect(screen.getByRole('status')).toHaveTextContent('70 modes found');
   expect(tabs.map(tab => tab.textContent)).toEqual(names);
   expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
   const panelIds = tabs.map(tab => tab.getAttribute('aria-controls'));
@@ -86,14 +87,14 @@ test('aliases find the right format and clearing an empty search restores the li
   fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
   expect(field).toHaveFocus();
   expect(field).toHaveValue('');
-  expect(screen.getByRole('status')).toHaveTextContent('65 modes found');
+  expect(screen.getByRole('status')).toHaveTextContent('70 modes found');
 });
 
 test('Skirmesh is a separate set with a single original Sticky Bomb and searchable equipment', () => {
   show();
   const search = screen.getByRole('searchbox');
   fireEvent.change(search, { target: { value: 'skirmesh' } });
-  expect(screen.getByRole('status')).toHaveTextContent('7 modes found');
+  expect(screen.getByRole('status')).toHaveTextContent('12 modes found');
   fireEvent.click(screen.getByRole('button', { name: 'Skirmesh' }));
   expect(search).toHaveValue('');
   expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual([...skirmeshNames, 'Sticky Bomb']);
@@ -109,14 +110,14 @@ test('Skirmesh is a separate set with a single original Sticky Bomb and searchab
       .toEqual(SKIRMESH_MODES.filter(mode => mode[field]).map(mode => mode.name));
   }
   fireEvent.click(screen.getByRole('button', { name: 'All modes' }));
-  expect(screen.getByRole('status')).toHaveTextContent('65 modes found');
+  expect(screen.getByRole('status')).toHaveTextContent('70 modes found');
   expect(screen.getByRole('button', { name: 'All modes' })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('the Skirmesh link opens the briefings with playable rules and optional referee instructions', () => {
   show('/information/gametypes?set=skirmesh');
   expect(screen.getByRole('button', { name: 'Skirmesh' })).toHaveAttribute('aria-pressed', 'true');
-  expect(screen.getByRole('status')).toHaveTextContent('7 modes found');
+  expect(screen.getByRole('status')).toHaveTextContent('12 modes found');
   expect(screen.getByRole('tabpanel')).toHaveTextContent(skirmeshNames[0]);
   for (const mode of SKIRMESH_MODES) {
     fireEvent.click(screen.getByRole('tab', {name: mode.name}));
@@ -139,6 +140,43 @@ test('the Skirmesh link opens the briefings with playable rules and optional ref
     expect(mode.tags).toBeLessThanOrEqual(40);
     expect(mode.targets).toBeLessThanOrEqual(1);
   }
+});
+
+test('the five four-box playtests are searchable, keep the existing order and add no automatic rewards', () => {
+  const original = ['Gridlock', 'Dead Drop', 'Ghost Run', 'Last Reserves', 'Vault Shift', 'Shield Down'];
+  const added = ['Crosswire', 'Crown Jewel', 'Full Sweep', 'Failsafe', 'Switchback'];
+  const sites = {
+    Crosswire: ['Supply Depot/MCX', 'North Red City'],
+    'Crown Jewel': ['Bridge', 'Black Truck'],
+    'Full Sweep': ['Bridge', 'Pallet Town'],
+    Failsafe: ['Power Hub Courtyard', 'Pallet Town'],
+    Switchback: ['Supply Depot/MCX', 'Black Truck'],
+  };
+  expect(skirmeshNames).toEqual([...original, ...added]);
+  show('/information/gametypes?set=skirmesh');
+  const search = screen.getByRole('searchbox');
+  fireEvent.change(search, { target: { value: 'boxes only' } });
+  expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Gridlock', 'Ghost Run', ...added]);
+  fireEvent.change(search, { target: { value: 'staff playtest' } });
+  expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(added);
+  for (const [index, name] of added.entries()) {
+    const mode = SKIRMESH_MODES[index + original.length];
+    expect(mode).toMatchObject({ name, playtest: true, objectiveBoxes: 4, tags: 0, targets: 0 });
+    expect(SKIRMESH_ROUND_MISSIONS.some(rule => rule.id === mode.id)).toBe(false);
+    fireEvent.click(screen.getByRole('tab', { name }));
+    const panel = screen.getByRole('tabpanel');
+    expect(panel).toHaveTextContent('Skirmesh · #' + (66 + index));
+    expect(panel).toHaveTextContent('Staff playtest');
+    expect(panel).toHaveTextContent('A = Blue Conex 1, B = Blue Conex 2, C = Field 1, D = Field 2.');
+    const [c, d] = sites[name];
+    expect(panel).toHaveTextContent(`A at West Blue Conex, B at East Blue Conex, C at ${c}, D at ${d}`);
+    expect(panel).toHaveTextContent('A (8B 1E), B (8B 20), C (8B 34), D (8B 47)');
+    expect(panel).toHaveTextContent('Moving C or D on the briefing map changes this round only.');
+    expect(panel).toHaveTextContent(SKIRMESH_RESPAWN);
+    expect(mode.win).toMatch(/draw/i);
+  }
+  fireEvent.change(search, { target: { value: 'Power Hub Courtyard' } });
+  expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Failsafe']);
 });
 
 test('Operation Hivefall appears in score entry and both objective locations find the finale rules', () => {

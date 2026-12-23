@@ -7,7 +7,8 @@ const validRevision = n => Number.isSafeInteger(n) && n >= 0;
 // Compare the wire values independently of the key order used by either client.
 function sameMap(a, b) {
   const fields = ['type', 'color', 'x', 'y', 'x2', 'y2'];
-  return ['zoom', 'x', 'y'].every(key => a.view[key] === b.view[key]) &&
+  return ['modeId','c','d','call'].every(key => a.objectives?.[key] === b.objectives?.[key]) &&
+    ['zoom', 'x', 'y'].every(key => a.view[key] === b.view[key]) &&
     a.marks.length === b.marks.length && a.marks.every((mark, i) => fields.every(key => mark[key] === b.marks[i][key]));
 }
 
@@ -43,6 +44,7 @@ function confirmed(result, key) {
 export function mountBriefingController(host, {game, imageUrl, request, displayGameId = null, displayRevision = 0, onDisplayChange}) {
   stylePage();
   const gameId = game.id;
+  let modeId = game.modeId;
   let revision = game.briefingRevision ?? 0;
   let saved = game.briefingMap || defaultMap();
   let draft = saved;
@@ -84,7 +86,7 @@ export function mountBriefingController(host, {game, imageUrl, request, displayG
   }
   function mountCanvas() {
     canvas?.destroy();
-    canvas = mountBriefingMap(el('canvas'), {imageUrl, map: draft, pins, editable: true, onChange: map => {
+    canvas = mountBriefingMap(el('canvas'), {imageUrl, map: draft, pins, modeId, scoreKey: 'round:' + gameId, editable: true, onChange: map => {
       draft = map;
       if (!syncError && !conflict) void flush();
       paint();
@@ -112,7 +114,19 @@ export function mountBriefingController(host, {game, imageUrl, request, displayG
       displayGameId = state.displayGameId ?? null;
     }
     if (state.game?.id === gameId) {
-      acceptMap(state.game.briefingRevision, state.game.briefingMap || defaultMap());
+      if (state.game.modeId !== undefined && state.game.modeId !== modeId &&
+          validRevision(state.game.briefingRevision) && state.game.briefingRevision >= revision) {
+        // A game edit may change the layout without advancing the drawing revision.
+        modeId = state.game.modeId;
+        const remote = state.game.briefingMap || defaultMap();
+        const pending = dirty();
+        saved = remote;
+        draft = pending ? {marks:draft.marks, view:draft.view, ...(remote.objectives && {objectives:remote.objectives})} : remote;
+        revision = state.game.briefingRevision;
+        conflict = pending && dirty() ? {revision, map:remote} : null;
+        syncError = '';
+        if (!destroyed) mountCanvas();
+      } else acceptMap(state.game.briefingRevision, state.game.briefingMap || defaultMap());
       const nextPins = state.game.mapPins || {};
       if (!destroyed && JSON.stringify(nextPins) !== JSON.stringify(pins)) { pins = nextPins; canvas.setMap(draft, pins); }
     }
@@ -228,7 +242,7 @@ export function mountBriefingTV(host, {imageUrl, request, onActiveChange}) {
     if (!briefing.gameId || !briefing.map || !validRevision(briefing.revision)) throw Error('Incomplete briefing');
     heading.textContent = briefing.title || 'Round briefing';
     const entering = !last;
-    if (!last || last.gameId !== briefing.gameId) {
+    if (!last || last.gameId !== briefing.gameId || last.map.objectives?.modeId !== briefing.map.objectives?.modeId) {
       canvas?.destroy();
       root.hidden = false;
       if (entering) onActiveChange?.(true);

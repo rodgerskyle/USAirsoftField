@@ -125,6 +125,11 @@
 .ops-series .ops-review {width:min(28rem,calc(100% - 1.5rem));margin:auto;position:fixed;inset:0;max-height:90vh;
   box-shadow:0 1rem 3rem #0004;padding:1.4rem;z-index:10;}
 .ops-series .ops-review:not([open]) {display:none;}
+.ops-series [data-layout] {display:flex;align-items:center;flex-wrap:wrap;gap:.6rem;}
+.ops-series .ops-review.ops-map-review {width:min(70rem,calc(100% - 1rem));grid-template-columns:minmax(0,1fr);
+  max-height:94vh;max-height:94dvh;padding:clamp(.65rem,2vw,1.35rem);overflow:auto;overscroll-behavior:contain;}
+.ops-series .ops-map-review [data-map-host] {min-width:0;}
+.ops-series .ops-map-review .ops-actions {position:sticky;bottom:0;background:var(--ops-surface);padding-block:.5rem;z-index:1;}
 .ops-series .ops-review::backdrop {background:#04162bb8;}
 .ops-series .ops-review .ops-actions {justify-content:flex-end;}
 .ops-series .ops-heist,.ops-series .ops-loot {

@@ -1,3 +1,5 @@
+import { defaultObjectives, objectivePoints } from './skirmesh-layouts.js';
+
 // Shared field rules. These are placement labels, independent of the operator's device IDs.
 export const SPAWNS = ['Alpha', 'Bravo', 'Charlie', 'Foxtrot'];
 export const OBJECTIVES = ['Blue Conex 1', 'Blue Conex 2', 'Field 1', 'Field 2'];
@@ -7,6 +9,9 @@ export const SKIRMESH_RESPAWN = 'Call your hit, drop any carried prop and go to 
 export const SKIRMESH_CHECK = 'Use Team Registry at Alpha, Bravo, Charlie and Foxtrot before each game, then switch all four to Medic Station for play. In a private test, check both colors through the switch, a respawn and a scoring action. Clear the test, register everyone again and verify all four spawns are ready. Keep all objectives and tag scans away from the spawns.';
 
 const teamDrops = 'For each drop, select Checkpoint with no sub-mode, enable Loot Drop and set the matching Team Designator.';
+const fourBoxKey = OBJECTIVES.map((name, index) => 'ABCD'[index] + ' = ' + name).join(', ') + '.';
+const fourBoxCapture = 'Label the boxes A–D and start all four as neutral Capture Points. Use 1× value unless noted, 30-second stabilization, Delay First Capture on, 20% assist and Allow Medic off. Verify steady, flashing and neutral states.';
+const clearCalls = 'Save the referee tally before clearing the score sheet. Confirm all four boxes are neutral.';
 const missions = [
   {
     id: 'skirmesh-gridlock', name: 'Gridlock', kind: 'Territory control', icon: 'flag',
@@ -75,11 +80,80 @@ const missions = [
     setup: 'Set three equal, neutral Capture Points with Allow Medic off. At Field 2 pair a Checkpoint and the single Targeting Node at the same location. Enable Link with Check-in Node and Detonate Objective. Set HP and max HP to 100, healing off and Disable Inert Period on. Keep the target inactive and lane closed until the attack call.',
     reset: 'Restore the linked box and reset the target to 100 HP. Check that both respond. Deactivate the target and clear all three relays.',
   },
+  {
+    id: 'skirmesh-crosswire', name: 'Crosswire', kind: 'Linked control', icon: 'bolt', playtest: true,
+    roles: ['A · Capture point', 'B · Capture point', 'C · Capture point', 'D · Capture point'],
+    tags: 0, targets: 0,
+    copy: 'Split your squad to link two boxes at once. The pairs change every five minutes.',
+    area: fourBoxKey,
+    play: 'Tap to capture a box or help a teammate finish a takeover. At minutes 5 and 15, link A with C and B with D. At 10 and 20, link A with D and B with C. At 25, link A with B and C with D.',
+    win: 'At each call, earn one point per pair showing your steady color on both boxes. A neutral or flashing box breaks the link. The ref adds the five calls. The team with more points wins. A tie is a draw.',
+    setup: fourBoxCapture + ' At 5, 10, 15, 20 and 25 minutes elapsed, record both pairs together. Use AC + BD, AD + BC, AC + BD, AD + BC, then AB + CD. Score both pairs independently. Ignore the Skirmesh hold totals.',
+    reset: clearCalls,
+  },
+  {
+    id: 'skirmesh-crown-jewel', name: 'Crown Jewel', kind: 'Weighted control', icon: 'flag', playtest: true,
+    roles: ['A · Capture point', 'B · Capture point', 'C · Capture point', 'D · Crown Jewel'],
+    tags: 0, targets: 0,
+    copy: 'Fight for a high-value box or spread out to outscore it with the other three.',
+    area: fourBoxKey + ' Field 2 is the Crown Jewel.',
+    play: 'Tap your band to take a box. Teammates can help. The Crown Jewel normally earns double. Listen for its exact value at briefing. Only steady team colors earn hold points.',
+    win: 'The higher Skirmesh team total for objective control at 25 minutes wins. Equal totals mean a draw.',
+    setup: fourBoxCapture + ' Leave A, B and C at 1×. Set D to 2×. If unavailable, choose a supported multiplier above 1× and below 3×. Verify the relative scores over equal hold times and announce the value. If no suitable value works, skip this mode.',
+    reset: 'Record both objective totals. Clear control and restore all four multipliers to 1×.',
+  },
+  {
+    id: 'skirmesh-full-sweep', name: 'Full Sweep', kind: 'Collection race', icon: 'pin', playtest: true,
+    roles: ['A · Collection', 'B · Collection', 'C · Collection', 'D · Collection'],
+    tags: 0, targets: 0,
+    copy: 'Every teammate can score at all four boxes. Help each other reach the ones you missed.',
+    area: fourBoxKey + ' Start anywhere and visit the boxes in any order.',
+    play: 'Hold your own wristband to the box for five seconds and wait for confirmation. Each box scores once per player. After a hit, respawn normally. Your confirmed collections still count.',
+    win: 'Each verified collection earns one point for your team, up to four per player. Partial routes count. The team with more collections at 25 minutes wins. A tie is a draw.',
+    setup: 'Use Collection at all four boxes. Set a five-second hold and turn Collection Limit on at 1 per player per box. Turn Reset, Pool, Add Respawn and Coin off. In a private test confirm one record per player per box, including after respawn. Try two players on one box and one player on two boxes. Verify that interrupted scans earn nothing and that both team totals can be checked.',
+    reset: 'Record confirmed collections by team. Clear the collection history for the next game and verify a fresh scan can count again.',
+  },
+  {
+    id: 'skirmesh-failsafe', name: 'Failsafe', kind: 'Bomb attack and defense', icon: 'target', playtest: true,
+    roles: ['A · Conex site', 'B · Conex site', 'C · Field site', 'D · Field site'],
+    tags: 0, targets: 0,
+    copy: 'Detonate one Blue Conex site and one field site. Trade roles and beat the other team’s run.',
+    area: fourBoxKey + ' Camo attacks for 10 minutes. After a five-minute reset, Solid attacks for 10 minutes.',
+    play: 'Attackers use their wristbands to arm sites and protect the timers. Defenders can disarm them. Choose either Conex and either field site in any order. Only confirmed detonations before the leg horn count.',
+    win: 'Earn one point for the Conexes and one for the field sites, at most two per attack. More points wins. If both teams score two, the team that completed both categories in less time wins. Matching times or any other tie mean a draw.',
+    setup: 'Set all four sites to Bomb. Aim for 30 seconds to arm, 30 seconds to disarm and a two-minute fuse. Skip this mode unless the four sites work independently by wristband and play continues after a detonation. Track the first detonation in each category for each attack. Time each leg separately. Record elapsed time when both categories are complete.',
+    reset: 'Between legs, save the first result, reset all four sites, switch attacking roles, re-register players and restore Medic Stations. After both legs, compare results and clear the sites.',
+  },
+  {
+    id: 'skirmesh-switchback', name: 'Switchback', kind: 'Rotating control', icon: 'flag', playtest: true,
+    roles: ['A · Capture point', 'B · Capture point', 'C · Capture point', 'D · Capture point'],
+    tags: 0, targets: 0,
+    copy: 'Defend the next scoring box or get ahead of the rotation. All four matter at the final horn.',
+    area: fourBoxKey,
+    play: 'Tap to capture any box at any time. Only A scores at minute 5, D at 10, B at 15 and C at 20. At minute 25, all four boxes score independently.',
+    win: 'Each called box showing your steady color earns one point. Flashing and neutral boxes earn nothing. The higher referee tally wins. A tie is a draw.',
+    setup: fourBoxCapture + ' Score A, D, B and C at 5, 10, 15 and 20 minutes elapsed, respectively. At 25 minutes record all four together. Use the eight possible points from the calls and ignore the Skirmesh hold totals.',
+    reset: clearCalls,
+  },
 ];
+
+// The catalog describes the defaults. The briefing can move C and D independently for each round.
+function placement(mode) {
+  const defaults = defaultObjectives(mode.id);
+  if (!defaults) return {};
+  const points = objectivePoints(defaults);
+  const locations = points.map(({ letter, name }) => letter + ' at ' + name).join(', ');
+  const readers = points.map(({ letter, device }) => letter + ' (' + device + ')').join(', ');
+  return {
+    area: mode.area + ' The default sites are ' + locations + '. Check the briefing map for changes to C or D.',
+    setup: 'Match the readers to ' + readers + '. Moving C or D on the briefing map changes this round only. Move the boxes and update their locations in Skirmesh separately. ' + mode.setup,
+  };
+}
 
 // Only the four objective positions can take mission roles. Spawn boxes never enter that count.
 export const SKIRMESH_MODES = missions.map(mode => ({
   ...mode,
+  ...placement(mode),
   objectiveBoxes: mode.roles.filter(role => role !== 'Unused').length,
   stations: OBJECTIVES.map((name, index) => ({name, role: mode.roles[index]})),
 }));

@@ -13,7 +13,8 @@ function Gametypes() {
     const [query, setQuery] = useState('');
     const [selectedKey, setSelectedKey] = useState(null);
     const searchInput = useRef(null);
-    const terms = searchable(query).split(/\s+/).filter(Boolean);
+    // Keep the equipment phrase together. Dead Drop mentions both words independently.
+    const terms = searchable(query).replace(/\s+/g, ' ').match(/boxes only\b|\S+/g) || [];
     const modes = skirmesh ? SKIRMESH_SET : GAME_MODES;
     const matches = modes.filter(({ searchText }) =>
         terms.every(term => searchText.includes(term))
@@ -41,7 +42,7 @@ function Gametypes() {
                     <h1 className="public-section-title">Game modes</h1>
                     <p className="public-section-copy">
                         {skirmesh
-                            ? 'Six 25-minute games plus the original Sticky Bomb. ' + SKIRMESH_LAYOUT
+                            ? SKIRMESH_MODES.length + ' games take 25 minutes each. Sticky Bomb keeps its original rules. ' + SKIRMESH_LAYOUT
                             : 'Find a game mode and review its objectives, respawns, and time limit.'}
                     </p>
                 </div>
@@ -65,7 +66,7 @@ function Gametypes() {
                                             id="game-mode-search"
                                             type="search"
                                             className="form-control"
-                                            placeholder={skirmesh ? 'Try prop tags or target node' : 'Try Countdown or Sticky Bomb'}
+                                            placeholder={skirmesh ? 'Try boxes only or prop tags' : 'Try Countdown or Sticky Bomb'}
                                             value={query}
                                             onChange={event => setQuery(event.target.value)}
                                             aria-describedby="game-mode-count"
@@ -110,7 +111,7 @@ function Gametypes() {
                             </Col>
                         </Row>
                     </Tab.Container>
-                    <div className="public-meta-row game-mode-meta"><p>Updated <time dateTime="2026-12-19">December 19, 2026</time></p></div>
+                    <div className="public-meta-row game-mode-meta"><p>Updated <time dateTime="2026-12-23">December 23, 2026</time></p></div>
                 </Container>
             </section>
         </div>
@@ -1568,7 +1569,7 @@ function SkirmeshBriefing({ mode, number }) {
     return (
         <article className="skirmesh-briefing" aria-labelledby={mode.id + '-title'}>
             <header>
-                <p className="skirmesh-kicker">Skirmesh · #{number} · {mode.kind}</p>
+                <p className="skirmesh-kicker">Skirmesh · #{number} · {mode.kind}{mode.playtest && ' · Staff playtest'}</p>
                 <h2 id={mode.id + '-title'}>{mode.name}</h2>
                 <p>{mode.copy}</p>
                 <div className="skirmesh-game-info"><strong>25 minutes</strong><span>{mode.area}</span></div>
@@ -1629,7 +1630,8 @@ const GAME_MODES = [
         id: mode.id, name: mode.name, key: '#mode-' + mode.id, briefing: true,
         content: <SkirmeshBriefing mode={mode} number={originalModes.length + COMPANION_GAME_MODES.length + index + 1} />,
         aliases: ['Skirmesh', mode.kind, mode.area, mode.copy, ...mode.roles, 'objective boxes', 'respawns', 'check-in boxes', 'wristbands', '25 minutes',
-            mode.tags ? 'prop tags' : '', mode.targets ? 'target node' : ''],
+            mode.tags ? 'prop tags' : '', mode.targets ? 'target node' : '',
+            !mode.tags && !mode.targets ? 'boxes only' : '', mode.playtest ? 'staff playtest' : ''],
     })),
 ].map(mode => ({ ...mode, searchText: searchable([mode.name, ...(mode.aliases || [])].join(' ')) }));
 
