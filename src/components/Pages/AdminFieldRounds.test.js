@@ -993,6 +993,99 @@ test('clearing a candidate pin keeps its name until explicitly removed and prese
     }));
 });
 
+test('staff can try all twelve maps with an empty schedule without publishing or changing the TV', async () => {
+    const write = jest.fn();
+    const request = mockStaffRequest({ current: () => [], onWrite: write });
+    const { unmount } = render(<AdminFieldRounds request={request} />);
+    const panel = within(await screen.findByRole('region', { name: 'Run the next round' }));
+    expect(panel.getByLabelText('Game round')).toBeDisabled();
+    const preview = panel.getByRole('button', { name: 'Explore Skirmesh maps' });
+    expect(preview).toBeEnabled();
+    fireEvent.click(preview);
+    const dialog = screen.getByRole('dialog', { name: /Skirmesh/i });
+    const tools = within(dialog);
+    const picker = tools.getByRole('combobox', { name: 'Skirmesh game' });
+    expect(picker).toHaveValue('skirmesh-gridlock');
+    const names = ['Sticky Bomb', 'Gridlock', 'Dead Drop', 'Ghost Run', 'Last Reserves', 'Vault Shift', 'Shield Down',
+        'Crosswire', 'Crown Jewel', 'Full Sweep', 'Failsafe', 'Switchback'];
+    expect(Array.from(picker.options, option => option.text).sort()).toEqual([...names].sort());
+    for (const name of names) {
+        const option = Array.from(picker.options).find(item => item.text === name);
+        fireEvent.change(picker, { target: { value: option.value } });
+        const legend = dialog.querySelector('.rbm-objectives');
+        expect(legend).toHaveTextContent('West Blue Conex');
+        expect(legend).toHaveTextContent('East Blue Conex');
+        const count = name === 'Sticky Bomb' ? 2 : name === 'Dead Drop' ? 6 : 4;
+        expect(dialog.querySelectorAll('[data-box]')).toHaveLength(count);
+        const locations = Array.from(dialog.querySelectorAll('[data-objective]'), choice => choice.value);
+        if (name !== 'Sticky Bomb') locations.push('8', '9');
+        const outlines = Array.from(dialog.querySelectorAll('path[data-landmark]'), path => path.dataset.landmark);
+        expect(new Set(outlines)).toEqual(new Set(locations));
+        expect(new Set(outlines).size).toBe(count);
+        expect(dialog.querySelector('.rbm-stage image')).toHaveAttribute('href', 'https://app.usairsoftfield.com/assets/field-map.jpg');
+    }
+    fireEvent.change(picker, { target: { value: 'skirmesh-crosswire' } });
+    fireEvent.change(dialog.querySelector('[data-objective="c"]'), { target: { value: '36' } });
+    fireEvent.click(dialog.querySelector('[data-call="1"]'));
+    expect(dialog.querySelector('.rbm-objectives')).toHaveTextContent('Bridge');
+    expect(dialog.querySelector('.rbm-objectives')).toHaveTextContent('10 min');
+    fireEvent.change(picker, { target: { value: 'sticky-bomb' } });
+    fireEvent.click(tools.getByRole('button', { name: 'Use cannon sites' }));
+    expect(dialog.querySelector('.rbm-objectives')).toHaveTextContent('West Cannon');
+    expect(dialog.querySelector('.rbm-objectives')).toHaveTextContent('East Cannon');
+    expect(dialog.querySelector('path[data-landmark="62"]')).toBeInTheDocument();
+    expect(dialog.querySelector('path[data-landmark="63"]')).toBeInTheDocument();
+    expect(dialog.querySelector('path[data-landmark="8"]')).toBeNull();
+    fireEvent.change(picker, { target: { value: 'skirmesh-crosswire' } });
+    expect(dialog.querySelector('[data-objective="c"]')).toHaveValue('36');
+    expect(dialog.querySelector('.rbm-objectives')).toHaveTextContent('10 min');
+    expect(tools.queryByRole('button', { name: /Show on Barracks TV|Start game|Add to field schedule/i })).toBeNull();
+    fireEvent.click(tools.getByRole('button', { name: 'Player view' }));
+    const surface = dialog.querySelector('[data-planner-surface]');
+    expect(surface.querySelector('.rbm-edit, .rbm-tools, .rbm-placement, .skm-ref, [data-objective]')).toBeNull();
+    expect(surface.querySelector('.rbm-objectives')).toHaveTextContent('Bridge');
+    expect(surface.querySelector('.rbm-objectives')).toHaveTextContent('10 min');
+    expect(surface.querySelectorAll('[data-box]')).toHaveLength(4);
+    expect(surface.querySelector('path[data-landmark="36"]')).toBeInTheDocument();
+    fireEvent.click(tools.getByRole('button', { name: 'Edit map' }));
+    expect(surface.querySelector('[data-objective="c"]')).toHaveValue('36');
+    expect(write).not.toHaveBeenCalled();
+    fireEvent.click(tools.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog', { name: /Skirmesh/i })).toBeNull();
+    expect(preview).toHaveFocus();
+    expect(panel.getByLabelText('Game round')).toBeDisabled();
+    fireEvent.click(preview);
+    const reopened = screen.getByRole('dialog', { name: 'Skirmesh map planner' });
+    expect(within(reopened).getByRole('combobox', { name: 'Skirmesh game' })).toHaveValue('skirmesh-crosswire');
+    expect(reopened.querySelector('[data-objective="c"]')).toHaveValue('36');
+    expect(write).not.toHaveBeenCalled();
+    unmount();
+    expect(document.querySelector('dialog.skm-planner, .rbm-stage')).toBeNull();
+});
+
+test('the regular console opens the original Sticky Bomb map even with a custom round title', async () => {
+    const game = { ...scheduled, title: 'Final mission', modeId: 'sticky-bomb', briefingRevision: 0 };
+    const write = jest.fn();
+    render(<AdminFieldRounds request={mockStaffRequest({ current: () => [game], onWrite: write })} />);
+    const panel = within(await screen.findByRole('region', { name: 'Run the next round' }));
+    fireEvent.click(panel.getByRole('button', { name: 'Skirmesh briefing map' }));
+    const map = screen.getByRole('region', { name: 'Briefing map for Final mission' });
+    const legend = map.querySelector('.rbm-objectives');
+    expect(legend).toHaveTextContent('West Blue Conex');
+    expect(legend).toHaveTextContent('East Blue Conex');
+    expect(map.querySelectorAll('[data-box]')).toHaveLength(2);
+    expect(map.querySelector('.skm-ref')).toBeNull();
+    fireEvent.click(panel.getByRole('button', { name: 'Explore Skirmesh maps' }));
+    const dialog = screen.getByRole('dialog', { name: 'Skirmesh map planner' });
+    expect(within(dialog).getByLabelText('Skirmesh game')).toHaveValue('sticky-bomb');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Use cannon sites' }));
+    expect(dialog.querySelector('.rbm-objectives')).toHaveTextContent('West Cannon');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(map.querySelector('.rbm-objectives')).toHaveTextContent('West Blue Conex');
+    expect(map.querySelector('.rbm-objectives')).not.toHaveTextContent('West Cannon');
+    expect(write).not.toHaveBeenCalled();
+});
+
 test('the console opens the selected Skirmesh briefing without starting a round or presenting on TV', async () => {
     const game = { ...scheduled, id: 'c92cb5f1-47d7-4788-8e1f-40ac0ab72812', title: 'Second mission',
         modeId: 'skirmesh-crosswire', briefingRevision: 0, briefingMap: { marks: [], view: { zoom: 1, x: .5, y: .5 },
@@ -1016,7 +1109,7 @@ test('the console opens the selected Skirmesh briefing without starting a round 
 });
 
 test('Barracks TV displays the saved objective override without staff controls', async () => {
-    const briefing = { gameId: scheduled.id, title: 'Second mission', modeId: 'skirmesh-crosswire',
+    let briefing = { gameId: scheduled.id, title: 'Second mission', modeId: 'skirmesh-crosswire',
         revision: 1, mapPins: {}, map: { marks: [], view: { zoom: 1, x: .5, y: .5 },
             objectives: { modeId: 'skirmesh-crosswire', c: 36, d: 52, call: 1 } } };
     const request = jest.fn(async path => {
@@ -1032,8 +1125,20 @@ test('Barracks TV displays the saved objective override without staff controls',
     expect(display).toHaveTextContent('Pallet Town');
     expect(display).toHaveTextContent('10 min');
     expect(display).not.toHaveTextContent('North Red City');
+    expect(display.querySelector('path[data-landmark="36"]')).toBeInTheDocument();
     expect(within(display).queryByRole('combobox')).toBeNull();
     expect(within(display).queryByRole('button', { name: /Show on Barracks TV/ })).toBeNull();
+    // A staff edit may change the mode without touching the drawing revision.
+    briefing = { ...briefing, title: 'Supply run', modeId: 'skirmesh-dead-drop',
+        map: { ...briefing.map, objectives: { modeId: 'skirmesh-dead-drop', c: 38, d: 49, e: 44, f: 52, call: 0 } } };
+    fireEvent(window, new Event('online'));
+    await waitFor(() => expect(display.querySelectorAll('[data-box]')).toHaveLength(6));
+    expect(display).toHaveTextContent('Power Hub Courtyard');
+    expect(display).toHaveTextContent('Supply Depot/MCX');
+    expect(display).not.toHaveTextContent('Bridge');
+    expect(display.querySelector('path[data-landmark="36"]')).toBeNull();
+    expect(display.querySelector('path[data-landmark="44"]')).toBeInTheDocument();
+    expect(display.querySelector('.skm-ref, select, [data-call]')).toBeNull();
 });
 
 test('staff prepares Skirmesh on one selected round and can show or hide the registration reminder', async () => {

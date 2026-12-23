@@ -7,7 +7,7 @@ const validRevision = n => Number.isSafeInteger(n) && n >= 0;
 // Compare the wire values independently of the key order used by either client.
 function sameMap(a, b) {
   const fields = ['type', 'color', 'x', 'y', 'x2', 'y2'];
-  return ['modeId','c','d','call'].every(key => a.objectives?.[key] === b.objectives?.[key]) &&
+  return ['modeId','c','d','e','f','call'].every(key => a.objectives?.[key] === b.objectives?.[key]) &&
     ['zoom', 'x', 'y'].every(key => a.view[key] === b.view[key]) &&
     a.marks.length === b.marks.length && a.marks.every((mark, i) => fields.every(key => mark[key] === b.marks[i][key]));
 }
