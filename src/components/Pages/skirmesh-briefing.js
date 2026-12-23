@@ -20,7 +20,7 @@ export const objectiveCSS = `
 .rbm-placement small[data-warning=true] {color:#ffdf69}
 .rbm-placement [role=group] {display:flex;gap:.3em;width:100%;flex-wrap:wrap}
 .rbm-placement [role=group] button {flex:1}
-${globalThis.CSS?.supports?.('container-type','inline-size') ? '@container (max-width:720px){.rbm-objectives{grid-template-columns:repeat(2,minmax(0,1fr));font-size:.86rem}.rbm-placement [role=group] button{padding:.3rem;font-size:.82rem}}' : ''}
+${typeof window !== 'undefined' && window.CSS?.supports?.('container-type','inline-size') ? '@container (max-width:720px){.rbm-objectives{grid-template-columns:repeat(2,minmax(0,1fr));font-size:.86rem}.rbm-placement [role=group] button{padding:.3rem;font-size:.82rem}}' : ''}
 @media(max-width:720px){.rbm-objectives{grid-template-columns:repeat(2,minmax(0,1fr));font-size:.86rem}.rbm-placement [role=group] button{padding:.3rem;font-size:.82rem}}
 `;
 

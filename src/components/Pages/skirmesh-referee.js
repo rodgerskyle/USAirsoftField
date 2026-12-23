@@ -155,7 +155,7 @@ export function mountReferee(host,{scoreKey,objectives,names,onCall}) {
         const name = k+' · '+labels[markers.indexOf(k)];
         add(body,'strong',name);
         const row = add(body,'div','',{'data-choices':'',role:'group','aria-label':name});
-        lights.forEach(light => add(row,'button',light,{type:'button','data-key':call+k,'data-pick':light}));
+        for (const light of lights) add(row,'button',light,{type:'button','data-key':call+k,'data-pick':light});
       }
     } else {
       const timed = mode==='failsafe';
@@ -165,7 +165,7 @@ export function mountReferee(host,{scoreKey,objectives,names,onCall}) {
           row==='points' ? 'Objective points' : row+' · '+labels[markers.indexOf(row)];
         add(body,'strong',heading);
         const group = add(body,'div','',{'data-fields':'',role:'group','aria-label':heading});
-        teams.forEach((team,j) => {
+        for (const [j,team] of teams.entries()) {
           const key = row+j, name = team+' · '+heading;
           const column = add(group,'div','');
           const label = add(column,'label',team+(timed?' attack':''));
@@ -173,7 +173,7 @@ export function mountReferee(host,{scoreKey,objectives,names,onCall}) {
             placeholder:timed?'M:SS':'—',autocomplete:'off',maxlength:24,'aria-label':name,'data-key':key});
           input.value = timed && values[key]==='none' ? '' : values[key] || '';
           if (timed) add(column,'button','None',{type:'button','data-pick':'none','data-key':key,'aria-label':name+' · no detonation'});
-        });
+        }
       }
     }
     refresh();
