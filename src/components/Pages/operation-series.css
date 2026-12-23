@@ -110,6 +110,7 @@
 .ops-series details .ops-notes {margin-top:.65rem;}
 .ops-series :is(.ops-event-fields,.ops-fields) {display:grid;gap:.85rem;grid-template-columns:minmax(0,2fr) minmax(11rem,1fr);}
 .ops-series .ops-fields {grid-template-columns:minmax(0,1fr) 6.7rem 6.7rem;}
+.ops-series [data-format="heist"] .ops-fields {grid-template-columns:minmax(0,1fr) 6.7rem;}
 .ops-series label {display:grid;gap:.3rem;min-width:0;font-size:.96rem;font-weight:650;}
 .ops-series :is(input,select,textarea) {width:100%;min-width:0;min-height:46px;appearance:none;margin:0;text-align:left;background:var(--ops-surface);
   color:var(--ops-ink);box-shadow:none;border:1px solid var(--ops-border);font:inherit;font-weight:450;font-size:1rem;padding:.62rem .75rem;border-radius:7px;line-height:1.4;}
@@ -150,6 +151,19 @@
 .ops-series .ops-btn.ops-gold {color:#171b24;background:#ffd36b;border-color:#d4a746;}
 .ops-series .ops-loot {display:grid;gap:.5rem;}
 .ops-series .ops-loot h4,.ops-series .ops-loot p {font-weight:750;color:#ffe2a1;}
+.ops-series .ops-rule small+.ops-actions {margin-top:.8rem;}
+.ops-series .ops-stash {display:grid;gap:.3rem;}
+.ops-series .ops-slip {display:grid;grid-template-columns:minmax(0,1.7fr) repeat(3,minmax(0,1fr));align-items:center;gap:.25rem;font-size:.93rem;}
+.ops-series .ops-slip label {position:relative;cursor:pointer;}
+.ops-series .ops-slip input {position:absolute;inset:0;min-height:0;height:100%;padding:0;opacity:0;cursor:pointer;}
+.ops-series .ops-slip label span {display:grid;place-items:center;min-height:44px;border-radius:.45rem;border:1px solid var(--ops-border);font-weight:700;}
+.ops-series .ops-slip input:focus-visible+span {outline:3px solid #208be2;outline-offset:1px;}
+.ops-series .ops-slip input:checked+span {border:2px solid currentColor;background:var(--ops-faint);}
+.ops-series .ops-slip [value="camo"]:checked+span {background:#ffda51;color:#211a07;}
+.ops-series .ops-slip [value="solid"]:checked+span {background:#175abc;color:white;border-color:#155ab5;}
+.ops-series .ops-slip:nth-child(9) {border-top:2px solid #d4a746;padding-top:.35rem;}
+.ops-series .ops-review:has(.ops-stash) {padding:1rem;overflow-y:auto;overscroll-behavior:contain;}
+.ops-series .ops-review:has(.ops-stash) .ops-actions {position:sticky;bottom:-1rem;padding-block:.6rem 1rem;background:var(--ops-surface);border-top:1px solid var(--ops-border);}
 .ops-series .ops-deposits {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem;}
 .ops-series .ops-deposits fieldset {padding:.5rem .65rem .75rem;}
 .ops-series .ops-deposits fieldset:first-child {border-top:4px solid #e6b716;}
@@ -158,6 +172,7 @@
 .ops-series input:read-only {background:var(--ops-faint);}
 .ops-series .ops-deposits input:disabled {opacity:.55;}
 @container (max-width:38rem) {
+  .ops-series [data-format="heist"] .ops-fields {grid-template-columns:minmax(0,1fr);}
   .ops-series .ops-heist-hero {display:grid;grid-template-columns:minmax(0,1fr);}
   .ops-series .ops-heist-hero img {order:0;width:75%;max-width:15rem;margin:0;}
   .ops-series .ops-hero>div {max-width:100%;}
