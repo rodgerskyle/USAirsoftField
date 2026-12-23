@@ -20,7 +20,7 @@ export function roundConsoleNotice(body) {
     ? 'Round ended and MVP nominations are open.' : roundConsoleNotices[body.phase];
 }
 
-export function mountRoundConsole(root, { save, timingUrl, requestGames, requestLineup, scoresUrl, openBriefing, mapImageUrl='https://app.usairsoftfield.com/assets/field-map.jpg' }) {
+export function mountRoundConsole(root, { save, timingUrl, requestGames, requestLineup, scoresUrl, openBriefing, requestBriefing, mapImageUrl='https://app.usairsoftfield.com/assets/field-map.jpg' }) {
   const section = document.createElement('section');
   section.hidden = true;
   section.className = 'card lg-round-ops field-rounds-panel round-run-desk';
@@ -28,7 +28,9 @@ export function mountRoundConsole(root, { save, timingUrl, requestGames, request
   section.innerHTML = `<header class="round-desk-heading"><h2>Run the next round</h2><span class="round-phase" data-phase-label role="status"></span></header>
     <div class="round-map-practice" style="display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .8rem">
       <button type="button" class="btn btn-secondary" data-console-planner aria-haspopup="dialog">Explore Skirmesh maps</button>
-      <small>All 12 modes · No scheduled round needed</small>
+      <small>All 12 modes · Preview or show on Barracks TV without scheduling</small>
+      <strong role="status" data-console-quick-status hidden></strong>
+      <button type="button" class="btn btn-secondary" data-console-quick-hide hidden>Hide from TV</button>
     </div>
     <label class="field">Game round<select data-console-round></select></label>
     <p data-console-state role="status"></p>
@@ -48,7 +50,7 @@ export function mountRoundConsole(root, { save, timingUrl, requestGames, request
   const picker = section.querySelector('select'), state = section.querySelector('[data-console-state]');
   const mapButton = section.querySelector('[data-console-briefing]');
   const explore = section.querySelector('[data-console-planner]');
-  const planner = createMapPlanner(explore,mapImageUrl);
+  const planner = createMapPlanner(explore,mapImageUrl,requestBriefing);
   const buttons = Array.from(section.querySelectorAll('[data-phase]'));
   let board, now, disabled, selected, optionsKey, sending = false;
   async function submit(body) {
@@ -76,6 +78,7 @@ export function mountRoundConsole(root, { save, timingUrl, requestGames, request
       (isToday(game) || Date.parse(game.startsAt) > now) && ['queued','scheduled','delayed','live'].includes(game.status));
     const started = game => game.status === 'live' || (game.status === 'scheduled' && Date.parse(game.startsAt) <= now);
     const running = rounds.find(game => isToday(game) && started(game) && Date.parse(game.endsAt) > now);
+    planner.update(board,now,locked || sending,Boolean(running));
     const todaysRounds = rounds.filter(isToday);
     selected = rounds.find(game => game.id === picker.value) || running ||
       todaysRounds.find(game => board.briefingGameId === game.id) || todaysRounds.find(game => !started(game)) ||
@@ -145,7 +148,7 @@ export function mountRoundConsole(root, { save, timingUrl, requestGames, request
     if(!button || button.disabled || sending || disabled || !board?.isStaff) return;
     const phase=button.dataset.phase;
     const body={action:'runRoundConsole',phase,commandId:crypto.randomUUID(),
-      clockRevision:board.barracksClock?.revision ?? 0, displayRevision:board.briefingDisplayRevision ?? 0};
+      clockRevision:board.barracksClock?.revision ?? 0, displayRevision:planner.displayRevision ?? board.briefingDisplayRevision ?? 0};
     if(phase!=='break') Object.assign(body,{gameId:selected.id,revision:selected.revision});
     if(phase==='finish') {
       const openMvpVote = button.hasAttribute('data-open-mvp');

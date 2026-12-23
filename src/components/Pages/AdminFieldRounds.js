@@ -42,7 +42,7 @@ const actions = {
     clearBarracksClock: 'TV countdown stopped.',
 };
 
-function RoundConsole({ board, now, disabled, save, request, finishedRound }) {
+function RoundConsole({ board, now, disabled, save, request, refresh, finishedRound }) {
     const root = useRef(null);
     const panel = useRef(null);
     const saver = useRef(save);
@@ -51,13 +51,18 @@ function RoundConsole({ board, now, disabled, save, request, finishedRound }) {
         panel.current = mountRoundConsole(root.current, {
             save: body => saver.current(body),
             openBriefing: openRoundBriefing,
+            requestBriefing: async (path, options) => {
+                const result = await request(path, options);
+                if (result?.ok && options?.method === 'POST' && !options.signal?.aborted) void refresh();
+                return result;
+            },
             timingUrl: 'https://app.usairsoftfield.com/#staff/tool/game-timing',
             scoresUrl: '/admin/scores',
             requestGames: (body, signal) => request('/api/skirmesh/games', {method:'POST',body,signal}),
             requestLineup: (body, signal) => request('/api/round-roster', {method:'POST',body,signal}),
         });
         return () => panel.current.destroy();
-    }, [request]);
+    }, [request, refresh]);
     useEffect(() => panel.current.update(board, now, disabled), [board, now, disabled]);
     useEffect(() => { if (finishedRound) panel.current.reviewLineup(finishedRound); }, [finishedRound]);
     return <div ref={root} />;
@@ -594,7 +599,7 @@ export default function AdminFieldRounds({ request }) {
             {error && <p className="field-rounds-error" role="alert">{error} {board && 'Round controls will resume when the board reconnects.'}</p>}
             {notice && <p role={notice.error ? 'alert' : 'status'} className={notice.error ? 'field-rounds-error' : 'field-rounds-success'}>{notice.text}</p>}
             {board && <>
-                <RoundConsole board={board} now={now} disabled={disabled} save={save} request={request} finishedRound={finishedRound} />
+                <RoundConsole board={board} now={now} disabled={disabled} save={save} request={request} refresh={refresh} finishedRound={finishedRound} />
                 <BarracksClockControls clock={board.barracksClock} now={now} disabled={disabled} onSave={save} />
                 <section className="field-rounds-panel" aria-labelledby="field-rounds-current">
                     <div className="field-rounds-card-header">
@@ -604,8 +609,7 @@ export default function AdminFieldRounds({ request }) {
                             <a className="btn btn-outline-secondary" href={fieldStaffPaths.tv + "?preview=effects"} target="_blank" rel="noopener noreferrer">Preview TV effects</a>
                         </div>
                     </div>
-                    {(rounds.active.length > 0 || rounds.upcoming.length > 0) &&
-                        <p>Leave Barracks TV open on the display. Choose a round’s briefing map below to present from this device.</p>}
+                    <p>Leave Barracks TV open on the display. Choose a round’s briefing map or use <strong>Explore Skirmesh maps</strong> above to present without a scheduled round.</p>
                     {!rounds.active.length && !rounds.upcoming.length && <p>No rounds are scheduled in the next seven days.</p>}
                     {[...rounds.active, ...rounds.upcoming].map(round => <RoundCard key={round.id} catalog={catalog}
                         round={round} live={rounds.active.includes(round)} hasCurrentRound={Boolean(rounds.current)}

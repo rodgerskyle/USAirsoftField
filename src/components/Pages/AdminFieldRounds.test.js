@@ -1039,7 +1039,7 @@ test('staff can try all twelve maps with an empty schedule without publishing or
     fireEvent.change(picker, { target: { value: 'skirmesh-crosswire' } });
     expect(dialog.querySelector('[data-objective="c"]')).toHaveValue('36');
     expect(dialog.querySelector('.rbm-objectives')).toHaveTextContent('10 min');
-    expect(tools.queryByRole('button', { name: /Show on Barracks TV|Start game|Add to field schedule/i })).toBeNull();
+    expect(tools.queryByRole('button', { name: /Start game|Add to field schedule/i })).toBeNull();
     fireEvent.click(tools.getByRole('button', { name: 'Player view' }));
     const surface = dialog.querySelector('[data-planner-surface]');
     expect(surface.querySelector('.rbm-edit, .rbm-tools, .rbm-placement, .skm-ref, [data-objective]')).toBeNull();
@@ -1061,6 +1061,106 @@ test('staff can try all twelve maps with an empty schedule without publishing or
     expect(write).not.toHaveBeenCalled();
     unmount();
     expect(document.querySelector('dialog.skm-planner, .rbm-stage')).toBeNull();
+});
+
+test('an empty regular desk can present and edit a Skirmesh map on a second TV, then hide it after closing the planner', async () => {
+    const board = { serverNow: new Date().toISOString(), isStaff: true, games: [], briefingGameId: null, briefingDisplayRevision: 3, quickBriefing: null };
+    const writes = [];
+    const request = jest.fn(async (path, options = {}) => {
+        if (path === ROUND_CATALOG_PATH) return catalog;
+        if (path === STAFF_ROUNDS_PATH) return { ...board };
+        if (path !== LIVE_ROUNDS_PATH || options.method !== 'POST') throw Error('Unexpected staff request');
+        const { body } = options;
+        writes.push(body);
+        if (body.displayRevision !== board.briefingDisplayRevision) throw Error('Stale TV request');
+        if (body.action === 'showQuickBriefing') {
+            board.quickBriefing = { modeId: body.map.objectives.modeId, map: body.map, expiresAt: new Date(Date.now() + 1800000).toISOString() };
+        } else if (body.action === 'hideQuickBriefing') board.quickBriefing = null;
+        else throw Error('Unexpected TV command');
+        return { ok: true, displayRevision: ++board.briefingDisplayRevision, quickBriefing: board.quickBriefing };
+    });
+    const publicRequest = jest.fn(async path => {
+        if (path === LIVE_ROUNDS_PATH) return { serverNow: board.serverNow, games: [], isStaff: false };
+        if (path === briefingPath) return { displayRevision: board.briefingDisplayRevision, briefing: board.quickBriefing && {
+            gameId: 'quick:skirmesh-crosswire', title: 'Crosswire', map: board.quickBriefing.map, revision: board.briefingDisplayRevision, mapPins: {},
+        } };
+        throw Error('Unexpected public request');
+    });
+    const staff = within(render(<AdminFieldRounds request={request} />).container);
+    const tv = within(render(<HelmetProvider><MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <BarracksTV request={publicRequest} />
+    </MemoryRouter></HelmetProvider>).container);
+    const receive = () => act(async () => { window.dispatchEvent(new Event('online')); });
+    const desk = await staff.findByRole('region', { name: 'Run the next round' });
+    const hide = desk.querySelector('[data-console-quick-hide]');
+    expect(hide).not.toBeVisible();
+    fireEvent.click(within(desk).getByRole('button', { name: 'Explore Skirmesh maps' }));
+    const dialog = screen.getByRole('dialog', { name: 'Skirmesh map planner' });
+    const picker = within(dialog).getByLabelText('Skirmesh game');
+    fireEvent.change(picker, { target: { value: 'skirmesh-crosswire' } });
+    fireEvent.change(dialog.querySelector('[data-objective="c"]'), { target: { value: '36' } });
+    expect(writes).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Show on Barracks TV' }));
+    await waitFor(() => expect(dialog.querySelector('[data-quick-hide]')).toBeVisible());
+    expect(writes[0]).toMatchObject({ action: 'showQuickBriefing', displayRevision: 3,
+        map: { objectives: { modeId: 'skirmesh-crosswire', c: 36, call: 0 } } });
+    expect(writes[0]).not.toHaveProperty('gameId');
+    await receive();
+    const display = await tv.findByRole('region', { name: 'Round briefing' });
+    expect(display).toHaveTextContent('Bridge');
+    expect(display.querySelector('path[data-landmark="36"]')).toBeInTheDocument();
+    expect(display.querySelector('button,select,[data-quick-status],.rbm-placement')).toBeNull();
+    fireEvent.click(dialog.querySelector('[data-call="1"]'));
+    await waitFor(() => expect(writes).toHaveLength(2), { timeout: 2500 });
+    expect(writes[1]).toMatchObject({ action: 'showQuickBriefing', displayRevision: 4, map: { objectives: { c: 36, call: 1 } } });
+    await receive();
+    expect(display).toHaveTextContent('10 min');
+    fireEvent.change(picker, { target: { value: 'sticky-bomb' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(display).toHaveTextContent('Bridge');
+    expect(hide).toBeVisible();
+    fireEvent.click(hide);
+    await waitFor(() => expect(hide).not.toBeVisible());
+    expect(writes).toHaveLength(3);
+    expect(writes[2]).toMatchObject({ action: 'hideQuickBriefing', displayRevision: 5 });
+    await receive();
+    expect(display).not.toBeVisible();
+    expect(board.games).toHaveLength(0);
+    expect(within(desk).getByLabelText('Game round')).toBeDisabled();
+});
+
+test('switching to a private map while sending finishes edits to the original map and frees the show button', async () => {
+    const board = { serverNow: new Date().toISOString(), isStaff: true, games: [], briefingDisplayRevision: 0 };
+    const writes = [];
+    let confirm;
+    const first = new Promise(resolve => { confirm = resolve; });
+    const request = jest.fn(async (path, { body } = {}) => {
+        if (path === ROUND_CATALOG_PATH) return catalog;
+        if (path === STAFF_ROUNDS_PATH) return { ...board };
+        if (path !== LIVE_ROUNDS_PATH || body.action !== 'showQuickBriefing') throw Error('Unexpected map request');
+        writes.push(body);
+        if (writes.length === 1) await first;
+        board.quickBriefing = { modeId: body.map.objectives.modeId, map: body.map, expiresAt: new Date(Date.now() + 1800000).toISOString() };
+        return { ok: true, displayRevision: ++board.briefingDisplayRevision, quickBriefing: board.quickBriefing };
+    });
+    render(<AdminFieldRounds request={request} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Explore Skirmesh maps' }));
+    const dialog = screen.getByRole('dialog', { name: 'Skirmesh map planner' });
+    const show = dialog.querySelector('[data-quick-show]');
+    fireEvent.click(show);
+    fireEvent.change(dialog.querySelector('[data-objective="c"]'), { target: { value: '36' } });
+    fireEvent.change(within(dialog).getByLabelText('Skirmesh game'), { target: { value: 'sticky-bomb' } });
+    expect(show).toBeDisabled();
+    expect(writes).toHaveLength(1);
+    await act(async () => { confirm(); });
+    await waitFor(() => expect(show).toBeEnabled());
+    expect(writes.map(({ map, displayRevision }) => [map.objectives.modeId, map.objectives.c, displayRevision]))
+        .toEqual([['skirmesh-gridlock', 12, 0], ['skirmesh-gridlock', 36, 1]]);
+    expect(dialog.querySelector('[data-quick-status]')).toHaveTextContent('Gridlock');
+    expect(dialog.querySelectorAll('[data-box]')).toHaveLength(2);
+    fireEvent.click(show);
+    await waitFor(() => expect(writes).toHaveLength(3));
+    expect(writes[2]).toMatchObject({ displayRevision: 2, map: { objectives: { modeId: 'sticky-bomb' } } });
 });
 
 test('the regular console opens the original Sticky Bomb map even with a custom round title', async () => {

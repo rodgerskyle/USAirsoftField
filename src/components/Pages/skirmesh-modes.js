@@ -3,7 +3,7 @@ import { defaultObjectives, objectivePoints } from './skirmesh-layouts.js';
 // Shared field rules. These are placement labels, independent of the operator's device IDs.
 export const SPAWNS = ['Alpha', 'Bravo', 'Charlie', 'Foxtrot'];
 export const OBJECTIVES = ['Blue Conex 1', 'Blue Conex 2', 'Field 1', 'Field 2'];
-export const SKIRMESH_LAYOUT = 'Four boxes serve the respawns. Two objective boxes stay in the Blue Conexes. The referee confirms the flexible positions before play. The briefing map highlights objectives for all 12 modes.';
+export const SKIRMESH_LAYOUT = 'Four boxes serve the respawns. Two objective boxes stay in the Blue Conexes. The referee confirms the flexible positions before play. Watch Barracks TV for the briefing map and highlighted objectives for all 12 modes.';
 export const SKIRMESH_CHECK_IN = 'Before each game, tap your wristband at your assigned spawn and check your team color. Camo is yellow and Solid is blue. Once play starts, Alpha, Bravo, Charlie and Foxtrot are for respawns only.';
 export const SKIRMESH_RESPAWN = 'Call your hit, drop any carried prop and go to a spawn assigned to your team. Tap in, wait for the release, then tap out and confirm green. Returns are unlimited.';
 export const SKIRMESH_CHECK = 'Use Team Registry at Alpha, Bravo, Charlie and Foxtrot before each game, then switch all four to Medic Station for play. In a private test, check both colors through the switch, a respawn and a scoring action. Clear the test, register everyone again and verify all four spawns are ready. Keep all objectives and tag scans away from the spawns.';
