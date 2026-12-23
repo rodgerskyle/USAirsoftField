@@ -1,4 +1,6 @@
-// Map Maker, USAW Modern Field Map (3000 × 1688), 23 December 2026.
+import { boundaries } from './skirmesh-boundaries.js';
+
+// Offline baseline from Map Maker, USAW Modern Field Map (3000 × 1688), 23 December 2026.
 // These numeric IDs are persisted in briefing JSON. Append new entries, never renumber.
 // Location 25, Location 76 and Location 81 have no shape in Map Maker.
 // Use an interior anchor for irregular outlines whose bounding center is outside.
@@ -95,6 +97,8 @@ const sites = [
   ["Cabin House",1776,463], // 89
   ["Utilities Building",1548,1394], // 90
 ];
+// Only the original seed includes numeric reader prefixes.
+for (const site of sites) site[0]=site[0].replace(/^\d+ /,'');
 const manual = [
   {"id":"skirmesh-crosswire","name":"Crosswire","c":38,"d":49},
   {"id":"skirmesh-switchback","name":"Switchback","c":38,"d":47},
@@ -132,21 +136,129 @@ export function defaultObjectives(modeId) {
   return preset ? {modeId,c:preset.c,d:preset.d,...(preset.e!=null?{e:preset.e,f:preset.f}:{}),call:0} : null;
 }
 const reserved = new Set([0,1,2,3,7,68,69,70]);
-export const fieldLandmarks = sites.map(([name,x,y],id)=>({id,name:name.replace(/^\d+ /,''),x,y}))
-  .sort((a,b)=>a.name.localeCompare(b.name));
-const allChoices = fieldLandmarks.filter(site=>!reserved.has(site.id)).map(({id,name})=>({id,name}));
-export const objectiveChoices = allChoices.filter(site=>site.id!==8 && site.id!==9);
+const isSpawn = (id,name) => reserved.has(id) || /spawn|\bf\.?\s*o\.?\s*b\b|forward operating base/i.test(name);
+const isConex = id => id===8 || id===9;
+export const fieldLandmarks = [];
+const allChoices = [];
+export const objectiveChoices = [];
 export const choicesFor = id => id==='sticky-bomb' ? allChoices : objectiveChoices;
+
+// Consumers keep references to these arrays. Retired IDs continue to resolve
+// in saved briefings, but are never offered for a new assignment.
+function refreshChoices(active) {
+  active.sort((a,b)=>a.name.localeCompare(b.name));
+  const choices=active.filter(({id,name})=>!isSpawn(id,name)).map(({id,name})=>({id,name}));
+  fieldLandmarks.splice(0,fieldLandmarks.length,...active);
+  allChoices.splice(0,allChoices.length,...choices);
+  objectiveChoices.splice(0,objectiveChoices.length,...choices.filter(({id})=>!isConex(id)));
+}
+refreshChoices(sites.map(([name,x,y],id)=>({id,name,x,y})));
+
+const listeners=new Set();
+let revision=0;
+
+export function subscribeFieldMap(callback) {
+  listeners.add(callback);
+  return ()=>{ listeners.delete(callback); };
+}
+
+// Accept only the absolute polygons and circular arcs used by Map Maker.
+function validOutline(d) {
+  if (typeof d!=='string' || d.length>32768 || !/^M[0-9., LA]+Z$/.test(d)) return false;
+  const segments=d.slice(0,-1).split(/(?=[LA])/);
+  if (segments.length<3) return false;
+  return segments.every(segment=>{
+    const arc=segment[0]==='A';
+    const tokens=segment.slice(1).trim().split(/[ ,]+/);
+    if (tokens.length!==(arc?7:2) || !tokens.every(s=>/^\d+(\.\d+)?$/.test(s))) return false;
+    const [x,y]=tokens.slice(-2).map(Number);
+    return x<=3000 && y<=1688 && (!arc || (Number(tokens[0])<=3000 && Number(tokens[1])<=1688 &&
+      Number(tokens[2])<=360 && /^[01]$/.test(tokens[3]) && /^[01]$/.test(tokens[4])));
+  });
+}
+
+export function installFieldMap(snapshot) {
+  if (!Number.isSafeInteger(snapshot?.revision) || snapshot.revision<=revision) return false;
+  const {locations}=snapshot;
+  if (!Array.isArray(locations) || locations.length<sites.length || locations.length>512) return false;
+  const next=[],shapes={},active=[],names=new Set();
+  for (const row of locations) {
+    if (!row || row.id!==next.length) return false;
+    const {id,name,x,y,d,halfWidth,halfHeight,retired=false}=row;
+    if (typeof name!=='string' || !name.trim() || name.length>96 || names.has(name.toLowerCase()) ||
+        /[<>\u202a-\u202e\u2066-\u2069]/.test(name) || [...name].some(ch=>ch.charCodeAt(0)<32) ||
+        typeof retired!=='boolean' ||
+        ![x,y,halfWidth,halfHeight].every(Number.isFinite) ||
+        x<0 || x>3000 || y<0 || y>1688 || halfWidth<=0 || halfWidth>3000 ||
+        halfHeight<=0 || halfHeight>1688 || !validOutline(d)) return false;
+    names.add(name.toLowerCase());
+    next.push([name,x,y]);
+    shapes[id]={d,halfWidth,halfHeight};
+    if (!retired) active.push({id,name,x,y});
+  }
+  if (!active.length) return false;
+  // Replace the complete snapshot only after every entry has passed validation.
+  sites.splice(0,sites.length,...next);
+  Object.assign(boundaries,shapes);
+  refreshChoices(active);
+  revision=snapshot.revision;
+  for (const update of [...listeners]) {
+    try { update(revision); } catch (error) { console.error('Unable to refresh field map',error); }
+  }
+  return true;
+}
+
+function watchFieldMap() {
+  if (typeof window==='undefined' || typeof document==='undefined' || typeof window.fetch!=='function') return;
+  const {origin,protocol,hostname}=window.location || {};
+  const sameSite=['https://app.usairsoftfield.com','https://usaw-field-companion.pink-bud-3735.chatgpt.site'].includes(origin);
+  const website=['https://www.usairsoftfield.com','https://usairsoftfield.com'].includes(origin);
+  const mobile=origin==='https://localhost' || (protocol==='capacitor:' && hostname==='localhost');
+  if (!sameSite && !website && !mobile) return;
+  const url=(sameSite?'':'https://app.usairsoftfield.com')+'/api/skirmesh/field-map';
+  let loading=false;
+  async function refresh() {
+    if (loading || document.hidden) return;
+    loading=true;
+    const controller=new AbortController();
+    const timeout=window.setTimeout(()=>controller.abort(),15000);
+    try {
+      const response=await window.fetch(url,{
+        credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal
+      });
+      if (response.ok) installFieldMap(await response.json());
+    } catch {
+      // A temporary outage keeps the last good map, including the offline seed.
+    } finally {
+      window.clearTimeout(timeout);
+      loading=false;
+    }
+  }
+  document.addEventListener('visibilitychange',refresh);
+  window.setInterval(refresh,120000);
+  refresh();
+}
+watchFieldMap();
+
 export const timedCalls = id => id==='skirmesh-crosswire'||id==='skirmesh-switchback';
-export function validObjectives(value,modeId) {
+function checkObjectives(value,modeId,allowPending) {
   if (!value || typeof value!=='object'||Array.isArray(value)||!isLayoutMode(modeId)||value.modeId!==modeId) return false;
   const keys=locationKeys(modeId);
   if (Object.keys(value).length!==keys.length+2 || !Number.isInteger(value.call) ||
       value.call<0 || value.call>(timedCalls(modeId)?4:0)) return false;
   const ids=keys.map(k=>value[k]);
-  if (!ids.every(id=>Number.isInteger(id)&&choicesFor(modeId).some(site=>site.id===id))) return false;
+  if (!ids.every(id=>Number.isInteger(id) && id>=0 && id<512 && (sites[id] ?
+    !isSpawn(id,sites[id][0]) && (modeId==='sticky-bomb' || !isConex(id)) : allowPending))) return false;
   // Some landmarks (e.g. separate floors) share a single map position.
-  return new Set(ids.map(id=>sites[id].slice(1).join(','))).size===ids.length;
+  return new Set(ids.map(id=>sites[id] ? sites[id].slice(1).join(',') : id)).size===ids.length;
+}
+export function validObjectives(value,modeId) {
+  return checkObjectives(value,modeId,false);
+}
+// A saved round can arrive before the public map fetch. Preserve its payload
+// for the next revision, without allowing unresolved IDs through validation.
+export function pendingObjectives(value,modeId) {
+  return checkObjectives(value,modeId,true) && locationKeys(modeId).some(key=>!sites[value[key]]);
 }
 export function normalizeObjectives(value,modeId) {
   const result=defaultObjectives(modeId);
@@ -166,7 +278,7 @@ export function objectivePoints(value) {
     const letter='ABCDEF'[i];
     const role=preset?.roles?.[i] || playtestRole(value,letter);
     const cache=value.modeId==='skirmesh-dead-drop' && i>=2;
-    return {letter,id,name:title.replace(/^\d+ /,''),x:x/3000,y:y/1688,
+    return {letter,id,name:title,x:x/3000,y:y/1688,
       key, role, suggested:!!key && !!preset?.suggested?.includes(key) && preset[key]===id,
       device:cache?null:['8B 1E','8B 20','8B 34','8B 47'][i]};
   });

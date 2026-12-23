@@ -26,6 +26,7 @@ export const objectiveCSS = `
 .rbm-objectives span[data-highlight=true]{box-shadow:inset 0 0 0 2px #55f3cf}
 .round-brief-tv .rbm-objectives {font-size:clamp(13px,2.05vh,3rem);padding:.25em .6em}
 .rbm-placement {padding:.65rem;display:flex;align-items:end;gap:.5rem;flex-wrap:wrap}
+.rbm-loading-locations .rbm-placement,.rbm-loading-locations .skm-ref{display:none}
 .rbm-placement label {flex:1 1 12rem;min-width:0;color:#e3edfa;font:600 .9rem/1.4 system-ui,sans-serif}
 .rbm-placement button,.rbm-placement select {border:1px solid #58728d;background:#203c57;color:#fff;font:600 .95rem system-ui,sans-serif;min-height:44px;cursor:pointer;border-radius:.45rem;padding:.45rem;margin:0}
 .rbm-placement select {display:block;width:100%;margin-top:.2rem}
@@ -148,11 +149,10 @@ export function mountObjectives({outer,legend,layer,svg,editable,scoreKey,initia
   const onCall=call=>change({call});
   if(editable){
     const tools=add(outer,'div','',{class:'rbm-placement'});
-    for(const {key,letter,role,device} of objectivePoints(initial)){
+    for(const {key,letter,role,device} of objectivePoints(defaultObjectives(modeId))){
       if(!key) continue;
       const label=[letter,timedCalls(modeId)?'':role,device].filter(Boolean).join(' · ');
       const select=add(add(tools,'label',label),'select','',{'data-objective':key});
-      for(const {id,name} of choicesFor(modeId)) add(select,'option',name,{value:id});
       select.addEventListener('change',()=>change({[key]:Number(select.value)}));
       selects.push({select,key});
     }
@@ -172,9 +172,18 @@ export function mountObjectives({outer,legend,layer,svg,editable,scoreKey,initia
     }
     note=add(tools,'small','',{role:'status'});
   }
-  function update(value,pins,zoom){
-    const changed=value!==current || !note?.textContent;
+  function update(value,pins,zoom,refreshLocations=false){
+    const changed=refreshLocations || value!==current || !note?.textContent;
     current=value;
+    const waiting=!validObjectives(value,modeId);
+    outer.classList.toggle('rbm-loading-locations',waiting);
+    if(waiting){
+      // Do not draw preset sites in place of newer assignments.
+      layer.replaceChildren();
+      banner.replaceChildren();
+      add(banner,'strong','Waiting for the latest field locations…');
+      return;
+    }
     const points=objectivePoints(value);
     drawObjectives(layer,points,value,zoom,svg);
     banner.replaceChildren();
@@ -190,9 +199,22 @@ export function mountObjectives({outer,legend,layer,svg,editable,scoreKey,initia
     }
     if(editable){
       if(changed) {
+        const choices=choicesFor(modeId);
         selects.forEach(({select,key})=>{
+          if(refreshLocations || !select.options.length){
+            select.replaceChildren();
+            for(const {id,name} of choices) add(select,'option',name,{value:id});
+          }
+          // Show an existing assignment even if it left the public catalog.
+          // Offer only active locations for the staff member's next choice.
+          select.querySelector('[data-retired]')?.remove();
+          if(!choices.some(site=>site.id===value[key])){
+            const point=points.find(p=>p.key===key);
+            add(select,'option',point.name+' (retired)',{value:point.id,'data-retired':'',disabled:''});
+          }
           select.value=String(value[key]);
-          for(const opt of select.options) opt.disabled=!validObjectives({...value,[key]:Number(opt.value)},modeId);
+          for(const opt of select.options) opt.disabled=opt.hasAttribute('data-retired') ||
+            !validObjectives({...value,[key]:Number(opt.value)},modeId);
         });
         calls.forEach((btn,i)=>btn.setAttribute('aria-pressed',String(i===value.call)));
       }

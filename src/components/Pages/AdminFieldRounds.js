@@ -7,6 +7,7 @@ import { FieldPinPicker, readMapPins, roundPinLocation } from './FieldRoundMap';
 import { openRoundBriefing, RoundBriefingEditor } from './RoundBriefing';
 import { fieldStaffPaths } from '../constants/fieldStaffApi';
 import FieldSectionLinks from './FieldSectionLinks';
+import FieldMapSync from './FieldMapSync';
 import GameDayServiceTimes from './GameDayServiceTimes';
 import { mountRoundConsole, roundConsoleNotice } from './round-console';
 import './FieldRounds.css';
@@ -646,6 +647,7 @@ export default function AdminFieldRounds({ request }) {
                             !catalogError && <p role="status">Loading game modes…</p>)}
                     </section>
                 </div>
+                {board.isStaff && <FieldMapSync request={request} />}
                 {board.isStaff && <GameDayServiceTimes request={request} />}
                 {showMvp && <RoundMvpControls
                     poll={board.mvpPoll} rounds={board.mvpRounds} pastResults={board.mvpPastResults} now={now} disabled={disabled} onSave={save} />}

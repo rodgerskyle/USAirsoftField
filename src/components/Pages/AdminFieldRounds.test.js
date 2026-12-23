@@ -1320,3 +1320,25 @@ test('uses the staff endpoint only when Skirmesh games are open and keeps linked
     expect(within(desk).getByText(/offer a rental/)).toBeInTheDocument();
     expect(request).toHaveBeenCalledWith('/api/skirmesh/games', expect.objectContaining({method:'POST',body:{action:'bands'}}));
 });
+
+test('map updates compare saved shapes first, require a reviewed version and leave round actions alone', async () => {
+    const rows = [['Armory', 'M 4,0 L 8,2 L 4,4 Z']];
+    const snapshot = { mapId: 1866, width: 3000, height: 1688, rows };
+    const file = { size: 200, text: async () => JSON.stringify(snapshot) };
+    const onWrite = jest.fn(async body => body.action === 'previewFieldMap'
+        ? { revision: 4, count: 92, canSave: true, different: true, added: ['Armory'], changed: [], retired: [] }
+        : { revision: 5, count: 92, saved: true });
+    const request = mockStaffRequest({ current: () => [], onWrite });
+    render(<AdminFieldRounds request={request} />);
+    fireEvent.click(await screen.findByText('Skirmesh map sync'));
+    const picker = screen.getByLabelText('Compare saved map');
+    fireEvent.change(picker, { target: { files: [file] } });
+    const confirm = await screen.findByRole('button', { name: 'Publish map to website and app' });
+    expect(onWrite).toHaveBeenCalledTimes(1);
+    expect(onWrite).toHaveBeenCalledWith({ ...snapshot, action: 'previewFieldMap' });
+    fireEvent.click(confirm);
+    expect(await screen.findByText(/Published map version 5 with 92/)).toBeInTheDocument();
+    expect(onWrite).toHaveBeenCalledTimes(2);
+    expect(onWrite).toHaveBeenLastCalledWith({ ...snapshot, action: 'saveFieldMap', revision: 4 });
+    expect(confirm).not.toBeInTheDocument();
+});
