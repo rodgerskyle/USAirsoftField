@@ -1063,6 +1063,25 @@ test('staff can try all twelve maps with an empty schedule without publishing or
     expect(document.querySelector('dialog.skm-planner, .rbm-stage')).toBeNull();
 });
 
+test('new Skirmesh landmarks can be briefed while spawns and FOBs stay off objective menus', async () => {
+    const writes = jest.fn();
+    render(<AdminFieldRounds request={mockStaffRequest({ current: () => [], onWrite: writes })} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Explore Skirmesh maps' }));
+    const dialog = screen.getByRole('dialog', { name: 'Skirmesh map planner' });
+    const field = dialog.querySelector('[data-objective="c"]');
+    expect(Array.from(field.options, option => option.text).join(' ')).not.toMatch(/spawn|FOB/i);
+    for (const [value, name] of [['71', 'Armory'], ['23', "Dune's Dinner"], ['90', 'Utilities Building']]) {
+        fireEvent.change(field, { target: { value } });
+        expect(field).toHaveDisplayValue(name);
+        expect(dialog.querySelector('.rbm-objectives')).toHaveTextContent(name);
+        expect(dialog.querySelector(`[data-landmark="${value}"]`)).toBeInTheDocument();
+    }
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Player view' }));
+    expect(dialog.querySelector('[data-landmark="90"]')).toBeInTheDocument();
+    expect(dialog.querySelector('[data-landmark="71"]')).toBeNull();
+    expect(writes).not.toHaveBeenCalled();
+});
+
 test('an empty regular desk can present and edit a Skirmesh map on a second TV, then hide it after closing the planner', async () => {
     const board = { serverNow: new Date().toISOString(), isStaff: true, games: [], briefingGameId: null, briefingDisplayRevision: 3, quickBriefing: null };
     const writes = [];

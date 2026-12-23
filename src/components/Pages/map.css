@@ -281,11 +281,36 @@
   color: #fff;
 }
 
+.field-map-finder select:focus-visible,
 .field-map-image-link:focus-visible,
 .field-map-controls button:focus-visible,
 .field-map-viewport:focus-visible {
   outline: 2px solid var(--usaw-focus);
   outline-offset: 2px;
+}
+
+.field-map-finder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+  margin-bottom: 0.7rem;
+  color: var(--field-map-text);
+  font-weight: 650;
+}
+
+.field-map-finder select {
+  min-width: 0;
+  max-width: 100%;
+  width: min(100%, 23rem);
+  min-height: 44px;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--field-map-border);
+  border-radius: 0.5rem;
+  background-color: var(--usaw-raised);
+  color: var(--field-map-text);
+  font: inherit;
+  font-size: 1rem;
 }
 
 .field-map-controls {
@@ -341,6 +366,7 @@
 }
 
 .field-map-stage {
+  position: relative;
   display: flex;
   align-items: center;
   min-height: 100%;
@@ -354,6 +380,25 @@
   aspect-ratio: 16 / 9;
   object-fit: contain;
   user-select: none;
+}
+
+.field-map-outline {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+@keyframes field-landmark-pulse {
+  from, to { fill-opacity: 0.25; }
+  50% { fill-opacity: 0.67; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .field-map-outline [data-landmark] {
+    animation: field-landmark-pulse 2.4s ease-in-out infinite;
+  }
 }
 
 .field-map-hint {
