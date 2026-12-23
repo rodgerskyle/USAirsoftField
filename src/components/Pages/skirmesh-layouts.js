@@ -1,6 +1,7 @@
 // Map Maker, USAW Modern Field Map (3000 × 1688), 23 December 2026.
 // These numeric IDs are persisted in briefing JSON. Append new entries, never renumber.
-// The unplaced Location 25 has no coordinates. FOB labels are not objectives.
+// Location 25, Location 76 and Location 81 have no shape in Map Maker.
+// Use an interior anchor for irregular outlines whose bounding center is outside.
 const sites = [
   ["01 Alpha Spawn",76,494], // 0
   ["02 Foxtrot Spawn",2912,929], // 1
@@ -16,7 +17,7 @@ const sites = [
   ["Police Station",781,1070], // 11
   ["Paint Shop",1037,1284], // 12
   ["Wash Room",1486,1274], // 13
-  ["City Hall",1255,1255], // 14
+  ["City Hall",1255,1256], // 14
   ["City Hall Locker Bay",1250,1274], // 15
   ["Meat Grinder Hallway",1254,1175], // 16
   ["UPS",1464,1151], // 17
@@ -25,21 +26,21 @@ const sites = [
   ["Church",1752,1311], // 20
   ["School House",1760,1188], // 21
   ["Gas Station",1762,1441], // 22
-  ["Dinner",1575,1533], // 23
+  ["Dune's Dinner",1575,1533], // 23
   ["West Side Snake",1175,1392], // 24
   ["East Side Snake",1332,1393], // 25
   ["Tire Shop",1026,1406], // 26
   ["US Airsoft Shop",939,1412], // 27
-  ["Bank",1101,1557], // 28
+  ["Bank",1055,1556], // 28
   ["Fire Station",939,1538], // 29
   ["General Store (1st floor Inside)",958,1175], // 30
   ["General Store (Outside Side Door)",1047,1139], // 31
-  ["General Store Stairway",849,1205], // 32
+  ["General Store Stairway",824,1180], // 32
   ["General Store (Inside 2nd Floor)",958,1175], // 33
   ["Garage",942,1112], // 34
   ["Ticket Box",873,309], // 35
   ["Bridge",753,362], // 36
-  ["Zulu",934,832], // 37
+  ["Zulu",910,833], // 37
   ["Supply Depot/MCX",645,755], // 38
   ["BBQ",528,1012], // 39
   ["South Scorpion",376,1039], // 40
@@ -69,10 +70,30 @@ const sites = [
   ["Black SUV",1155,1029], // 64
   ["Jeep",854,992], // 65
   ["West Back Hallways",1032,1630], // 66
-  ["East Back Hallways",1503,1579], // 67
+  ["East Back Hallways",1550,1627], // 67
   ["Police Station Spawn/FOB",825,1071], // 68
   ["Aaron's Corner Spawn/FOB",1822,1036], // 69
   ["Stone's Slaughter House FOB",1497,411], // 70
+  ["Armory",449,616], // 71
+  ["Dave's Dinner",305,1544], // 72
+  ["Shane's Med Center",791,1228], // 73
+  ["Hotel Bravo",793,1503], // 74
+  ["Laundry",1113,924], // 75
+  ["Hardware",1249,932], // 76
+  ["Daily News",1215,1079], // 77
+  ["Flourist",1360,934], // 78
+  ["Sam's Club",1534,939], // 79
+  ["Kyle's Pub",1620,937], // 80
+  ["Deli",1873,710], // 81
+  ["Bakery",2006,895], // 82
+  ["Attorney's office",1147,1545], // 83
+  ["Barber Shop",1727,1106], // 84
+  ["Hotel Plaza",1467,1556], // 85
+  ["Kill House",1120,1255], // 86
+  ["Homested",912,1285], // 87
+  ["Trevor's House",1215,376], // 88
+  ["Cabin House",1776,463], // 89
+  ["Utilities Building",1548,1394], // 90
 ];
 const manual = [
   {"id":"skirmesh-crosswire","name":"Crosswire","c":38,"d":49},
@@ -111,8 +132,9 @@ export function defaultObjectives(modeId) {
   return preset ? {modeId,c:preset.c,d:preset.d,...(preset.e!=null?{e:preset.e,f:preset.f}:{}),call:0} : null;
 }
 const reserved = new Set([0,1,2,3,7,68,69,70]);
-const allChoices = sites.map(([name],id)=>({id,name:name.replace(/^\d+ /,'')}))
-  .filter(site=>!reserved.has(site.id)).sort((a,b)=>a.name.localeCompare(b.name));
+export const fieldLandmarks = sites.map(([name,x,y],id)=>({id,name:name.replace(/^\d+ /,''),x,y}))
+  .sort((a,b)=>a.name.localeCompare(b.name));
+const allChoices = fieldLandmarks.filter(site=>!reserved.has(site.id)).map(({id,name})=>({id,name}));
 export const objectiveChoices = allChoices.filter(site=>site.id!==8 && site.id!==9);
 export const choicesFor = id => id==='sticky-bomb' ? allChoices : objectiveChoices;
 export const timedCalls = id => id==='skirmesh-crosswire'||id==='skirmesh-switchback';
