@@ -4,7 +4,7 @@ import {
     LIVE_ROUNDS_PATH, ROUND_CATALOG_PATH, STAFF_ROUNDS_PATH, RoundRespawns, runningBarracksClock, useLiveFieldBoard,
 } from './FieldRoundsShared';
 import { FieldPinPicker, readMapPins, roundPinLocation } from './FieldRoundMap';
-import { RoundBriefingEditor } from './RoundBriefing';
+import { openRoundBriefing, RoundBriefingEditor } from './RoundBriefing';
 import { fieldStaffPaths } from '../constants/fieldStaffApi';
 import FieldSectionLinks from './FieldSectionLinks';
 import GameDayServiceTimes from './GameDayServiceTimes';
@@ -50,6 +50,7 @@ function RoundConsole({ board, now, disabled, save, request, finishedRound }) {
     useEffect(() => {
         panel.current = mountRoundConsole(root.current, {
             save: body => saver.current(body),
+            openBriefing: openRoundBriefing,
             timingUrl: 'https://app.usairsoftfield.com/#staff/tool/game-timing',
             scoresUrl: '/admin/scores',
             requestGames: (body, signal) => request('/api/skirmesh/games', {method:'POST',body,signal}),

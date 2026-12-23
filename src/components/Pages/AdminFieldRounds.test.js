@@ -993,6 +993,49 @@ test('clearing a candidate pin keeps its name until explicitly removed and prese
     }));
 });
 
+test('the console opens the selected Skirmesh briefing without starting a round or presenting on TV', async () => {
+    const game = { ...scheduled, id: 'c92cb5f1-47d7-4788-8e1f-40ac0ab72812', title: 'Second mission',
+        modeId: 'skirmesh-crosswire', briefingRevision: 0, briefingMap: { marks: [], view: { zoom: 1, x: .5, y: .5 },
+            objectives: { modeId: 'skirmesh-crosswire', c: 38, d: 49, call: 0 } } };
+    const write = jest.fn();
+    const request = mockStaffRequest({ current: () => [scheduled, game], onWrite: write });
+    render(<AdminFieldRounds request={request} />);
+    const panel = within(await screen.findByRole('region', { name: 'Run the next round' }));
+    expect(panel.queryByRole('button', { name: 'Skirmesh briefing map' })).toBeNull();
+    fireEvent.change(panel.getByLabelText('Game round'), { target: { value: game.id } });
+    const shortcut = panel.getByRole('button', { name: 'Skirmesh briefing map' });
+    fireEvent.click(shortcut);
+    const map = screen.getByRole('region', { name: 'Briefing map for Second mission' });
+    expect(map).toHaveTextContent('Supply Depot/MCX');
+    expect(map).toHaveTextContent('North Red City');
+    expect(screen.getByRole('button', { name: 'Close briefing map' })).toHaveFocus();
+    fireEvent.click(shortcut);
+    expect(screen.getByRole('region', { name: 'Briefing map for Second mission' })).toBe(map);
+    expect(screen.queryByRole('region', { name: 'Briefing map for Countdown' })).toBeNull();
+    expect(write).not.toHaveBeenCalled();
+});
+
+test('Barracks TV displays the saved objective override without staff controls', async () => {
+    const briefing = { gameId: scheduled.id, title: 'Second mission', modeId: 'skirmesh-crosswire',
+        revision: 1, mapPins: {}, map: { marks: [], view: { zoom: 1, x: .5, y: .5 },
+            objectives: { modeId: 'skirmesh-crosswire', c: 36, d: 52, call: 1 } } };
+    const request = jest.fn(async path => {
+        if (path === LIVE_ROUNDS_PATH) return { serverNow, games: [], isStaff: false };
+        if (path === briefingPath) return { displayRevision: 1, briefing };
+        throw Error('Unexpected public request');
+    });
+    render(<HelmetProvider><MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <BarracksTV request={request} />
+    </MemoryRouter></HelmetProvider>);
+    const display = await screen.findByRole('region', { name: 'Round briefing' });
+    expect(display).toHaveTextContent('Bridge');
+    expect(display).toHaveTextContent('Pallet Town');
+    expect(display).toHaveTextContent('10 min');
+    expect(display).not.toHaveTextContent('North Red City');
+    expect(within(display).queryByRole('combobox')).toBeNull();
+    expect(within(display).queryByRole('button', { name: /Show on Barracks TV/ })).toBeNull();
+});
+
 test('staff prepares Skirmesh on one selected round and can show or hide the registration reminder', async () => {
     const other = { ...scheduled, id: 'c92cb5f1-47d7-4788-8e1f-40ac0ab72812', title: 'Next game' };
     const board = { isStaff: true, serverNow, games: [scheduled, other], skirmeshPrep: {},

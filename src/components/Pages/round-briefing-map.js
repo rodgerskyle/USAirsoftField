@@ -1,3 +1,5 @@
+import { normalizeObjectives } from './skirmesh-layouts.js';
+import { mountObjectives, objectiveCSS } from './skirmesh-briefing.js';
 import { pinKinds } from './field-pin-kinds.js';
 
 // Coordinates and camera centers are fractions of the entire official field map.
@@ -160,15 +162,20 @@ const hints = {
 };
 let hintSerial = 0;
 
-export function mountBriefingMap(container, { imageUrl, map, pins, editable = false, onChange }) {
-  let state = readMap(map);
+export function mountBriefingMap(container, { imageUrl, map, pins, editable = false, onChange, modeId, scoreKey }) {
+  const layout = modeId ?? map?.objectives?.modeId;
+  function readState(value) {
+    const objectives = normalizeObjectives(value?.objectives, layout);
+    return { ...readMap(value), ...(objectives && {objectives}) };
+  }
+  let state = readState(map), drawnObjectives;
   let tool = 'mark', color = 'yellow', anchor = null, cursor = { x: state.view.x, y: state.view.y };
   const pointers = new Map();
   let gesture = null, preview = null, drawnMarks, drawnZoom, drawnPins;
   const outer = document.createElement('div');
   outer.className = editable ? 'rbm rbm-edit' : 'rbm';
-  outer.innerHTML = '<style>' + CSS + '</style>' + (editable ? controls() : '') +
-    '<svg class="rbm-stage" viewBox="0 0 1600 900" role="img" aria-label="Official field map"><image x="0" y="0" width="1600" height="900" preserveAspectRatio="none"/><g data-layer="pins"/><g data-layer="drawings"/><g data-layer="gesture"/></svg>' +
+  outer.innerHTML = '<style>' + CSS + (state.objectives ? objectiveCSS : '') + '</style>' + (editable ? controls() : '') +
+    '<svg class="rbm-stage" viewBox="0 0 1600 900" role="img" aria-label="Official field map"><image x="0" y="0" width="1600" height="900" preserveAspectRatio="none"/><g data-layer="objectives" pointer-events="none"/><g data-layer="pins"/><g data-layer="drawings"/><g data-layer="gesture"/></svg>' +
     (editable ? '<p class="rbm-hint" role="status"></p>' : '');
   container.append(outer);
   const stage = outer.querySelector('.rbm-stage'), image = stage.querySelector('image');
@@ -179,6 +186,15 @@ export function mountBriefingMap(container, { imageUrl, map, pins, editable = fa
   else stage.before(legend);
   const pinLayer = stage.querySelector('[data-layer="pins"]'), ink = stage.querySelector('[data-layer="drawings"]');
   const gestureLayer = stage.querySelector('[data-layer="gesture"]'), hint = outer.querySelector('.rbm-hint');
+  const overlay = state.objectives && mountObjectives({
+    outer, legend, layer: stage.querySelector('[data-layer="objectives"]'), svg, editable, scoreKey,
+    initial: state.objectives,
+    onChange(objectives) {
+      state = {...state, objectives};
+      paint();
+      if (editable) commit();
+    },
+  });
   image.setAttribute('href', imageUrl);
   if (editable) {
     stage.setAttribute('tabindex', '0');
@@ -189,7 +205,7 @@ export function mountBriefingMap(container, { imageUrl, map, pins, editable = fa
     if (hint) hint.textContent = message || hints[tool];
   }
   function commit() {
-    onChange?.(readMap(state));
+    onChange?.(readState(state));
   }
   function paintGesture() {
     gestureLayer.replaceChildren();
@@ -207,6 +223,10 @@ export function mountBriefingMap(container, { imageUrl, map, pins, editable = fa
     if (pins !== drawnPins || view.zoom !== drawnZoom) {
       pinLayer.replaceChildren();
       drawPins(pinLayer, pins, view.zoom, legend);
+    }
+    if (overlay && (state.objectives !== drawnObjectives || pins !== drawnPins || view.zoom !== drawnZoom)) {
+      overlay.update(state.objectives, pins, view.zoom);
+      drawnObjectives = state.objectives;
     }
     // A pan moves the SVG viewBox; the line geometry itself stays in place.
     if (state.marks !== drawnMarks || view.zoom !== drawnZoom) {
@@ -237,7 +257,7 @@ export function mountBriefingMap(container, { imageUrl, map, pins, editable = fa
     anchor = null; preview = null;
   }
   function click(event) {
-    const btn = event.target.closest('button');
+    const btn = event.target.closest('.rbm-tools button');
     if (!btn || btn.disabled) return;
     const action = btn.dataset.rbm;
     if (btn.dataset.rbmColor) color = btn.dataset.rbmColor;
@@ -388,7 +408,7 @@ export function mountBriefingMap(container, { imageUrl, map, pins, editable = fa
   instructions(); paint();
   return {
     setMap(next, nextPins) {
-      const normalized = readMap(next);
+      const normalized = readState(next);
       if (nextPins !== undefined) pins = nextPins;
       if (JSON.stringify(normalized) !== JSON.stringify(state)) {
         pointers.clear(); gesture = null; stopDrawing(); state = normalized;
@@ -396,6 +416,6 @@ export function mountBriefingMap(container, { imageUrl, map, pins, editable = fa
       }
       paint();
     },
-    destroy() { pointers.clear(); gesture = null; legend.remove(); outer.remove(); },
+    destroy() { pointers.clear(); gesture = null; overlay?.destroy(); legend.remove(); outer.remove(); },
   };
 }

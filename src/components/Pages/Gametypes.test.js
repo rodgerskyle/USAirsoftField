@@ -145,6 +145,13 @@ test('the Skirmesh link opens the briefings with playable rules and optional ref
 test('the five four-box playtests are searchable, keep the existing order and add no automatic rewards', () => {
   const original = ['Gridlock', 'Dead Drop', 'Ghost Run', 'Last Reserves', 'Vault Shift', 'Shield Down'];
   const added = ['Crosswire', 'Crown Jewel', 'Full Sweep', 'Failsafe', 'Switchback'];
+  const sites = {
+    Crosswire: ['Supply Depot/MCX', 'North Red City'],
+    'Crown Jewel': ['Bridge', 'Black Truck'],
+    'Full Sweep': ['Bridge', 'Pallet Town'],
+    Failsafe: ['Power Hub Courtyard', 'Pallet Town'],
+    Switchback: ['Supply Depot/MCX', 'Black Truck'],
+  };
   expect(skirmeshNames).toEqual([...original, ...added]);
   show('/information/gametypes?set=skirmesh');
   const search = screen.getByRole('searchbox');
@@ -161,9 +168,15 @@ test('the five four-box playtests are searchable, keep the existing order and ad
     expect(panel).toHaveTextContent('Skirmesh · #' + (66 + index));
     expect(panel).toHaveTextContent('Staff playtest');
     expect(panel).toHaveTextContent('A = Blue Conex 1, B = Blue Conex 2, C = Field 1, D = Field 2.');
+    const [c, d] = sites[name];
+    expect(panel).toHaveTextContent(`A at West Blue Conex, B at East Blue Conex, C at ${c}, D at ${d}`);
+    expect(panel).toHaveTextContent('A (8B 1E), B (8B 20), C (8B 34), D (8B 47)');
+    expect(panel).toHaveTextContent('Moving C or D on the briefing map changes this round only.');
     expect(panel).toHaveTextContent(SKIRMESH_RESPAWN);
     expect(mode.win).toMatch(/draw/i);
   }
+  fireEvent.change(search, { target: { value: 'Power Hub Courtyard' } });
+  expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Failsafe']);
 });
 
 test('Operation Hivefall appears in score entry and both objective locations find the finale rules', () => {

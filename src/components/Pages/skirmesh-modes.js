@@ -1,3 +1,5 @@
+import { defaultObjectives, objectivePoints } from './skirmesh-layouts.js';
+
 // Shared field rules. These are placement labels, independent of the operator's device IDs.
 export const SPAWNS = ['Alpha', 'Bravo', 'Charlie', 'Foxtrot'];
 export const OBJECTIVES = ['Blue Conex 1', 'Blue Conex 2', 'Field 1', 'Field 2'];
@@ -135,9 +137,23 @@ const missions = [
   },
 ];
 
+// The catalog describes the defaults. The briefing can move C and D independently for each round.
+function placement(mode) {
+  const defaults = defaultObjectives(mode.id);
+  if (!defaults) return {};
+  const points = objectivePoints(defaults);
+  const locations = points.map(({ letter, name }) => letter + ' at ' + name).join(', ');
+  const readers = points.map(({ letter, device }) => letter + ' (' + device + ')').join(', ');
+  return {
+    area: mode.area + ' The default sites are ' + locations + '. Check the briefing map for changes to C or D.',
+    setup: 'Match the readers to ' + readers + '. Moving C or D on the briefing map changes this round only. Move the boxes and update their locations in Skirmesh separately. ' + mode.setup,
+  };
+}
+
 // Only the four objective positions can take mission roles. Spawn boxes never enter that count.
 export const SKIRMESH_MODES = missions.map(mode => ({
   ...mode,
+  ...placement(mode),
   objectiveBoxes: mode.roles.filter(role => role !== 'Unused').length,
   stations: OBJECTIVES.map((name, index) => ({name, role: mode.roles[index]})),
 }));

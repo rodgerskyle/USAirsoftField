@@ -4,6 +4,17 @@ import { mountBriefingController, mountBriefingTV } from './round-briefing-contr
 // Both TV displays and both staff desks draw on the same field image.
 const imageUrl = 'https://app.usairsoftfield.com/assets/field-map.jpg';
 
+const toggleId = id => 'round-briefing-toggle-' + id;
+
+// The quick console and the round card share one editor, including unsaved marks.
+export function openRoundBriefing(game) {
+    const button = document.getElementById(toggleId(game.id));
+    if (!button || button.disabled) return;
+    if (button.getAttribute('aria-expanded') !== 'true') button.click();
+    button.focus({ preventScroll: true });
+    button.scrollIntoView?.({ block: 'center' });
+}
+
 export function RoundBriefingEditor({ game, request, displayGameId, displayRevision, onDisplayChange, disabled }) {
     const [open, setOpen] = useState(false);
     const host = useRef(null);
@@ -31,7 +42,7 @@ export function RoundBriefingEditor({ game, request, displayGameId, displayRevis
     return (
         <div className="field-round-briefing">
             <div className="field-rounds-actions">
-                <button type="button" className="btn btn-outline-primary" aria-expanded={open} aria-controls={panelId}
+                <button type="button" id={toggleId(game.id)} className="btn btn-outline-primary" aria-expanded={open} aria-controls={panelId}
                     disabled={disabled && !open} onClick={toggle}>
                     {open ? 'Close briefing map' : 'Open briefing map'}
                 </button>
