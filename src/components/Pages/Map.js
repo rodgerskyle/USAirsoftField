@@ -2,7 +2,7 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import fullMap from '../../assets/MapHigherRes.png';
 import previewMap from '../../assets/MapLowerRes.png';
-import { fieldLandmarks } from './skirmesh-layouts';
+import { fieldLandmarks, subscribeFieldMap } from './skirmesh-layouts';
 import { boundaries } from './skirmesh-boundaries';
 import './map.css';
 
@@ -11,6 +11,11 @@ const zoomLevels = [100, 150, 200, 300, 400];
 export default function Map() {
     const [zoomIndex, setZoomIndex] = useState(0);
     const [landmarkId, setLandmarkId] = useState('');
+    const [, setRevision] = useState(0);
+    useLayoutEffect(() => subscribeFieldMap(revision => {
+        setLandmarkId(id => fieldLandmarks.some(place => String(place.id) === id) ? id : '');
+        setRevision(revision);
+    }), []);
     const landmark = fieldLandmarks.find(place => String(place.id) === landmarkId);
     const outline = landmark && boundaries[landmark.id];
     const [detailRequested, setDetailRequested] = useState(false);
@@ -29,19 +34,11 @@ export default function Map() {
         view.scrollLeft = center.x * view.scrollWidth - view.clientWidth / 2;
         view.scrollTop = center.y * view.scrollHeight - view.clientHeight / 2;
         zoomCenter.current = null;
-    }, [zoomIndex, landmarkId]);
+    }, [zoomIndex]);
 
-    function findLandmark(value) {
-        const place = fieldLandmarks.find(item => String(item.id) === value);
-        setLandmarkId(value);
-        if (!place) {
-            changeZoom(0);
-            return;
-        }
-        // The photo and its Skirmesh outlines use the same normalized coordinates.
-        zoomCenter.current = { x: place.x / 3000, y: place.y / 1688 };
-        setDetailRequested(true);
-        setZoomIndex(zoomLevels.indexOf(300));
+    function fitMap() {
+        setLandmarkId('');
+        changeZoom(0);
     }
 
     function changeZoom(nextIndex) {
@@ -102,7 +99,7 @@ export default function Map() {
 
                     <label className="field-map-finder">
                         Find a landmark
-                        <select value={landmarkId} onChange={event => findLandmark(event.target.value)}>
+                        <select value={landmarkId} onChange={event => setLandmarkId(event.target.value)}>
                             <option value="">All locations</option>
                             {fieldLandmarks.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
                         </select>
@@ -115,7 +112,7 @@ export default function Map() {
                         <button className="field-map-zoom-button" type="button" aria-label="Zoom in" disabled={zoomIndex === zoomLevels.length - 1} onClick={() => changeZoom(zoomIndex + 1)}>
                             <span aria-hidden="true">+</span>
                         </button>
-                        <button className="field-map-fit-button" type="button" disabled={zoomIndex === 0 && !landmark} onClick={() => findLandmark('')}>
+                        <button className="field-map-fit-button" type="button" disabled={zoomIndex === 0 && !landmark} onClick={fitMap}>
                             Fit map
                         </button>
                     </div>
@@ -155,7 +152,7 @@ export default function Map() {
                         </div>
                     </div>
                     <p id="field-map-instructions" className="field-map-hint">
-                        Zoom in, then drag or swipe to pan. You can also focus the map and use the arrow keys.
+                        Selected landmarks are outlined in yellow. Use + or − to zoom, then drag, swipe, or use the arrow keys to pan.
                     </p>
                 </section>
             </div>

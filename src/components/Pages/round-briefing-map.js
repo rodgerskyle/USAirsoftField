@@ -1,4 +1,4 @@
-import { normalizeObjectives } from './skirmesh-layouts.js';
+import { normalizeObjectives, pendingObjectives, subscribeFieldMap } from './skirmesh-layouts.js';
 import { mountObjectives, objectiveCSS } from './skirmesh-briefing.js';
 import { pinKinds } from './field-pin-kinds.js';
 
@@ -165,7 +165,10 @@ let hintSerial = 0;
 export function mountBriefingMap(container, { imageUrl, map, pins, editable = false, onChange, modeId, scoreKey }) {
   const layout = modeId ?? map?.objectives?.modeId;
   function readState(value) {
-    const objectives = normalizeObjectives(value?.objectives, layout);
+    // The briefing may arrive before the catalog that defines its locations.
+    // Preserve the saved IDs even if someone draws or zooms while waiting.
+    const objectives = pendingObjectives(value?.objectives, layout)
+      ? {...value.objectives} : normalizeObjectives(value?.objectives, layout);
     return { ...readMap(value), ...(objectives && {objectives}) };
   }
   let state = readState(map), drawnObjectives;
@@ -406,6 +409,10 @@ export function mountBriefingMap(container, { imageUrl, map, pins, editable = fa
     });
   }
   instructions(); paint();
+  // Refresh only the location layer, independent of staff edits or TV commands.
+  const unsubscribe = overlay && subscribeFieldMap(() => {
+    overlay.update(state.objectives, pins, state.view.zoom, true);
+  });
   return {
     setMap(next, nextPins) {
       const normalized = readState(next);
@@ -416,6 +423,6 @@ export function mountBriefingMap(container, { imageUrl, map, pins, editable = fa
       }
       paint();
     },
-    destroy() { pointers.clear(); gesture = null; overlay?.destroy(); legend.remove(); outer.remove(); },
+    destroy() { unsubscribe?.(); pointers.clear(); gesture = null; overlay?.destroy(); legend.remove(); outer.remove(); },
   };
 }
