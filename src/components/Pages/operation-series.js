@@ -1,13 +1,15 @@
 // Shared staff workspace for Field Companion and the main website. All durable
 // state, including the timer, comes from the authenticated event service.
 import { mountBriefingMap } from './round-briefing-map.js';
-import { defaultObjectives, layoutModes, resolveLayoutMode } from './skirmesh-layouts.js';
+import { defaultObjectives, isPlaytestMode, layoutModes, resolveLayoutMode } from './skirmesh-layouts.js';
 import { SKIRMESH_ROUND_MISSIONS } from './skirmesh-round-rules.js';
 import { cashLabel, cashMeters, heistCash, heistTotals, roundCash } from './heist-cash.js';
 const layoutId=r=>resolveLayoutMode(r.modeId,r.title);
-const playtest=r=>layoutModes.find(mode=>mode.id===layoutId(r));
-const skirmeshMode=r=>SKIRMESH_ROUND_MISSIONS.find(m=>m.id===r.modeId||
-  (!r.modeId&&[m.name.toLowerCase(),m.id].includes(r.title.trim().toLowerCase())));
+const playtests=layoutModes.filter(mode=>isPlaytestMode(mode.id));
+const playtest=r=>playtests.find(mode=>mode.id===layoutId(r));
+const skirmeshMode=r=>SKIRMESH_ROUND_MISSIONS.find(m=>m.id===layoutId(r));
+const mapHint=id=>isPlaytestMode(id)?'Box playtest · Staff score manually. No automated missions or patches.':
+  'Check the objective locations before the briefing. Only verified Skirmesh actions count toward missions.';
 const playerOutcome={camo:'Camo wins',solid:'Solid wins',both_win:'Both teams win',both_loss:'Both teams lose'};
 const sides = {camo:'Camo',solid:'Solid',draw:'Draw',skip:'Skipped'};
 const phases = {planned:'Planned',live:'Live',finished:'Final',cancelled:'Cancelled'};
@@ -244,6 +246,12 @@ function pendingCredits(item) {
   }).join('');
   return pending?'<section class="ops-block ops-alert"><h3>Player credits pending</h3>'+pending+'</section>':'';
 }
+function roundMapControls(r,index,manual) {
+  const message=r.startedAt?'The map is locked for this round.':r.briefingActive?'Briefing active. Saved map changes appear on Event TV when on air.':
+    'Start briefing shows this map on Event TV when on air. Starting the round hides the map.';
+  const label=r.startedAt?(manual?'Map and scorekeeper':'View briefing map'):'Briefing map';
+  return '<p>'+message+'</p>'+group(button('open-map',label,'',indexAttr(index)));
+}
 function activeRound(item,index) {
   const cash=cashEvent(item);
   if(index<0) {
@@ -261,12 +269,11 @@ function activeRound(item,index) {
   const mission=skirmeshMode(r),layout=playtest(r);
   const briefing=(r.briefing?'<div class="ops-brief"><h4>Referee briefing · Staff only</h4>'+notes(briefFor(item,r))+'</div>':'')+
     (layout?'<div class="ops-brief"><h4>Box playtest · '+e(layout.name)+'</h4>'+
-      '<p>'+(started?'The map is locked for this round.':r.briefingActive?'Briefing active. Saved map changes appear on Event TV when on air.':
-        'Start briefing shows this map on Event TV when on air. Starting the round hides the map.')+'</p>'+
-      group(button('open-map',started?'Map and scorekeeper':'Briefing map','',indexAttr(index)))+
+      roundMapControls(r,index,true)+
       '<small>Local scores stay on this device. Record the round result separately.</small></div>':'')+
     (mission?'<div class="ops-brief"><h4>Skirmesh · '+e(mission.name)+'</h4><p>'+e(mission.mission)+'</p>'+
-      '<small>Run '+e(mission.name)+' in Skirmesh. Only verified actions count. Review the finished report below for daily and weekly goals.</small></div>':'');
+      '<small>Run '+e(mission.name)+' in Skirmesh. Only verified actions count. Review the finished report below for daily and weekly goals.</small>'+
+      roundMapControls(r,index,false)+'</div>':'');
   const prepare=group(button('break','Start 5-minute break','',indexAttr(index)),
     r.briefingActive?'':button('briefing','Start briefing','',indexAttr(index)),
     button('start','Start round','ops-primary',indexAttr(index)))+
@@ -322,10 +329,10 @@ function editor(plan,editing,conflicted) {
     (heist?'':'<label>Points<input type="number" name="points" min="0" max="99" required inputmode="numeric" value="'+e(r.points)+'"></label>')+'</div>'+
     '<label>Skirmesh mode<select name="modeId"><option value="">Detect from round name</option>'+
     SKIRMESH_ROUND_MISSIONS.map(m=>'<option value="'+m.id+'" '+(r.modeId===m.id?'selected':'')+'>'+e(m.name)+'</option>').join('')+
-    '<optgroup label="Box playtests · manual scoring">'+layoutModes.map(m=>'<option value="'+m.id+'" '+(r.modeId===m.id?'selected':'')+'>'+e(m.name)+'</option>').join('')+'</optgroup>'+
+    '<optgroup label="Box playtests · manual scoring">'+playtests.map(m=>'<option value="'+m.id+'" '+(r.modeId===m.id?'selected':'')+'>'+e(m.name)+'</option>').join('')+'</optgroup>'+
     '</select><small>For a custom event title, choose the game you’ll run in Skirmesh.</small></label>'+
     '<div data-layout '+(layoutId(r)?'':'hidden')+'>'+button('open-map','Briefing map','',indexAttr(i))+
-      '<small>Box playtest · Staff score manually. No automated missions or patches.</small></div>'+
+      '<small>'+mapHint(layoutId(r))+'</small></div>'+
     '<div class="ops-adjust"><details '+(r.briefing?'open':'')+'><summary>Referee briefing</summary><textarea name="briefing" rows="2" aria-label="Briefing for round '+(i+1)+'" maxlength="600">'+e(r.briefing)+'</textarea></details>'+
     (heist?'':group(...[['up','Move up',i===0],['down','Move down',i===plan.rounds.length-1],['remove','Remove',plan.rounds.length===1]].map(([action,label,disabled])=>
       button(action,label,'ops-link',indexAttr(i)+' aria-label="'+label+' round '+(i+1)+'"'+(disabled?' disabled':'')))))+'</div></fieldset>').join('');
@@ -356,7 +363,11 @@ function readPlan(form,previous) {
 }
 function updateTotal(form) {
   const rounds=readPlan(form).rounds;
-  form.querySelectorAll('[data-layout]').forEach((node,i)=>{node.hidden=!layoutId(rounds[i]);});
+  form.querySelectorAll('[data-layout]').forEach((node,i)=>{
+    const modeId=layoutId(rounds[i]);
+    node.hidden=!modeId;
+    node.querySelector('small').textContent=mapHint(modeId);
+  });
   form.querySelector('[data-total]').textContent=unit(rounds.length,'round')+' · '+rounds.reduce((a,r)=>a+(r.minutes||0),0)+' min';
 }
 function confirmCopy(item,action,index,value) {
@@ -539,15 +550,15 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
     const plan=draft ? readPlan(find('form'),draft.plan) : event();
     const round=plan.rounds[index],modeId=layoutId(round);
     if(!modeId)return;
-    const started=!!round.startedAt;
+    const started=!!round.startedAt,manual=isPlaytestMode(modeId);
     const map=round.briefingMap || {marks:[],view:{zoom:1,x:.5,y:.5},objectives:defaultObjectives(modeId)};
     returnFocus=document.activeElement;
     review={action:'map',index,plan,map};
     dialog.classList.add('ops-map-review');
     dialog.setAttribute('aria-label','Round '+(index+1)+' briefing map');
-    const info=draft?'Apply your map, then save the event plan.':started?'Round underway. Scores stay on this device.':
+    const info=draft?'Apply your map, then save the event plan.':started?(manual?'Round underway. Scores stay on this device.':'Round underway. The map is locked.'):
       round.briefingActive?'Saving updates this briefing on Event TV when on air.':'Save the map, then start the briefing to show it on Event TV when on air.';
-    dialog.innerHTML='<header><small>Round '+(index+1)+' · '+e(playtest(round).name)+'</small><h3>'+e(round.title||'Briefing map')+'</h3><p>'+info+'</p></header>'+
+    dialog.innerHTML='<header><small>Round '+(index+1)+' · '+e(layoutModes.find(mode=>mode.id===modeId).name)+'</small><h3>'+e(round.title||'Briefing map')+'</h3><p>'+info+'</p></header>'+
       '<div data-map-host></div>'+group(button('dismiss',started?'Close':'Cancel'),
         started?'':button('confirm',draft?'Apply to plan':round.briefingActive?'Update briefing map':'Save map','ops-primary'));
     if(typeof dialog.showModal==='function')dialog.showModal();
@@ -555,7 +566,7 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
     dialog.scrollTop=0;
     review.mapView=mountBriefingMap(dialog.querySelector('[data-map-host]'),{
       imageUrl:assetRoot+'field-map.jpg',map,pins:{},modeId,editable:!started,
-      scoreKey:draft?undefined:'event:'+plan.id+':'+index,
+      scoreKey:draft||!manual?undefined:'event:'+plan.id+':'+index,
       onChange(next){review.map=next;review.changed=true;},
     });
   }

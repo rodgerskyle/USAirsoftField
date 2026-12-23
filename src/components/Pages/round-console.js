@@ -1,3 +1,4 @@
+import { createMapPlanner } from './skirmesh-planner.js';
 import { mountSkirmeshGames } from './skirmesh-games-desk.js';
 import { mountSkirmeshPrep } from './skirmesh-round-prep.js';
 import { isLayoutMode } from './skirmesh-layouts.js';
@@ -19,11 +20,16 @@ export function roundConsoleNotice(body) {
     ? 'Round ended and MVP nominations are open.' : roundConsoleNotices[body.phase];
 }
 
-export function mountRoundConsole(root, { save, timingUrl, requestGames, requestLineup, scoresUrl, openBriefing }) {
+export function mountRoundConsole(root, { save, timingUrl, requestGames, requestLineup, scoresUrl, openBriefing, mapImageUrl='https://app.usairsoftfield.com/assets/field-map.jpg' }) {
   const section = document.createElement('section');
+  section.hidden = true;
   section.className = 'card lg-round-ops field-rounds-panel round-run-desk';
   section.setAttribute('aria-label', 'Run the next round');
   section.innerHTML = `<header class="round-desk-heading"><h2>Run the next round</h2><span class="round-phase" data-phase-label role="status"></span></header>
+    <div class="round-map-practice" style="display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .8rem">
+      <button type="button" class="btn btn-secondary" data-console-planner aria-haspopup="dialog">Explore Skirmesh maps</button>
+      <small>All 12 modes · No scheduled round needed</small>
+    </div>
     <label class="field">Game round<select data-console-round></select></label>
     <p data-console-state role="status"></p>
     <button type="button" class="btn btn-secondary" data-console-briefing hidden>Skirmesh briefing map</button>
@@ -41,6 +47,8 @@ export function mountRoundConsole(root, { save, timingUrl, requestGames, request
   const lineup = requestLineup && mountRoundLineup(root, {request:requestLineup, scoresUrl});
   const picker = section.querySelector('select'), state = section.querySelector('[data-console-state]');
   const mapButton = section.querySelector('[data-console-briefing]');
+  const explore = section.querySelector('[data-console-planner]');
+  const planner = createMapPlanner(explore,mapImageUrl);
   const buttons = Array.from(section.querySelectorAll('[data-phase]'));
   let board, now, disabled, selected, optionsKey, sending = false;
   async function submit(body) {
@@ -56,7 +64,9 @@ export function mountRoundConsole(root, { save, timingUrl, requestGames, request
     section.hidden = !board?.isStaff;
     gameDesk?.update(board?.isStaff, locked || sending);
     lineup?.update(board?.isStaff, locked || sending);
+    explore.disabled = section.hidden || locked || sending;
     if(section.hidden) {
+      planner.clear();
       mapButton.hidden = true;
       return skirmesh.clear();
     }
@@ -123,6 +133,9 @@ export function mountRoundConsole(root, { save, timingUrl, requestGames, request
     else if(selectedFinishedVote && hasStarted) info.push('Nominations for this game are closed.');
     if(state.textContent!==info.join(' ')) state.textContent=info.join(' ');
   }
+  explore.addEventListener('click',()=>{
+    if(board?.isStaff && !explore.disabled) planner.open(selected?.modeId);
+  });
   picker.addEventListener('change', () => update(board, now, disabled));
   mapButton.addEventListener('click', () => {
     if (board?.isStaff && !mapButton.hidden && !mapButton.disabled) openBriefing(selected);
@@ -141,5 +154,5 @@ export function mountRoundConsole(root, { save, timingUrl, requestGames, request
     }
     await submit(body);
   });
-  return { update, reviewLineup: gameId => lineup?.open(gameId, true), destroy() { gameDesk?.destroy(); lineup?.destroy(); section.remove(); } };
+  return { update, reviewLineup: gameId => lineup?.open(gameId, true), destroy() { planner.clear(); gameDesk?.destroy(); lineup?.destroy(); section.remove(); } };
 }

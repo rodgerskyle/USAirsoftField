@@ -74,50 +74,108 @@ const sites = [
   ["Aaron's Corner Spawn/FOB",1822,1036], // 69
   ["Stone's Slaughter House FOB",1497,411], // 70
 ];
-const presets = [
+const manual = [
   {"id":"skirmesh-crosswire","name":"Crosswire","c":38,"d":49},
   {"id":"skirmesh-switchback","name":"Switchback","c":38,"d":47},
   {"id":"skirmesh-crown-jewel","name":"Crown Jewel","c":36,"d":47},
   {"id":"skirmesh-full-sweep","name":"Full Sweep","c":36,"d":52},
   {"id":"skirmesh-failsafe","name":"Failsafe","c":44,"d":52},
 ];
+// The Skirmesh preset supplies reader locations. For a position absent from
+// that preset, show a proposed placement to the referee for confirmation.
+const original = [
+  {id:'skirmesh-gridlock',name:'Gridlock',c:12,d:13,roles:['Capture','Capture','Capture','Capture']},
+  {id:'skirmesh-dead-drop',name:'Dead Drop',c:38,d:49,e:44,f:52,
+    roles:['Camo drop','Solid drop','Cache 1','Cache 2','Cache 3','Cache 4'],suggested:'cdef'},
+  {id:'skirmesh-ghost-run',name:'Ghost Run',c:5,d:4,roles:['Stop','Stop','Entry','Exit']},
+  {id:'skirmesh-last-reserves',name:'Last Reserves',c:38,d:49,
+    roles:['Control','Control','Camo drop','Solid drop'],suggested:'cd'},
+  {id:'skirmesh-vault-shift',name:'Vault Shift',c:38,d:49,
+    roles:['Control','Control','Camo vault','Solid vault'],suggested:'cd'},
+  {id:'skirmesh-shield-down',name:'Shield Down',c:47,d:10,
+    roles:['Relay','Relay','Relay','Shield + checkpoint'],suggested:'c'},
+  {id:'sticky-bomb',name:'Sticky Bomb',c:8,d:9,roles:['Site A','Site B']},
+];
+const presets = [...original,...manual];
 export const layoutModes = presets.map(({id,name})=>({id,name}));
 export const isLayoutMode = id => presets.some(p=>p.id===id);
+export const isPlaytestMode = id => manual.some(p=>p.id===id);
 export function resolveLayoutMode(modeId,title) {
   if (modeId) return isLayoutMode(modeId) ? modeId : null;
   const value = typeof title === 'string' ? title.trim().toLowerCase() : '';
   return presets.find(p=>p.name.toLowerCase()===value || p.id===value)?.id || null;
 }
+export const locationKeys = id => id==='skirmesh-dead-drop' ? ['c','d','e','f'] : ['c','d'];
 export function defaultObjectives(modeId) {
-  const p = presets.find(a=>a.id===modeId);
-  return p ? {modeId,c:p.c,d:p.d,call:0} : null;
+  const preset = presets.find(a=>a.id===modeId);
+  return preset ? {modeId,c:preset.c,d:preset.d,...(preset.e!=null?{e:preset.e,f:preset.f}:{}),call:0} : null;
 }
-const reserved = new Set([0,1,2,3,7,8,9,68,69,70]);
-export const objectiveChoices = sites.map(([name],id)=>({id,name:name.replace(/^\d+ /,'')}))
+const reserved = new Set([0,1,2,3,7,68,69,70]);
+const allChoices = sites.map(([name],id)=>({id,name:name.replace(/^\d+ /,'')}))
   .filter(site=>!reserved.has(site.id)).sort((a,b)=>a.name.localeCompare(b.name));
+export const objectiveChoices = allChoices.filter(site=>site.id!==8 && site.id!==9);
+export const choicesFor = id => id==='sticky-bomb' ? allChoices : objectiveChoices;
 export const timedCalls = id => id==='skirmesh-crosswire'||id==='skirmesh-switchback';
 export function validObjectives(value,modeId) {
   if (!value || typeof value!=='object'||Array.isArray(value)||!isLayoutMode(modeId)||value.modeId!==modeId) return false;
-  const {c,d,call} = value;
-  return Object.keys(value).length===4 && c!==d && [c,d].every(id=>Number.isInteger(id)&&!!sites[id]&&!reserved.has(id))
-    && Number.isInteger(call)&&call>=0&&call<=(timedCalls(modeId)?4:0);
+  const keys=locationKeys(modeId);
+  if (Object.keys(value).length!==keys.length+2 || !Number.isInteger(value.call) ||
+      value.call<0 || value.call>(timedCalls(modeId)?4:0)) return false;
+  const ids=keys.map(k=>value[k]);
+  if (!ids.every(id=>Number.isInteger(id)&&choicesFor(modeId).some(site=>site.id===id))) return false;
+  // Some landmarks (e.g. separate floors) share a single map position.
+  return new Set(ids.map(id=>sites[id].slice(1).join(','))).size===ids.length;
 }
 export function normalizeObjectives(value,modeId) {
-  return validObjectives(value,modeId) ? {modeId,c:value.c,d:value.d,call:value.call} : defaultObjectives(modeId);
+  const result=defaultObjectives(modeId);
+  if(result && validObjectives(value,modeId)){
+    for(const key of locationKeys(modeId)) result[key]=value[key];
+    result.call=value.call;
+  }
+  return result;
 }
-export function objectivePoints({c,d}) {
-  return [8,9,c,d].map((id,i)=>{
+export function objectivePoints(value) {
+  const preset=presets.find(p=>p.id===value.modeId);
+  const keys=locationKeys(value.modeId);
+  const slots=value.modeId==='sticky-bomb'?keys:[null,null,...keys];
+  return slots.map((key,i)=>{
+    const id=key?value[key]:8+i;
     const [title,x,y]=sites[id];
-    return {letter:'ABCD'[i],id,name:title.replace(/^\d+ /,''),x:x/3000,y:y/1688,device:['8B 1E','8B 20','8B 34','8B 47'][i]};
+    const letter='ABCDEF'[i];
+    const role=preset?.roles?.[i] || playtestRole(value,letter);
+    const cache=value.modeId==='skirmesh-dead-drop' && i>=2;
+    return {letter,id,name:title.replace(/^\d+ /,''),x:x/3000,y:y/1688,
+      key, role, suggested:!!key && !!preset?.suggested?.includes(key) && preset[key]===id,
+      device:cache?null:['8B 1E','8B 20','8B 34','8B 47'][i]};
   });
 }
 export const objectiveNames = value => objectivePoints(value).map(p=>p.name);
 export const scoringPairs = [['AC','BD'],['AD','BC'],['AC','BD'],['AD','BC'],['AB','CD']];
 export const switchbackCalls = ['A','D','B','C','ABCD'];
+function playtestRole({modeId,call},letter) {
+  switch(modeId){
+    case 'skirmesh-crosswire': {
+      const pair=scoringPairs[call].find(link=>link.includes(letter));
+      return 'Link with '+pair.replace(letter,'');
+    }
+    case 'skirmesh-switchback': return switchbackCalls[call].includes(letter)?'Scoring now':'Standby';
+    case 'skirmesh-crown-jewel': return letter==='D'?'Crown · 2×':'Capture · 1×';
+    case 'skirmesh-full-sweep': return 'Collect';
+    case 'skirmesh-failsafe': return 'AB'.includes(letter)?'Conex bomb':'Field bomb';
+    default: return '';
+  }
+}
 export function objectiveCaption(objectives) {
   const {call,modeId}=objectives;
   const minutes=(call+1)*5+' min';
   switch(modeId) {
+    case 'skirmesh-gridlock': return 'Hold any of the four points · All score equally';
+    case 'skirmesh-dead-drop': return 'Six packs per cache · Bank one at a time at your team’s drop';
+    case 'skirmesh-ghost-run': return 'Enter at C → visit A and B in either order → exit at D within 20 min';
+    case 'skirmesh-last-reserves': return 'Hold A and B · Each pack delivered to your drop adds 4 tickets';
+    case 'skirmesh-vault-shift': return 'Collect at A or B · Bank drives at your vault for 300 points each';
+    case 'skirmesh-shield-down': return 'At 15 min, most relays wins the attack · Wait for the ref to open D';
+    case 'sticky-bomb': return 'Keep your prop on the opposing target for 3 minutes';
     case 'skirmesh-crosswire': return minutes+' · Link '+scoringPairs[call].map(pair=>pair.split('').join(' + ')).join(' and ');
     case 'skirmesh-switchback': return minutes+' · '+(call===4?'All four boxes score':'Only '+switchbackCalls[call]+' scores');
     case 'skirmesh-crown-jewel': return 'D scores 2× · A, B and C score 1×';
