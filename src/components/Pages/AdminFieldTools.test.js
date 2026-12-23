@@ -426,6 +426,36 @@ test('offers the daytime Countdown Heist and a read-only TV preview from the eve
   expect(screen.getByDisplayValue('2026-12-31')).toBeVisible();
   expect(screen.getByDisplayValue('The Last Getaway')).toBeVisible();
   expect(screen.getByDisplayValue(/Banked bags are safe and worth \$10,000 each.*\$20,000 per bag/)).toBeVisible();
-  expect(Array.from(document.querySelectorAll('[name="points"]'), input => input.value)).toEqual(['2','2','2','2','2','4']);
+  expect(document.querySelectorAll('[name="points"]')).toHaveLength(0);
+  expect(screen.getByText(/one random job gets the .*Golden Jackpot/i)).toBeVisible();
+  expect(document.body.textContent).toContain('$25,000');
+  expect(document.body.textContent).toContain('$12,500');
   expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+test('the staff website submits slip owners to the shared service and retains cash during the TV blackout', async () => {
+  mountOperationSeries.mockImplementation(jest.requireActual('./operation-series').mountOperationSeries);
+  const serverNow = new Date().toISOString();
+  const rounds = Array.from({ length: 6 }, (_, i) => ({
+    title: 'Job ' + (i + 1), minutes: i === 5 ? 15 : 25, points: 0, briefing: '',
+    result: i === 5 ? null : 'draw', startedAt: serverNow, pausedSeconds: i === 5 ? 300 : null,
+  }));
+  const live = { id: 'heist-1', date: '2026-12-31', title: 'The Countdown Heist', format: 'heist', jackpotJob: 5,
+    status: 'live', revision: 12, rounds };
+  const stash = { slips: ['camo', null, null, null, null, null, null, 'solid'], jackpot: 'solid' };
+  const saved = { ...live, revision: 13, rounds: [...rounds.slice(0, 5), { ...rounds[5], stash }] };
+  fetch.mockResolvedValueOnce(reply({ isStaff: true, expiresAt: expiry() }))
+    .mockResolvedValueOnce(reply({ serverNow, events: [live] }))
+    .mockResolvedValueOnce(reply({ serverNow, changedId: live.id, events: [saved] }));
+  openCheckIn(admin, { path: '/admin/field/operations?view=rounds' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Bank slips' }));
+  for (const [name, side] of [['slip-0', 'camo'], ['slip-7', 'solid'], ['jackpot', 'solid']]) {
+    fireEvent.click(document.querySelector('input[name="' + name + '"][value="' + side + '"]'));
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Save slips' }));
+  await screen.findByRole('button', { name: 'Update slips' });
+  expect(fetch.mock.calls[2][0]).toBe('https://app.usairsoftfield.com/api/operation-series');
+  expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual({ action: 'stash', index: 5, id: live.id, revision: 12, stash });
+  expect(document.querySelector('[data-cash="camo"]')).toHaveTextContent('$63,500');
+  expect(document.querySelector('[data-cash="solid"]')).toHaveTextContent('$69,500');
 });
