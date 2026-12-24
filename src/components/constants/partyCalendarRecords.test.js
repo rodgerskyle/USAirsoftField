@@ -2,6 +2,7 @@ import { webcrypto } from 'crypto';
 import { TextEncoder } from 'util';
 import { runTransaction } from 'firebase/database';
 import { mutatePartyCalendar, newPartyBookingId, normalizeOrganizerPhone } from './partyCalendarRecords';
+import { partyBalance, partyPaymentDraft, partyPaymentError, samePartyPayment } from './partyPayment';
 import { partyBookingIdentity } from './partyBookingKey';
 
 jest.mock('firebase/database', () => ({ runTransaction: jest.fn() }));
@@ -221,4 +222,41 @@ test('protects an old receipt and deposit on an unrelated edit and rejects a sta
   await expect(mutatePartyCalendar(ref, { action: 'edit', original: server[0], index: 0,
     values: { payment: { ...draft, paymentStatus: 'partial', paidAmount: '120' } } })).rejects.toThrow(/reopen/i);
   expect(server[0]).toMatchObject({ paymentStatus: 'full', paidAmountCents: 24000 });
+});
+
+test('party cost is optional and the live balance subtracts the cumulative amount exactly once', () => {
+  const draft = { ...payment, totalCost: '$1,250.01', deposit: true, depositAmt: '50' };
+  expect(partyBalance(payment)).toBeNull();
+  expect(partyBalance(draft)).toBe('$1,124.51');
+  expect(partyBalance({ ...draft, paymentStatus: 'basic' })).toBe('$1,200.01');
+  expect(partyBalance({ ...draft, paymentStatus: 'basic', deposit: false })).toBe('$1,250.01');
+  expect(partyBalance({ ...draft, paidAmount: '1250.01', paymentStatus: 'full' })).toBe('$0.00');
+  expect(partyBalance({ ...draft, totalCost: '125.51' })).toBe('$0.01');
+  expect(partyBalance({ ...draft, totalCost: '120' })).toBeNull();
+  expect(partyBalance({ ...draft, paidAmount: '' })).toBeNull();
+  expect(samePartyPayment(draft, { ...draft, totalCost: '875' })).toBe(false);
+});
+
+test('a cost cannot contradict the recorded payment, status or deposit', () => {
+  for (const totalCost of ['0', '-1', '4.001', '1.2.0', '$', '1e3', {}, 500, '125.49', '125.50']) {
+    expect(partyPaymentError({ ...payment, totalCost })).toBeTruthy();
+  }
+  expect(partyPaymentError({ ...payment, totalCost: '400', paymentStatus: 'full' })).toMatch(/must equal/);
+  expect(partyPaymentError({ ...payment, totalCost: '125.50', paymentStatus: 'full' })).toBe('');
+  expect(partyPaymentError({ ...payment, totalCost: '49', paymentStatus: 'basic', deposit: true, depositAmt: '50' })).toMatch(/deposit/i);
+});
+
+test('a staff member can add, revise and clear the cost without changing the booking identity', async () => {
+  const bookingId = 'c'.repeat(64);
+  server = { 0: { ...one, bookingId, deposit: true, depositAmt: '50' } };
+  const edit = totalCost => mutatePartyCalendar(ref, { action: 'edit', original: server[0], index: 0,
+    values: { payment: { ...partyPaymentDraft(server[0]), totalCost } } });
+  await edit('400');
+  expect(server[0]).toMatchObject({ bookingId, totalCostCents: 40000, depositAmt: '50' });
+  expect(partyBalance(partyPaymentDraft(server[0]))).toBe('$350.00');
+  await edit('375.25');
+  expect(partyBalance(partyPaymentDraft(server[0]))).toBe('$325.25');
+  await edit('');
+  expect(server[0].totalCostCents).toBeNull();
+  expect(partyBalance(partyPaymentDraft(server[0]))).toBeNull();
 });
