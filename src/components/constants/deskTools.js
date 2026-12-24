@@ -1,6 +1,6 @@
 import {
   faBoxOpen, faCalendar, faCalendarDays, faClipboardList, faComments, faGift, faIdCard,
-  faMapMarkedAlt, faPeopleGroup, faQrcode, faSearch, faStopwatch, faTrophy, faTv, faUserCheck,
+  faMapMarkedAlt, faMusic, faPeopleGroup, faQrcode, faSearch, faStopwatch, faTrophy, faTv, faUserCheck,
   faUserGear, faUserPen, faUserPlus, faScrewdriverWrench,
 } from '@fortawesome/free-solid-svg-icons';
 import { fieldStaffPaths } from './fieldStaffApi';
@@ -44,6 +44,14 @@ export const adminToolGroups = [
     ],
   },
   {
+    id: 'holiday-tv',
+    title: 'Holiday TV',
+    actions: [
+      { title: 'Holiday themes & sound', path: 'https://app.usairsoftfield.com/#staff-holiday-tv', icon: faMusic },
+      { title: 'Barracks Game Day TV', path: fieldStaffPaths.tv, icon: faTv },
+    ],
+  },
+  {
     id: 'membership',
     title: 'Membership',
     actions: [
@@ -71,7 +79,6 @@ export const adminToolGroups = [
       { title: 'Rotation & Briefings', path: fieldStaffPaths.missionTools, icon: faClipboardList },
       { title: 'Skirmesh Equipment', path: 'https://app.usairsoftfield.com/index.html#staff-skirmesh', icon: faBoxOpen },
       { title: 'Live Field Monitor', path: fieldStaffPaths.liveMap, icon: faMapMarkedAlt },
-      { title: 'Barracks Game Day TV', path: fieldStaffPaths.tv, icon: faTv },
       { title: 'Team Reports', path: fieldStaffPaths.reports, icon: faComments },
       { title: 'Player Feedback', path: fieldStaffPaths.feedback, icon: faComments },
     ],
@@ -86,7 +93,8 @@ export const adminToolGroups = [
 ];
 
 export function adminGroupsFor(roles) {
-  return canUseOperations(roles) ? adminToolGroups : adminToolGroups.filter(group => group.id !== 'operation-series');
+  return canUseOperations(roles) ? adminToolGroups :
+    adminToolGroups.filter(group => group.id !== 'operation-series' && group.id !== 'holiday-tv');
 }
 
 // The same waiver tools are mounted under two route prefixes.
