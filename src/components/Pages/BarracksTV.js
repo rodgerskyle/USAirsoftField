@@ -15,9 +15,11 @@ import BarracksEffectsPreview from './BarracksEffectsPreview';
 import BarracksPatchCelebrations from './BarracksPatchCelebrations';
 import { fitBarracksScreen } from './barracks-tv-frame';
 import { mountBarracksAudio } from './barracks-audio';
+import { mountHolidayTV } from './holiday-tv.js';
 import { mountHivefallTV } from './hivefall-display';
 import { mountHiveSectorsTV } from './hive-sectors-display';
 import './FieldRounds.css';
+import './holiday-tv.css';
 
 const companionOrigin = 'https://app.usairsoftfield.com';
 
@@ -69,6 +71,8 @@ function LiveBarracksTV({ request = requestPublicFieldTool, eventTV }) {
     const sectorReceiver = useRef(null);
     const soundHost = useRef(null);
     const sound = useRef(null);
+    const holiday = useRef(null);
+    const holidayId = board?.holidayTV?.id || 'standard';
     const layers = useRef({ briefingActive: false, hivefallActive: false, eventTV });
     const [{ briefingActive, hivefallActive, sectorsActive = false, roundMap, nextMap }, setLayers] = useState(layers.current);
     const [fullscreen, setFullscreen] = useState(false);
@@ -108,11 +112,18 @@ function LiveBarracksTV({ request = requestPublicFieldTool, eventTV }) {
         const player = mountBarracksAudio(soundHost.current);
         sound.current = player;
         player.setScene(soundScene(layers.current));
+        if (!eventTV) holiday.current = mountHolidayTV(display.current, player);
         return () => {
+            holiday.current?.destroy();
+            holiday.current = null;
             sound.current = null;
             player.destroy();
         };
-    }, []);
+    }, [eventTV]);
+
+    useEffect(() => {
+        holiday.current?.update(holidayId);
+    }, [holidayId]);
 
     useEffect(() => {
         const onCue = name => sound.current?.cue(name);
@@ -162,6 +173,7 @@ function LiveBarracksTV({ request = requestPublicFieldTool, eventTV }) {
 
     return (
         <main className={'field-barracks tv-frame' + (hivefallActive ? ' hf-takeover-live' : sectorsActive ? ' hive-sectors-visible' : '')}
+            data-holiday-hidden={(briefingActive || sectorsActive || hivefallActive || roundMap || nextMap) || undefined}
             data-event={eventTV ? 'hivefall' : undefined} data-briefing={briefingActive} ref={display}>
             <Helmet>
                 <title>{eventTV ? 'Operation Hivefall | USAW Barracks TV' : 'USAW Barracks TV'}</title>

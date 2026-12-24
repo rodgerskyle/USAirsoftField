@@ -1,6 +1,6 @@
 // Use the same decoder for a brief game-day alert and the loop it interrupts.
 // Never load a second audio element when a sector changes on a single-player TV.
-export function createTVStream({url, fail, playing}) {
+export function createTVStream({url, fail, playing, tryRegularTrack}) {
   const music = document.createElement('audio');
   music.loop = true;
   const offsets = new Map();
@@ -27,13 +27,15 @@ export function createTVStream({url, fail, playing}) {
     step();
   }
   function fadeIn(seconds) {
-    if (wanted) fadeTo(volume * (alert ? .79 : wanted === 'rally-point' ? .6 : .85), seconds);
+    const lobby = wanted === 'rally-point' || wanted?.startsWith('holiday-');
+    if (wanted) fadeTo(volume * (alert ? .79 : lobby ? .6 : .85), seconds);
   }
   function start() {
     const id = ++request;
     function failed(error) {
       if (!wanted || request !== id) return;
       if (alert) { resume(); return; }
+      if (error?.name !== 'NotAllowedError' && tryRegularTrack?.(wanted)) return;
       sync(null, volume, 0);
       loaded = null;
       fail(error?.name === 'NotAllowedError' ? 'Playback blocked. Allow sound on this TV.'
@@ -98,6 +100,10 @@ export function createTVStream({url, fail, playing}) {
       if (alert) { fade = Math.min(.06, fade); alert = afterHorn = null; }
       if (previous || !fade) fadeTo(0, fade, () => music.pause());
       return;
+    }
+    if (previous !== name) {
+      if (afterHorn?.name.startsWith('holiday-')) afterHorn = null;
+      if (alert?.name.startsWith('holiday-')) alert = null;
     }
     if (name === previous || alert) {
       fadeIn(.08);

@@ -1,4 +1,5 @@
 import { mountBarracksAudio } from './barracks-audio';
+import { holidayThemes } from './holiday-themes';
 import { createTVStream } from './tv-stream';
 
 const url = name => 'https://app.usairsoftfield.com/assets/usaw-' + name + '.mp3';
@@ -193,4 +194,32 @@ test('a simultaneous win on a single player follows the horn without losing the 
   player.dispatchEvent(new Event('loadedmetadata'));
   expect(player.src).toBe(url(lobby));
   expect(player.currentTime).toBe(29);
+});
+
+test('on a single-player TV a failed holiday loop falls back once and the horn still works', async () => {
+  const host = document.createElement('div');
+  const tv = mountBarracksAudio(host, 'www.usairsoftfield.com');
+  try {
+    tv.setHoliday(holidayThemes.find(t => t.id === 'christmas'));
+    host.querySelector('button').click();
+    expect(requests[0].src).toBe(url('holiday-christmas'));
+    requests[0].reject(new Error('Missing track'));
+    await Promise.resolve();
+    expect(requests[1].src).toBe(url(lobby));
+    start(requests[1]);
+    expect(host.textContent).toContain('Playing Rally Point');
+    await tv.cue('airhorn');
+    expect(requests[2].src).toBe(url('airhorn'));
+    start(requests[2]);
+    requests[2].player.dispatchEvent(new Event('ended'));
+    expect(requests[3].src).toBe(url(lobby));
+    requests[3].reject(new Error('Offline'));
+    await Promise.resolve();
+    jest.advanceTimersByTime(30000);
+    expect(host.textContent).toContain('Retry sound');
+    expect(requests).toHaveLength(4);
+    expect(requests.every(r => r.player === requests[0].player)).toBe(true);
+  } finally {
+    tv.destroy();
+  }
 });
