@@ -7,7 +7,7 @@ import { faArrowLeft, faChevronLeft, faChevronRight } from '@fortawesome/free-so
 import { withFirebase } from '../Firebase';
 import { AuthUserContext } from '../session';
 import { WAIVER } from '../constants/roles';
-import { BADGE_CATALOG, badgeById, getBadgeStandings, getMyBadges, getPatchLeaderboard } from '../constants/playerBadges';
+import { PATCH_WALL_CATALOG, getBadgeStandings, getMyBadges, getPatchLeaderboard } from '../constants/playerBadges';
 import { getPlayerDisplayNames } from '../constants/playerDisplayNames';
 import { PATCH_DIFFICULTIES } from '../constants/patchDifficulty';
 import './VirtualPatches.css';
@@ -16,10 +16,12 @@ const STANDINGS_PAGE_SIZE = 25;
 const formatCount = new Intl.NumberFormat('en-US');
 // Preserve links shared before these two achievements were made public.
 const legacyBadgeIds = new Map([['1', 'no-shots-fired'], ['2', 'wrong-pocket']]);
-const patchWalls = PATCH_DIFFICULTIES.map(tier => ({
-  ...tier,
-  patches: BADGE_CATALOG.filter(patch => patch.difficultyFactor === tier.factor),
-}));
+const wallById = new Map(PATCH_WALL_CATALOG.map(patch => [patch.id, patch]));
+const patchWalls = PATCH_DIFFICULTIES.map(tier => {
+  const patches = PATCH_WALL_CATALOG.filter(patch => patch.difficultyFactor === tier.factor);
+  const previews = patches.filter(patch => patch.scoringPending).length;
+  return { ...tier, patches, previews, active: patches.length - previews };
+});
 
 function useOwnPatchCounts(firebase, memberId) {
   const [record, setRecord] = useState(null);
@@ -162,8 +164,8 @@ function VirtualPatches({ firebase }) {
   catalogParams.delete('view');
   const standingsParams = new URLSearchParams(catalogParams);
   standingsParams.set('view', 'leaderboard');
-  const requestedBadge = badgeById[params.get('badge')] || badgeById[legacyBadgeIds.get(params.get('secret'))];
-  const badge = requestedBadge || BADGE_CATALOG[0];
+  const requestedBadge = wallById.get(params.get('badge')) || wallById.get(legacyBadgeIds.get(params.get('secret')));
+  const badge = requestedBadge || PATCH_WALL_CATALOG[0];
   const waiverOnly = Boolean(authUser?.roles?.[WAIVER]);
   const memberId = waiverOnly ? null : authUser?.uid;
   const counts = useOwnPatchCounts(firebase, overall ? null : memberId);
@@ -227,12 +229,15 @@ function VirtualPatches({ firebase }) {
                 </label>
               </div>
               <div className="virtual-patches__walls">
-                {walls.map(({ factor, name, patches }) => (
+                {walls.map(({ factor, name, patches, active, previews }) => (
                   <section className="virtual-patches__board" key={factor} data-factor={factor}
                     aria-labelledby={`virtual-patch-factor-${factor}`}>
                     <header className="virtual-patches__board-heading">
                       <h3 id={`virtual-patch-factor-${factor}`}>Factor {factor} · {name}</h3>
-                      <span>{formatCount.format(patches.length)} {patches.length === 1 ? 'patch' : 'patches'}</span>
+                      <span>
+                        {formatCount.format(active)} {active === 1 ? 'patch' : 'patches'}
+                        {previews > 0 && ` · ${formatCount.format(previews)} ${previews === 1 ? 'preview' : 'previews'}`}
+                      </span>
                     </header>
                     <ul className="virtual-patches__wall">
                       {patches.map(patch => {
@@ -243,7 +248,9 @@ function VirtualPatches({ firebase }) {
                               aria-controls="virtual-patch-detail" onClick={() => selectPatch(patch)}>
                               <img src={patch.artUrl} alt="" width="144" height="144" loading="lazy" decoding="async" />
                               <strong>{patch.name}</strong>
-                              {counts && (
+                              {patch.scoringPending ? (
+                                <span className="virtual-patches__personal-count">Scoring pending</span>
+                              ) : counts && (
                                 <span className="virtual-patches__personal-count" data-earned={Boolean(count)}>
                                   {count ? `Earned ×${formatCount.format(count)}` : 'Not yet earned'}
                                 </span>
@@ -266,7 +273,7 @@ function VirtualPatches({ firebase }) {
                   <p>{badge.description}</p>
                 </div>
               </header>
-              <PatchStandings key={badge.id} badge={badge} firebase={firebase} />
+              {!badge.scoringPending && <PatchStandings key={badge.id} badge={badge} firebase={firebase} />}
               <button className="virtual-patches__return" type="button" onClick={() => catalogHeading.current?.focus()}>
                 Back to patch collection
               </button>
