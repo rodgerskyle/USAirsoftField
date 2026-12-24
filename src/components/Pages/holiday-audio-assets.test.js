@@ -6,6 +6,15 @@ import os from 'os';
 import path from 'path';
 import { holidayThemes } from './holiday-themes';
 
+test('each holiday has a distinct border on the same host as the board', () => {
+  const frames = holidayThemes.map(({id}) => {
+    const bytes = fs.readFileSync(path.resolve(__dirname, '../../../public/assets/usaw-trim-' + id + '.webp'));
+    expect(bytes.toString('ascii', 8, 12)).toBe('WEBP');
+    return bytes.toString('base64');
+  });
+  expect(new Set(frames).size).toBe(22);
+});
+
 test('the actual postbuild packages every holiday track and effect for the website mixer', () => {
   const root = path.resolve(__dirname, '../../..');
   const build = fs.mkdtempSync(path.join(os.tmpdir(), 'usaw-tv-'));

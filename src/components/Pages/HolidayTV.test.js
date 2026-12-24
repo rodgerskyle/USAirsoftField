@@ -40,6 +40,11 @@ test('the public board follows staff changes, preserves the timer and mixer, and
         expect(root).toHaveAttribute('data-holiday', theme.id);
         expect(root.querySelectorAll('[data-hol-ribbon]')).toHaveLength(1);
         expect(root.querySelector('[data-hol-ribbon]')).toHaveTextContent(theme.name);
+        const trim = root.querySelector('[data-hol-ribbon] img');
+        expect(trim).toHaveAttribute('src', '/assets/usaw-trim-' + theme.id + '.webp');
+        expect(trim).toHaveAttribute('alt', '');
+        expect(trim.closest('.tv-frame-content')).toBeNull();
+        expect(root.querySelector('header')).toBeVisible();
         expect(screen.getByRole('timer', { name: 'Round time remaining' })).toBe(timer);
     }
     const map = screen.getByRole('button', { name: 'Show Briefing on map' });

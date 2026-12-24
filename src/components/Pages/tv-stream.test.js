@@ -202,7 +202,7 @@ test('on a single-player TV a failed holiday loop falls back once and the horn s
   try {
     tv.setHoliday(holidayThemes.find(t => t.id === 'christmas'));
     host.querySelector('button').click();
-    expect(requests[0].src).toBe(url('holiday-christmas'));
+    expect(requests[0].src).toBe(url('holiday-hearth'));
     requests[0].reject(new Error('Missing track'));
     await Promise.resolve();
     expect(requests[1].src).toBe(url(lobby));
@@ -234,13 +234,13 @@ test('a single-player Christmas TV previews bells first and then resumes the son
     const testButton = host.querySelectorAll('button')[1];
     expect(testButton.textContent).toBe('Test Christmas bells');
     testButton.click();
-    expect(requests[1].src).toBe(url('holiday-christmas-fx'));
+    expect(requests[1].src).toBe(url('holiday-hearth-fx'));
     start(requests[1]);
     expect(host.textContent).toContain('Playing Christmas bells');
     requests[1].player.dispatchEvent(new Event('ended'));
-    expect(requests[2].src).toBe(url('holiday-christmas'));
+    expect(requests[2].src).toBe(url('holiday-hearth'));
     start(requests[2]);
-    expect(host.textContent).toContain('Playing Sleigh Bell Rally');
+    expect(host.textContent).toContain('Playing Christmas by the Fire');
     expect(requests.every(r => r.player === requests[0].player)).toBe(true);
     tv.setHoliday(null);
     start(requests[3]);

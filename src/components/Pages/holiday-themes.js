@@ -1,7 +1,7 @@
 // Dates are the actual US calendar days, evaluated in the field's Pacific time zone.
 // Only this allowlist supplies art, audio, text and colors to the board.
 const tracks = {
-  christmas: 'Sleigh Bell Rally',
+  hearth: 'Christmas by the Fire',
   spark: 'Midnight Run', liberty: 'Skyline Salute', honor: 'Still Waters',
   freedom: 'Open Roads', harvest: 'Harvest Rally', phantom: 'Night Patrol',
   forge: 'The Foundry', bloom: 'Fresh Air', frost: 'Polar Shift', fiesta: 'Sunlit Plaza',
@@ -38,7 +38,7 @@ export const holidayThemes = [
   entry('veterans', 'Veterans Day', 'Nov 11', fixed(11,11), 'honor', 'ffcd76','7fc5ff','Honoring all who served', true),
   entry('thanksgiving', 'Thanksgiving', 'Fourth Thursday in November', nth(11,4,4), 'harvest', 'ffab53','f4df75','Grateful for our community'),
   entry('winter', 'Winter Break', 'Dec 21–23 & 27–30', fixed(12,21), 'frost', '8eeeff','a6acff','Winter operations'),
-  entry('christmas', 'Christmas', 'Dec 24–26', fixed(12,24), 'christmas', 'ff7a76','62efad','From US Airsoft World'),
+  entry('christmas', 'Christmas', 'Dec 24–26', fixed(12,24), 'hearth', 'ff7a76','62efad','From US Airsoft World'),
   entry('nye', 'New Year’s Eve', 'Dec 31', fixed(12,31), 'spark', 'f7cd6d','cc9cff','Year-end special'),
 ];
 
