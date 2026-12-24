@@ -19,6 +19,8 @@ const specialistPatches = new Set([
 const elitePatches = new Set([
   'skirmesh-gridlock', 'skirmesh-dead-drop', 'skirmesh-ghost-run',
   'skirmesh-last-reserves', 'skirmesh-vault-shift', 'skirmesh-shield-down',
+  'skirmesh-crosswire', 'skirmesh-crown-jewel', 'skirmesh-full-sweep',
+  'skirmesh-failsafe', 'skirmesh-switchback',
   'ambassador', 'player-of-the-month', 'community-builder', 'objective-mvp', 'buzzer-beater',
   'return-to-sender', 'second-wind', 'no-shots-fired', 'bayonet-100', 'heart-of-the-hive',
 ]);

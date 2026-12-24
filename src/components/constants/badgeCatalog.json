@@ -488,5 +488,50 @@
     "label": "SKIRMESH MVP",
     "automaticAward": true,
     "companionArt": true
+  },
+  {
+    "id": "skirmesh-crosswire",
+    "name": "Crosswire",
+    "description": "Verified round MVP only. Link pairs of control points. Scoring validation pending. This patch is not yet awarded.",
+    "label": "SKIRMESH MVP",
+    "automaticAward": true,
+    "companionArt": true,
+    "scoringPending": true
+  },
+  {
+    "id": "skirmesh-crown-jewel",
+    "name": "Crown Jewel",
+    "description": "Verified round MVP only. Control the high-value box or secure the other three. Scoring validation pending. This patch is not yet awarded.",
+    "label": "SKIRMESH MVP",
+    "automaticAward": true,
+    "companionArt": true,
+    "scoringPending": true
+  },
+  {
+    "id": "skirmesh-full-sweep",
+    "name": "Full Sweep",
+    "description": "Verified round MVP only. Collect all four boxes. Scoring validation pending. This patch is not yet awarded.",
+    "label": "SKIRMESH MVP",
+    "automaticAward": true,
+    "companionArt": true,
+    "scoringPending": true
+  },
+  {
+    "id": "skirmesh-failsafe",
+    "name": "Failsafe",
+    "description": "Verified round MVP only. Arm or disarm sites across both legs. Scoring validation pending. This patch is not yet awarded.",
+    "label": "SKIRMESH MVP",
+    "automaticAward": true,
+    "companionArt": true,
+    "scoringPending": true
+  },
+  {
+    "id": "skirmesh-switchback",
+    "name": "Switchback",
+    "description": "Verified round MVP only. Secure objectives as the scoring box rotates. Scoring validation pending. This patch is not yet awarded.",
+    "label": "SKIRMESH MVP",
+    "automaticAward": true,
+    "companionArt": true,
+    "scoringPending": true
   }
 ]

@@ -22,7 +22,9 @@ function withBadgeArt(badge) {
     };
 }
 
-export const BADGE_CATALOG = catalog.map(withBadgeArt);
+// Keep previews out of staff pickers, player profiles and historical awards.
+export const PATCH_WALL_CATALOG = catalog.map(withBadgeArt);
+export const BADGE_CATALOG = PATCH_WALL_CATALOG.filter(badge => !badge.scoringPending);
 
 // Historical metadata is kept separate so these awards cannot re-enter staff or player pickers.
 export const RETIRED_BADGES = [
