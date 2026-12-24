@@ -177,10 +177,10 @@ test('the first local Christmas sound check plays the bells over the existing ho
   expect(preview.textContent).toBe('Test Christmas bells');
   preview.click();
   await flush();
-  expect(sources.map(s => s.buffer.name)).toEqual(['holiday-christmas', 'holiday-christmas-fx']);
+  expect(sources.map(s => s.buffer.name)).toEqual(['holiday-hearth', 'holiday-hearth-fx']);
   expect(sources[0].stop).not.toHaveBeenCalled();
   expect(sources[1].loop).toBe(false);
-  expect(host.textContent).toContain('Playing Sleigh Bell Rally + Christmas bells');
+  expect(host.textContent).toContain('Playing Christmas by the Fire + Christmas bells');
 });
 
 test('Reload effects recovers a missing Christmas cue without restarting the music', async () => {
@@ -191,17 +191,17 @@ test('Reload effects recovers a missing Christmas cue without restarting the mus
   const preview = host.querySelector('button:last-child');
   expect(preview.textContent).toBe('Reload effects');
   expect(preview.disabled).toBe(false);
-  expect(sources[0].buffer.name).toBe('holiday-christmas');
+  expect(sources[0].buffer.name).toBe('holiday-hearth');
   missingAudio.clear();
   const previousRequests = window.fetch.mock.calls.length;
   preview.click();
   await flush();
   expect(window.fetch.mock.calls.slice(previousRequests).map(([path]) => path))
-    .toEqual(['/assets/usaw-holiday-christmas-fx.json']);
+    .toEqual(['/assets/usaw-holiday-hearth-fx.json']);
   expect(preview.textContent).toBe('Test Christmas bells');
   preview.click();
   await flush();
-  expect(sources.map(s => s.buffer.name)).toEqual(['holiday-christmas', 'holiday-christmas-fx']);
+  expect(sources.map(s => s.buffer.name)).toEqual(['holiday-hearth', 'holiday-hearth-fx']);
   expect(sources[0].stop).not.toHaveBeenCalled();
 });
 
@@ -210,15 +210,15 @@ test('the website loads Christmas music and patch bells from local JSON and pres
   host.querySelector('button').click();
   await flush();
   expect(window.fetch.mock.calls.map(([path]) => path)).toEqual(expect.arrayContaining([
-    '/assets/usaw-holiday-christmas.json', '/assets/usaw-holiday-christmas-fx.json',
+    '/assets/usaw-holiday-hearth.json', '/assets/usaw-holiday-hearth-fx.json',
   ]));
-  expect(host.textContent).toContain('Playing Sleigh Bell Rally');
-  expect(sources[0].buffer.name).toBe('holiday-christmas');
+  expect(host.textContent).toContain('Playing Christmas by the Fire');
+  expect(sources[0].buffer.name).toBe('holiday-hearth');
   await mixer.cue('patch');
-  expect(sources[1].buffer.name).toBe('holiday-christmas-fx');
+  expect(sources[1].buffer.name).toBe('holiday-hearth-fx');
   await mixer.cue('round-solid');
   expect(sources[2].buffer.name).toBe('round-solid');
-  expect(sources[3].buffer.name).toBe('holiday-christmas-fx');
+  expect(sources[3].buffer.name).toBe('holiday-hearth-fx');
   await mixer.cue('airhorn');
   expect(sources[4].buffer.name).toBe('airhorn');
   mixer.setScene('briefing');
@@ -251,7 +251,7 @@ test('a live Christmas selection replaces regular audio and switching back resto
   mixer.setHoliday(christmas);
   await flush();
   expect(sources[0].stop).toHaveBeenCalled();
-  expect(host.textContent).toContain('Playing Sleigh Bell Rally');
+  expect(host.textContent).toContain('Playing Christmas by the Fire');
   await mixer.cue('patch');
   mixer.setHoliday(null);
   await flush();
@@ -260,7 +260,7 @@ test('a live Christmas selection replaces regular audio and switching back resto
   expect(host.textContent).toContain('Playing Rally Point');
   await mixer.cue('patch');
   expect(sources.map(s => s.buffer.name)).toEqual([
-    'rally-point', 'holiday-christmas', 'holiday-christmas-fx', 'rally-point', 'patch',
+    'rally-point', 'holiday-hearth', 'holiday-hearth-fx', 'rally-point', 'patch',
   ]);
   expect(window.AudioContext).toHaveBeenCalledTimes(1);
 });
@@ -278,7 +278,7 @@ test('the Companion player continues to use local MP3s for Christmas and its eff
   await flush();
   await mixer.cue('patch');
   await mixer.cue('airhorn');
-  expect(sources.map(s => s.buffer.name)).toEqual(['holiday-christmas', 'holiday-christmas-fx', 'airhorn']);
+  expect(sources.map(s => s.buffer.name)).toEqual(['holiday-hearth', 'holiday-hearth-fx', 'airhorn']);
   expect(nativePlay).not.toHaveBeenCalled();
 });
 
