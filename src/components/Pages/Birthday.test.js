@@ -17,9 +17,12 @@ jest.mock('../constants/fieldStaffApi', () => ({ ...jest.requireActual('../const
 jest.mock('react-big-calendar', () => ({
   Views: { MONTH: 'month' },
   momentLocalizer: () => ({}),
-  Calendar: ({ events, onSelectSlot, onSelectEvent, titleAccessor }) => <>
+  Calendar: ({ events, onSelectSlot, onSelectEvent, titleAccessor, tooltipAccessor, eventPropGetter, components }) => <>
     <button type="button" onClick={() => onSelectSlot({ start: new Date('2026-12-05T20:00:00.000Z'), end: new Date('2026-12-06T00:00:00.000Z') })}>Select game-day slot</button>
-    {events.map(event => <button type="button" key={event.index} title={titleAccessor(event)} onClick={() => onSelectEvent(event)}>{event.title}</button>)}
+    {events.map(event => <button type="button" key={event.index} aria-label={event.title}
+      title={titleAccessor(event)} {...eventPropGetter(event)} onClick={() => onSelectEvent(event)}>
+      <span title={tooltipAccessor(event)}><components.event event={event} title={titleAccessor(event)} /></span>
+    </button>)}
   </>,
 }));
 
@@ -341,4 +344,34 @@ test('the Companion date opens creation with a deposit, then records cumulative 
   fireEvent.click(screen.getByRole('button', { name: 'Add booking' }));
   expect(screen.getByLabelText('Unpaid')).toBeChecked();
   expect(screen.queryByLabelText('Receipt #')).toBeNull();
+});
+
+test('matches each booking to the legend and reflects live payment changes without exposing amounts', async () => {
+  const booking = { start: '2027-01-09T18:00:00Z', end: '2027-01-09T21:00:00Z', partyType: 'airsoft', size: 10 };
+  const statuses = [
+    ['full', 'Paid in full', { deposit: true, paymentStatus: 'full', paidAmountCents: 36025 }],
+    ['partial', 'Partially paid', { deposit: true, paymentStatus: 'partial', paidAmountCents: 12025 }],
+    ['deposit', 'Deposit only', { deposit: true, depositAmt: '50.00', receipt: 'private-receipt' }],
+    ['unpaid', 'Unpaid', { deposit: false, depositAmt: '50.00' }],
+    ['unpaid', 'Unpaid', {}],
+  ];
+  records = statuses.map(([, , fields], index) => ({ ...booking, title: 'Group ' + index, ...fields }));
+  openPage();
+  const legend = await screen.findByRole('group', { name: 'Payment legend' });
+  const at = index => screen.getByRole('button', { name: 'Group ' + index });
+  statuses.forEach(([kind, label], index) => {
+    expect(within(legend).getByText(label)).toHaveClass('party-payment-' + kind);
+    expect(at(index)).toHaveClass('party-payment-' + kind);
+    expect(at(index)).toHaveTextContent(label);
+    expect(at(index)).toHaveTextContent('Group ' + index + ' (10) · Airsoft');
+    expect(at(index)).not.toHaveTextContent(/36025|12025|50.00|private-receipt/);
+    expect(at(index).firstChild).toHaveAttribute('title', 'Airsoft · Group ' + index + ' (10) · ' + label);
+  });
+  act(() => {
+    records[2] = { ...records[2], paymentStatus: 'full', paidAmountCents: 24500 };
+    listener();
+  });
+  expect(at(2)).toHaveClass('party-payment-full');
+  expect(at(2)).toHaveTextContent('Paid in full');
+  expect(runTransaction).not.toHaveBeenCalled();
 });
