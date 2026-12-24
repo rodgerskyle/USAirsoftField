@@ -147,3 +147,64 @@
     gap: .85rem;
     margin-top: .85rem;
 }
+
+/* Use the same palette on both desk themes and in the calendar's overflow portal. */
+.party-payment-full { --party-bg: #107149; --party-ink: #fff; }
+.party-payment-partial { --party-bg: #ffca50; --party-ink: #422900; }
+.party-payment-deposit { --party-bg: #235db1; --party-ink: #fff; }
+.party-payment-unpaid { --party-bg: #ac3047; --party-ink: #fff; }
+
+.party-payment-legend {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .5rem;
+    padding-bottom: 1rem;
+    margin-bottom: 1rem;
+    border-bottom: 1px solid var(--admin-border);
+    color: var(--admin-text);
+}
+.party-payment-legend strong { margin-right: .35rem; }
+.party-payment-legend > span {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    padding: .38rem .7rem;
+    border-radius: .5rem;
+    font-size: .9rem;
+    line-height: 1.3;
+    font-weight: 600;
+}
+.party-payment-legend > span,
+:is(.admin-birthday-page .div-main-birthday, .rbc-overlay) .rbc-event.party-payment-event,
+.admin-birthday-page .div-main-birthday .party-payment-event > .rbc-agenda-event-cell {
+    color: var(--party-ink);
+    background: var(--party-bg);
+    border-color: transparent;
+}
+:is(.admin-birthday-page .div-main-birthday, .rbc-overlay) .rbc-event.party-payment-event:is(:hover, .rbc-selected),
+.admin-birthday-page .party-payment-event > .rbc-agenda-event-cell:hover {
+    border-color: currentColor;
+    box-shadow: inset 0 0 0 1px currentColor;
+    cursor: pointer;
+}
+.party-payment-icon { flex: none; width: 1.16em; height: 1.16em; }
+.party-payment-caption { display: flex; align-items: center; gap: .35em; min-width: 0; }
+.party-payment-name { min-width: 0; overflow-wrap: anywhere; }
+.rbc-row-segment .party-payment-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.party-payment-label { margin-left: auto; font-weight: 700; }
+.rbc-event .party-payment-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+@media (max-width: 767px) {
+    .party-payment-legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); }
+    .party-payment-legend strong { grid-column: 1 / -1; }
+    .admin-birthday-page .div-main-birthday .rbc-event.party-payment-event { padding-inline: 3px; }
+    .rbc-agenda-event-cell .party-payment-caption { flex-wrap: wrap; }
+    .rbc-agenda-event-cell .party-payment-label { margin-left: 0; }
+}

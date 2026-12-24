@@ -51,6 +51,50 @@ function PartyTypeSelect({ value, onChange }) {
     </label>;
 }
 
+// Keep the same four symbols on the calendar and the Field Companion day list.
+const paymentKey = {
+    full: { label: 'Paid in full', path: 'M4 10l4 4 8-9' },
+    partial: { label: 'Partially paid', path: 'M10 2a8 8 0 1 0 0 16 8 8 0 1 0 0-16 M10 2v16' },
+    deposit: { label: 'Deposit only', path: 'M10 2v10 M5 8l5 5 5-5 M3 15v2h14v-2' },
+    unpaid: { label: 'Unpaid', path: 'M10 2a8 8 0 1 0 0 16 8 8 0 1 0 0-16 M10 6v4 M10 14v.1' },
+};
+
+function paymentKind(event) {
+    if (event.paymentStatus === 'full' || event.paymentStatus === 'partial') return event.paymentStatus;
+    return event.deposit === true ? 'deposit' : 'unpaid';
+}
+
+function PaymentIcon({ kind }) {
+    return <svg aria-hidden="true" focusable="false" className="party-payment-icon" viewBox="0 0 20 20"
+        fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+        <path d={paymentKey[kind].path} />
+        {kind === 'partial' && <path d="M10 2a8 8 0 0 0 0 16Z" fill="currentColor" stroke="none" />}
+    </svg>;
+}
+
+function PaymentLegend() {
+    return <div className="party-payment-legend" role="group" aria-label="Payment legend">
+        <strong>Payment status</strong>
+        {Object.entries(paymentKey).map(([kind, item]) =>
+            <span key={kind} className={'party-payment-' + kind}><PaymentIcon kind={kind} />{item.label}</span>)}
+    </div>;
+}
+
+const partyTitle = event => `${partyTypeLabel(event.partyType)} · ${event.title}${event.size ? ' (' + event.size + ')' : ''}`;
+const partyTooltip = event => partyTitle(event) + ' · ' + paymentKey[paymentKind(event)].label;
+const partyStyle = event => ({ className: 'party-payment-event party-payment-' + paymentKind(event) });
+
+function CalendarParty({ event }) {
+    const kind = paymentKind(event);
+    return <span className="party-payment-caption" title={partyTooltip(event)}>
+        <PaymentIcon kind={kind} />
+        <span className="party-payment-name">{event.title}{event.size ? ' (' + event.size + ')' : ''} · {partyTypeLabel(event.partyType)}</span>
+        <span className="party-payment-label">{paymentKey[kind].label}</span>
+    </span>;
+}
+
+const calendarComponents = { event: CalendarParty };
+
 function PartyPayment({ payment, onChange, disabled, error }) {
     const { deposit, depositAmt, receipt, paymentStatus, paidAmount } = payment;
     const total = paymentStatus !== 'basic';
@@ -438,6 +482,7 @@ class Birthday extends Component {
                             <button type="submit" className="btn btn-primary">Add booking</button>
                         </form>
                         <div className="div-main-birthday admin-panel-card">
+                            <PaymentLegend />
                             <Calendar
                                 selectable
                                 localizer={localizer}
@@ -448,7 +493,10 @@ class Birthday extends Component {
                                 getNow={() => gridDate(new Date())}
                                 onSelectEvent={event => this.handleEdit(event)}
                                 onSelectSlot={this.handleSelect}
-                                titleAccessor={event => `${partyTypeLabel(event.partyType)} · ${event.title}${event.size ? ' (' + event.size + ')' : ''}`}
+                                titleAccessor={partyTitle}
+                                tooltipAccessor={partyTooltip}
+                                eventPropGetter={partyStyle}
+                                components={calendarComponents}
                                 startAccessor={event => gridDate(event.start)}
                                 endAccessor={event => gridDate(event.end)}
                                 popup
