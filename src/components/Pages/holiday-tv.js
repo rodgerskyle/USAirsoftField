@@ -9,7 +9,7 @@ export function holidayRibbon(theme) {
   </div>`;
 }
 
-export function mountHolidayTV(root, sound) {
+export function mountHolidayTV(root, sound, { assetOrigin = '' } = {}) {
   let current = null;
   function update(id) {
     const theme = holidayThemes.find(t => t.id === id) || null;
@@ -20,7 +20,14 @@ export function mountHolidayTV(root, sound) {
       root.style.setProperty('--hol-main', theme.main);
       root.style.setProperty('--hol-alt', theme.alt);
       // Keep the border at screen size while the board fits the space below it.
-      root.insertAdjacentHTML('afterbegin', holidayRibbon(theme));
+      // Like the Hivefall arena, WebP artwork is served by Companion. Resolve
+      // it before insertion so the field host never receives a broken request.
+      const template = root.ownerDocument.createElement('template');
+      template.innerHTML = holidayRibbon(theme);
+      const trim = template.content.querySelector('.hol-trim');
+      if (assetOrigin) trim.src = assetOrigin + trim.getAttribute('src');
+      trim.addEventListener('error', () => trim.remove(), { once:true });
+      root.prepend(template.content);
     } else {
       delete root.dataset.holiday;
       root.style.removeProperty('--hol-main');
