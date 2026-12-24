@@ -223,3 +223,29 @@ test('on a single-player TV a failed holiday loop falls back once and the horn s
     tv.destroy();
   }
 });
+
+test('a single-player Christmas TV previews bells first and then resumes the song', () => {
+  const host = document.createElement('div');
+  const tv = mountBarracksAudio(host, 'www.usairsoftfield.com');
+  try {
+    tv.setHoliday(holidayThemes.find(t => t.id === 'christmas'));
+    host.querySelector('button').click();
+    start(requests[0]);
+    const testButton = host.querySelectorAll('button')[1];
+    expect(testButton.textContent).toBe('Test Christmas bells');
+    testButton.click();
+    expect(requests[1].src).toBe(url('holiday-christmas-fx'));
+    start(requests[1]);
+    expect(host.textContent).toContain('Playing Christmas bells');
+    requests[1].player.dispatchEvent(new Event('ended'));
+    expect(requests[2].src).toBe(url('holiday-christmas'));
+    start(requests[2]);
+    expect(host.textContent).toContain('Playing Sleigh Bell Rally');
+    expect(requests.every(r => r.player === requests[0].player)).toBe(true);
+    tv.setHoliday(null);
+    start(requests[3]);
+    expect(testButton.textContent).toBe('Test Airhorn');
+  } finally {
+    tv.destroy();
+  }
+});

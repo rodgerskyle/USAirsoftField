@@ -4,10 +4,11 @@ import { holidayThemes } from './holiday-themes';
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 const oldAudio = window.AudioContext;
 const oldFetch = window.fetch;
-let sources, host, mixer, context, nativePlay;
+let sources, host, mixer, context, nativePlay, missingAudio;
 
 beforeEach(() => {
   sources = [];
+  missingAudio = new Set();
   host = document.createElement('div');
   jest.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (SMART-TV; LINUX; Tizen)');
   nativePlay = jest.spyOn(window.HTMLMediaElement.prototype, 'play');
@@ -15,6 +16,7 @@ beforeEach(() => {
     // The main website rewrites .mp3 to HTML. Only local JSON can be decoded.
     const match = /^\/assets\/usaw-([a-z-]+)\.json$/.exec(path);
     if (!match) throw new Error('Unexpected audio URL: ' + path);
+    if (missingAudio.has(match[1])) return {ok: false, status: 404};
     return {ok: true, json: async () => btoa(match[1])};
   });
   context = {
@@ -165,16 +167,51 @@ test('briefing cancels the horn and pending alerts; neither unmuting nor returni
 
 const christmas = holidayThemes.find(t => t.id === 'christmas');
 
-test('Christmas music and patch bells use Companion MP3s while the horn keeps its normal source', async () => {
-  const regular = window.fetch;
-  window.fetch = jest.fn(async path => {
-    const match = /^https:\/\/app\.usairsoftfield\.com\/assets\/usaw-(holiday-christmas(?:-fx)?)\.mp3$/.exec(path);
-    if (!match) return regular(path);
-    return {ok:true, arrayBuffer: async () => Uint8Array.from(match[1], c => c.charCodeAt(0)).buffer};
-  });
+test('the first local Christmas sound check plays the bells over the existing holiday loop', async () => {
   mixer.setHoliday(christmas);
   host.querySelector('button').click();
   await flush();
+  const preview = host.querySelector('button:last-child');
+  expect(preview.hidden).toBe(false);
+  expect(preview.disabled).toBe(false);
+  expect(preview.textContent).toBe('Test Christmas bells');
+  preview.click();
+  await flush();
+  expect(sources.map(s => s.buffer.name)).toEqual(['holiday-christmas', 'holiday-christmas-fx']);
+  expect(sources[0].stop).not.toHaveBeenCalled();
+  expect(sources[1].loop).toBe(false);
+  expect(host.textContent).toContain('Playing Sleigh Bell Rally + Christmas bells');
+});
+
+test('Reload effects recovers a missing Christmas cue without restarting the music', async () => {
+  missingAudio.add(christmas.effect);
+  mixer.setHoliday(christmas);
+  host.querySelector('button').click();
+  await flush();
+  const preview = host.querySelector('button:last-child');
+  expect(preview.textContent).toBe('Reload effects');
+  expect(preview.disabled).toBe(false);
+  expect(sources[0].buffer.name).toBe('holiday-christmas');
+  missingAudio.clear();
+  const previousRequests = window.fetch.mock.calls.length;
+  preview.click();
+  await flush();
+  expect(window.fetch.mock.calls.slice(previousRequests).map(([path]) => path))
+    .toEqual(['/assets/usaw-holiday-christmas-fx.json']);
+  expect(preview.textContent).toBe('Test Christmas bells');
+  preview.click();
+  await flush();
+  expect(sources.map(s => s.buffer.name)).toEqual(['holiday-christmas', 'holiday-christmas-fx']);
+  expect(sources[0].stop).not.toHaveBeenCalled();
+});
+
+test('the website loads Christmas music and patch bells from local JSON and preserves the horn', async () => {
+  mixer.setHoliday(christmas);
+  host.querySelector('button').click();
+  await flush();
+  expect(window.fetch.mock.calls.map(([path]) => path)).toEqual(expect.arrayContaining([
+    '/assets/usaw-holiday-christmas.json', '/assets/usaw-holiday-christmas-fx.json',
+  ]));
   expect(host.textContent).toContain('Playing Sleigh Bell Rally');
   expect(sources[0].buffer.name).toBe('holiday-christmas');
   await mixer.cue('patch');
@@ -195,8 +232,59 @@ test('Christmas music and patch bells use Companion MP3s while the horn keeps it
   expect(window.AudioContext).toHaveBeenCalledTimes(1);
 });
 
-test('unavailable holiday MP3s leave the regular loop, patch and horn working without a retry', async () => {
-  // The default mock rejects cross-origin MP3s but still serves local JSON.
+test.each(holidayThemes)('the website plays the local music and patch effect for $id', async theme => {
+  mixer.setHoliday(theme);
+  host.querySelector('button').click();
+  await flush();
+  await mixer.cue('patch');
+  expect(sources.map(s => s.buffer.name)).toEqual([theme.music, theme.effect]);
+  const paths = window.fetch.mock.calls.map(([path]) => path);
+  expect(paths.filter(path => path.includes('holiday-')).sort()).toEqual([
+    '/assets/usaw-' + theme.music + '.json', '/assets/usaw-' + theme.effect + '.json',
+  ].sort());
+  expect(nativePlay).not.toHaveBeenCalled();
+});
+
+test('a live Christmas selection replaces regular audio and switching back restores it without another click', async () => {
+  host.querySelector('button').click();
+  await flush();
+  mixer.setHoliday(christmas);
+  await flush();
+  expect(sources[0].stop).toHaveBeenCalled();
+  expect(host.textContent).toContain('Playing Sleigh Bell Rally');
+  await mixer.cue('patch');
+  mixer.setHoliday(null);
+  await flush();
+  expect(sources[1].stop).toHaveBeenCalled();
+  expect(sources[2].stop).toHaveBeenCalled();
+  expect(host.textContent).toContain('Playing Rally Point');
+  await mixer.cue('patch');
+  expect(sources.map(s => s.buffer.name)).toEqual([
+    'rally-point', 'holiday-christmas', 'holiday-christmas-fx', 'rally-point', 'patch',
+  ]);
+  expect(window.AudioContext).toHaveBeenCalledTimes(1);
+});
+
+test('the Companion player continues to use local MP3s for Christmas and its effects', async () => {
+  mixer.destroy();
+  mixer = mountBarracksAudio(host, 'app.usairsoftfield.com');
+  window.fetch = jest.fn(async path => {
+    const match = /^\/assets\/usaw-([a-z-]+)\.mp3$/.exec(path);
+    if (!match) throw new Error('Unexpected Companion audio URL: ' + path);
+    return {ok: true, arrayBuffer: async () => Uint8Array.from(match[1], c => c.charCodeAt(0)).buffer};
+  });
+  mixer.setHoliday(christmas);
+  host.querySelector('button').click();
+  await flush();
+  await mixer.cue('patch');
+  await mixer.cue('airhorn');
+  expect(sources.map(s => s.buffer.name)).toEqual(['holiday-christmas', 'holiday-christmas-fx', 'airhorn']);
+  expect(nativePlay).not.toHaveBeenCalled();
+});
+
+test('unavailable holiday files leave the regular loop, patch and horn working without a retry', async () => {
+  missingAudio.add(christmas.music);
+  missingAudio.add(christmas.effect);
   mixer.setHoliday(christmas);
   host.querySelector('button').click();
   await flush();

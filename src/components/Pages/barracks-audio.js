@@ -56,11 +56,14 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
   // before the second starts. In that case, only game-day alerts interrupt music.
   let useStream = false, nextTest = 'camo', cuesReady = false, cuesFailed = false;
   let activation = 0;
-  let holiday = null, holidayFx = null, holidayTrackFailed = false;
+  let holiday = null, holidayFx = null, holidayTrackFailed = false, holidayFxFailed = false;
   const lobbyTrack = () => holidayTrackFailed ? themes.lobby : holiday?.music || themes.lobby;
   const song = () => scene === 'lobby' ? lobbyTrack() : themes[scene];
   const cueLabel = name => holidayAsset(name) || (name === 'patch' && holiday && scene === 'lobby')
-    ? 'Holiday patch' : label(name);
+    ? (holiday?.id === 'christmas' ? 'Christmas bells' : 'Holiday patch') : label(name);
+  function firstTest() {
+    return holiday && scene === 'lobby' ? 'patch' : stream ? 'airhorn' : 'camo';
+  }
   const buffers = new Map();
   const offsets = new Map();
   const abort = new AbortController();
@@ -86,10 +89,13 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
       (stream ? ' · Single player' : horn ? ' + Airhorn' : effect ? ' + ' + effect.label : '');
     status.title = stream ? 'Alerts briefly pause music. Sector sounds need a browser with Web Audio.' : '';
     preview.hidden = !started || !audible() || scene === 'victory';
-    preview.disabled = (!stream && !cuesReady && !cuesFailed) ||
+    const seasonal = !stream && holiday && scene === 'lobby';
+    const loadingFx = !stream && (!cuesReady || (seasonal && !holidayFx));
+    const reloadFx = !stream && (cuesFailed || (seasonal && holidayFxFailed));
+    preview.disabled = (!reloadFx && loadingFx) ||
       Boolean(nativeCue || horn || (effect && !effect.test));
-    preview.textContent = !stream && cuesFailed ? 'Reload effects' :
-      !stream && !cuesReady ? 'Loading effects…' : 'Test ' + cueLabel(nextTest);
+    preview.textContent = reloadFx ? 'Reload effects' :
+      loadingFx ? 'Loading effects…' : 'Test ' + cueLabel(nextTest);
   }
 
   function ramp(node, value, seconds) {
@@ -104,13 +110,12 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
 
   function decode(name) {
     if (!buffers.has(name)) {
-      // Seasonal tracks are public MP3s on Companion, even on the field website.
-      const json = fieldSite && !holidayAsset(name);
-      const path = json ? '/assets/usaw-' + name + '.json' : url(name);
+      // Keep holiday playback on the same origin as the regular game-day mixer.
+      const path = fieldSite ? '/assets/usaw-' + name + '.json' : url(name);
       const result = fetch(path, {signal:abort.signal, credentials:'omit'})
         .then(response => {
           if (!response.ok || /text\/html/i.test(response.headers?.get('content-type'))) throw Error('Audio unavailable');
-          return json ? response.json().then(unpack) : response.arrayBuffer();
+          return fieldSite ? response.json().then(unpack) : response.arrayBuffer();
         })
         .then(bytes => new Promise((resolve, reject) => {
           // Older TVs implement callback-only decodeAudioData.
@@ -128,10 +133,14 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
   async function warmHoliday() {
     if (!context || !holiday || holidayFx || scene !== 'lobby' || !audible()) return;
     const selected = holiday;
+    holidayFxFailed = false;
     try {
       const buffer = await decode(selected.effect);
       if (context && holiday === selected && !destroyed) holidayFx = buffer;
-    } catch { /* Keep the regular cues if the seasonal effect is unavailable. */ }
+    } catch {
+      if (context && holiday === selected && !destroyed) holidayFxFailed = true;
+    }
+    if (!destroyed && holiday === selected) controls();
   }
 
   async function warmCues() {
@@ -239,7 +248,7 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
         effect = play(buffer, master, false, elapsed);
         effect.test = test;
         effect.label = patch && accent ? cueLabel(name) : label(name);
-        if (accent && name.startsWith('round-')) {
+        if (accent && (name.startsWith('round-') || (test && (name === 'camo' || name === 'solid')))) {
           // Use the same gain bus so the horn ducks both sounds together.
           effect.accent = play(accent, effect.level, false, elapsed);
           ramp(effect.accent.level, .42, .016);
@@ -254,8 +263,10 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
 
   preview.onclick = () => {
     if (preview.hidden || preview.disabled) return;
-    if (!stream && cuesFailed) warmCues();
-    else cue(nextTest, true);
+    if (!stream && (cuesFailed || (holidayFxFailed && scene === 'lobby'))) {
+      warmHoliday();
+      warmCues();
+    } else cue(nextTest, true);
   };
 
   async function sync() {
@@ -343,11 +354,11 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
       if (useStream || !AudioEngine) {
         useStream = true;
         if (!stream) {
-          nextTest = 'airhorn';
           stream = createTVStream({
             url, fail:soundFailed, tryRegularTrack,
             playing:name => { nativeCue = name; started = true; controls(); },
           });
+          nextTest = firstTest();
         }
         sync(); // Native play must run synchronously in the remote's click.
         return;
@@ -395,16 +406,21 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
       if (holiday?.effect !== next?.effect) {
         if (holiday) buffers.delete(holiday.effect);
         holidayFx = null;
+        holidayFxFailed = false;
         if (scene === 'lobby') clearCue();
       }
       holiday = next;
       holidayTrackFailed = false;
-      if (scene === 'lobby') sync();
+      if (scene === 'lobby') {
+        nextTest = firstTest();
+        sync();
+      }
     },
     setScene(next) {
       if (destroyed || scene === next) return;
       clearCue();
       scene = next;
+      nextTest = firstTest();
       sync();
     },
     cue: name => cue(name),
