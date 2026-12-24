@@ -148,6 +148,19 @@
     margin-top: .85rem;
 }
 
+.desk-party-balance {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .35rem 1rem;
+    margin-top: .8rem;
+    padding-top: .7rem;
+    border-top: 1px solid var(--admin-border);
+}
+.desk-party-balance > span { font-weight: 600; }
+.desk-party-balance strong { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+
 /* Use the same palette on both desk themes and in the calendar's overflow portal. */
 .party-payment-full { --party-bg: #107149; --party-ink: #fff; }
 .party-payment-partial { --party-bg: #ffca50; --party-ink: #422900; }

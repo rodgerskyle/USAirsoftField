@@ -24,8 +24,8 @@ import {
 import { Add, Delete, Save } from '@mui/icons-material';
 import PartyBookingCheckInLink from './PartyBookingCheckInLink';
 import { requestStaffFieldTool } from '../constants/fieldStaffApi';
-import { isPartyType, partyTypeLabel } from '../constants/partyBookingKey';
-import { partyPaymentDraft, partyPaymentError, samePartyPayment } from '../constants/partyPayment';
+import { isPartyType, partyTypeLabel, partyBookingKey } from '../constants/partyBookingKey';
+import { partyBalance, partyPaymentDraft, partyPaymentError, samePartyPayment } from '../constants/partyPayment';
 import { newPartyBookingId, normalizePartyCreator } from '../constants/partyCalendarRecords';
 
 import { mutateCalendarWithBirthdayHold, recoverBirthdayCalendarChange, reviewBirthdayCalendarChange } from '../constants/calendarBirthdayHold';
@@ -97,6 +97,7 @@ const calendarComponents = { event: CalendarParty };
 
 function PartyPayment({ payment, onChange, disabled, error }) {
     const { deposit, depositAmt, receipt, paymentStatus, paidAmount } = payment;
+    const balance = partyBalance(payment);
     const total = paymentStatus !== 'basic';
     return <fieldset className="desk-party-payment" disabled={disabled}>
         <legend>Party payment</legend>
@@ -108,15 +109,21 @@ function PartyPayment({ payment, onChange, disabled, error }) {
             <FormControlLabel value="partial" control={<Radio />} label="Partially paid" />
             <FormControlLabel value="full" control={<Radio />} label="Paid in full" />
         </RadioGroup>
-        {(deposit || total) && <div className="desk-payment-fields">
+        <div className="desk-payment-fields">
+            <TextField label="Total party cost ($)" autoComplete="off" value={payment.totalCost ?? ''}
+                inputProps={{ inputMode: 'decimal' }} onChange={event => onChange({ totalCost: event.target.value })} />
             {deposit && <TextField label="Deposit amount ($)" required autoComplete="off" value={depositAmt}
                 inputProps={{ inputMode: 'decimal' }} onChange={event => onChange({ depositAmt: event.target.value })} />}
             {total && <TextField label="Total paid ($)" required autoComplete="off" value={paidAmount}
                 inputProps={{ inputMode: 'decimal' }} helperText="Include any deposit."
                 onChange={event => onChange({ paidAmount: event.target.value })} />}
-            <TextField label="Receipt #" autoComplete="off" value={receipt}
-                onChange={event => onChange({ receipt: event.target.value })} />
-        </div>}
+            {(deposit || total) && <TextField label="Receipt #" autoComplete="off" value={receipt}
+                onChange={event => onChange({ receipt: event.target.value })} />}
+        </div>
+        <div className="desk-party-balance" aria-live="polite" aria-atomic="true">
+            <span>Balance due</span>
+            {balance === null ? <small>{payment.totalCost?.trim() ? 'Check the amounts' : 'Enter the party cost'}</small> : <strong>{balance}</strong>}
+        </div>
         {error && <p role="status" className="mb-0 mt-2">{error}</p>}
     </fieldset>;
 }
@@ -360,11 +367,13 @@ class Birthday extends Component {
         }
         const params = new URLSearchParams(window.location.search);
         const target = params.get('bookingId');
+        const partyKey = params.get('partyKey');
+        const partyDate = params.get('partyDate');
         const date = params.get('newBooking');
-        if (!target && /^\d{4}-\d{2}-\d{2}$/.test(date || '') && DateTime.fromISO(date, fieldZone).isValid) {
+        if (!target && !partyKey && /^\d{4}-\d{2}-\d{2}$/.test(date || '') && DateTime.fromISO(date, fieldZone).isValid) {
             this.handleSelect({ start: new Date(date + 'T12:00:00') });
         }
-        let openRequested = /^[a-f0-9]{64}$/.test(target || '');
+        let openRequested = /^[a-f0-9]{64}$/.test(target || partyKey || '');
         this.unsubscribe = onValue(this.props.firebase.calendar(), snapshot => {
             const rows = snapshot.val() || {};
             const events = Object.entries(rows)
@@ -379,12 +388,27 @@ class Birthday extends Component {
             }, () => {
                 if (!openRequested) return;
                 openRequested = false;
+                if (!target) {
+                    this.openCompanionBooking(partyKey, partyDate);
+                    return;
+                }
                 const selected = events.find(event => event.bookingId === target);
                 if (selected) this.handleEdit(selected);
                 else this.setState({ recoveryError: 'This party is no longer on the calendar.' });
             });
         });
     }
+
+    // Companion identifies even legacy parties by the saved date and booking key.
+    openCompanionBooking = async (key, date) => {
+        const rows = this.state.obj;
+        const candidates = this.state.events.filter(event => fieldClock(event.start).toISODate() === date);
+        const matches = await Promise.all(candidates.map(async event => await partyBookingKey(event) === key ? event : null))
+            .then(found => found.filter(Boolean)).catch(() => []);
+        if (!this.mounted || this.state.editDialog || this.state.showDialog) return;
+        if (matches.length === 1 && this.state.obj === rows) this.handleEdit(matches[0]);
+        else this.setState({ recoveryError: 'This party changed or could not be identified. Refresh the calendar and select the booking.' });
+    };
 
     recoverHold = async (id, guard) => {
         if (this.state.recovering || this.writePending) return;
@@ -610,6 +634,7 @@ class Birthday extends Component {
                                                 type="text"
                                                 autoFocus
                                                 autoComplete={null}
+                                                helperText="Calendar name only. Edit the public name under Linked group."
                                                 value={title}
                                                 onChange={(e) => this.handleGroupName(e.target.value)}
                                                 variant="outlined" />

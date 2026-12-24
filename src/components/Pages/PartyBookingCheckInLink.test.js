@@ -60,7 +60,56 @@ test('calendar-only staff create a code, recover an uncertain save, and see a mo
   fireEvent.click(screen.getByRole('button', { name: 'Refresh group status' }));
   expect(await screen.findByLabelText('Group code')).toHaveValue('raptors-12');
   expect(screen.getByText(/reservation changed/i)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Edit group name' })).toBeNull();
   expect(screen.queryByRole('link')).toBeNull();
+});
+
+test('renames the public group after creation without submitting private booking details or changing links', async () => {
+  const group = { ...linked, organizerToken: 'c'.repeat(64) };
+  fetch.mockResolvedValueOnce(response({ group: null })).mockResolvedValueOnce(response({ group }))
+    .mockResolvedValueOnce(response({ group: { ...group, name: 'Blue Team' } }));
+  render(view('WAIVER'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Create group code' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit group name' }));
+  const input = screen.getByLabelText('Public group name');
+  const save = screen.getByRole('button', { name: 'Save group name' });
+  expect(input).toHaveValue(group.name);
+  expect(input).toHaveAttribute('maxlength', '80');
+  expect(save).toHaveAttribute('type', 'button');
+  expect(save).toBeDisabled();
+  fireEvent.change(input, { target: { value: '   ' } });
+  expect(save).toBeDisabled();
+  fireEvent.change(input, { target: { value: ' Blue   Team ' } });
+  fireEvent.click(save);
+  expect(await screen.findByText('Group name saved.')).toBeVisible();
+  expect(screen.getByText('Blue Team')).toBeVisible();
+  const partyKey = new URL(fetch.mock.calls[0][0]).searchParams.get('partyKey');
+  expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual({
+    action: 'rename', date: linked.date, partyKey, groupId: group.id, expectedName: group.name, name: 'Blue Team',
+  });
+  expect(screen.getByLabelText('Group code')).toHaveValue(group.code);
+  fireEvent.click(screen.getByRole('button', { name: 'Copy organizer link' }));
+  expect(await screen.findByLabelText('Copy this private link')).toHaveValue('https://www.usairsoftfield.com/group-check-in#organizer/' + group.organizerToken);
+});
+
+test('cancel keeps the current name and a stale rename requires a refresh', async () => {
+  fetch.mockResolvedValueOnce(response({ group: linked })).mockResolvedValueOnce(response({ error: 'Group changed.' }, 409))
+    .mockResolvedValueOnce(response({ group: { ...linked, name: 'Updated elsewhere' } }));
+  render(view('ADMIN'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit group name' }));
+  fireEvent.change(screen.getByLabelText('Public group name'), { target: { value: 'Discard' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel rename' }));
+  expect(fetch).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Edit group name' }));
+  const input = screen.getByLabelText('Public group name');
+  expect(input).toHaveValue(linked.name);
+  fireEvent.change(input, { target: { value: 'New draft' } });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(await screen.findByText('Group changed.')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Edit group name' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh group status' }));
+  expect(await screen.findByText('Updated elsewhere')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Edit group name' })).toBeEnabled();
 });
 
 test('ignores a late response after selecting another party or losing the calendar role', async () => {

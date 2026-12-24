@@ -118,6 +118,33 @@ function OrganizerText({ firebase, uid, date, partyKey, token, booking, contactC
   </div>;
 }
 
+function GroupNameEditor({ group, onSave }) {
+  const [draft, setDraft] = useState(null);
+  if (draft === null) return <button type="button" className="btn btn-outline-primary"
+    onClick={() => setDraft(group.name)}>Edit group name</button>;
+
+  const name = draft.trim().replace(/\s+/g, ' ');
+  const valid = name && name.length <= 80 && name !== group.name;
+  function save() {
+    if (valid) onSave({ groupId: group.id, expectedName: group.name, name });
+  }
+  return <div role="group" aria-label="Edit group name">
+    <div className="party-code-row">
+      <label>Public group name<input className="form-control" maxLength={80} autoComplete="off" autoFocus
+        value={draft} onChange={event => setDraft(event.target.value)} onKeyDown={event => {
+          if (event.nativeEvent.isComposing || !['Enter', 'Escape'].includes(event.key)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.key === 'Enter') save();
+          else setDraft(null);
+        }} /></label>
+      <button type="button" className="btn btn-primary" disabled={!valid} onClick={save}>Save group name</button>
+      <button type="button" className="btn btn-outline-secondary" onClick={() => setDraft(null)}>Cancel rename</button>
+    </div>
+    <small>Guests see this name. The calendar title, group code and invitation links stay the same.</small>
+  </div>;
+}
+
 function CodeControls({ firebase, uid, date, partyKey, isAdmin, booking, organizerContactChanged, rentalDesk }) {
   const [group, setGroup] = useState(undefined);
   const [needsReview, setNeedsReview] = useState(false);
@@ -128,7 +155,7 @@ function CodeControls({ firebase, uid, date, partyKey, isAdmin, booking, organiz
   const operation = useRef(null);
   const codeInput = useRef(null);
 
-  const request = useCallback(async (action, value) => {
+  const request = useCallback(async (action, details) => {
     if (operation.current) return;
     const controller = new AbortController();
     operation.current = controller;
@@ -141,18 +168,22 @@ function CodeControls({ firebase, uid, date, partyKey, isAdmin, booking, organiz
       path += '?' + new URLSearchParams({ date, partyKey });
     } else {
       options.method = 'POST';
-      options.body = { action, date, partyKey, ...(action === 'link' && { code: value }), ...(action === 'create' && value && { name: value }) };
+      options.body = { action, date, partyKey, ...details };
     }
     try {
       const result = await requestStaffFieldTool(firebase, uid, path, options);
       if (controller.signal.aborted) return;
+      if (action === 'rename' && (result.group?.id !== details.groupId || result.group.name !== details.name || result.needsReview)) {
+        throw new Error('The group name could not be confirmed. Refresh the group to check its current name.');
+      }
       setNeedsReview(result.needsReview === true);
       if (result.group === null && action === 'load') {
         setGroup(null);
       } else if (isGroupCode(result.group?.code) && (result.group.date === date || result.needsReview === true)) {
         setGroup(result.group);
         setCode('');
-        if (action !== 'load') setMessage('The group code is ready to use at check-in.');
+        if (action === 'rename') setMessage('Group name saved.');
+        else if (action !== 'load') setMessage('The group code is ready to use at check-in.');
       } else {
         throw new Error('The party group status could not be verified. Refresh to check again.');
       }
@@ -187,7 +218,11 @@ function CodeControls({ firebase, uid, date, partyKey, isAdmin, booking, organiz
   return <div className="party-code-controls" aria-busy={busy}>
     {group && <>
       {needsReview && <p role="status">The reservation changed. Staff should review this link in group check-in before checking players in.</p>}
-      <p>Linked group <strong>{group.name}</strong></p>
+      <div className="party-code-row">
+        <p className="text-break">Linked group <strong>{group.name}</strong></p>
+        {group.id && group.date === date && !needsReview && !error && !busy &&
+          <GroupNameEditor group={group} onSave={details => request('rename', details)} />}
+      </div>
       <div className="party-code-row"><label>Group code<input ref={codeInput} className="form-control" readOnly value={group.code} onFocus={event => event.target.select()} /></label>
         <button type="button" className="btn btn-primary" onClick={copyCode}>Copy code</button></div>
       <small>Find this group in Player Check-In by name or code.</small>
@@ -206,12 +241,14 @@ function CodeControls({ firebase, uid, date, partyKey, isAdmin, booking, organiz
       {isAdmin && group.id && <a href={`/admin/field/groups?group=${encodeURIComponent(group.id)}`} target="_blank" rel="noopener noreferrer">Manage this group <span className="visually-hidden">(opens in a new tab)</span></a>}
     </>}
     {group === null && <>
-      <form className="party-code-row" onSubmit={event => { event.preventDefault(); request('link', code.trim()); }}>
+      <form className="party-code-row" onSubmit={event => { event.preventDefault(); request('link', { code: code.trim() }); }}>
         <label>Organizer’s group code<input className="form-control" value={code} onChange={event => setCode(event.target.value)} required maxLength={64} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} /></label>
         <button className="btn btn-primary" disabled={busy || !isGroupCode(code.trim())}>Link existing group</button>
       </form>
       <form className="party-code-row" onSubmit={event => {
-        event.preventDefault(); request('create', event.currentTarget.elements.groupName.value.trim());
+        event.preventDefault();
+        const name = event.currentTarget.elements.groupName.value.trim();
+        request('create', name ? { name } : {});
       }}><label>Public group name (optional)<input name="groupName" className="form-control" maxLength={80} placeholder="Scheduled party" /></label>
         <button type="submit" className="btn btn-outline-primary" disabled={busy}>Create group code</button></form>
       <small>Create the checklist before the party and share it with the organizer. The group code uses the public name and booked party size.</small>
