@@ -290,3 +290,55 @@ test('declining a move or cancellation with a hold preserves the calendar, gear,
   expect(records[0]).toEqual(booking);
   expect(desk.birthdayCalendarGuards).toBeUndefined();
 });
+
+test('the Companion date opens creation with a deposit, then records cumulative partial and full payments', async () => {
+  window.history.replaceState({}, '', '/admin/birthday?newBooking=2027-01-09');
+  try { openPage(); } finally { window.history.replaceState({}, '', '/'); }
+  expect(await screen.findByText(/New booking · Jan 9, 2027/)).toBeVisible();
+  const enter = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const click = label => fireEvent.click(screen.getByLabelText(label));
+  const save = async name => {
+    fireEvent.click(screen.getByRole('button', { name }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  };
+  const reopen = () => fireEvent.click(screen.getByRole('button', { name: 'Team birthday' }));
+  enter('Group Name', 'Team birthday');
+  enter(/Booked by \(staff name\)/i, 'Morgan');
+  expect(screen.getByLabelText('Unpaid')).toBeChecked();
+  click('Deposit received');
+  expect(screen.getByLabelText('Deposit only')).toBeChecked();
+  expect(screen.queryByLabelText(/Total paid/)).toBeNull();
+  enter(/Deposit amount/, '50');
+  enter('Receipt #', 'D-123');
+  await save('Create');
+  expect(records[0]).toMatchObject({ deposit: true, depositAmt: '50', receipt: 'D-123' });
+  expect(records[0].paidAmountCents).toBeNull();
+  const { bookingId } = records[0];
+  reopen();
+  expect(screen.getByLabelText(/Deposit amount/)).toHaveValue('50');
+  click('Partially paid');
+  const update = screen.getByRole('button', { name: 'Update' });
+  expect(update).toBeDisabled();
+  enter(/Total paid/, '49.99');
+  expect(update).toBeDisabled();
+  enter(/Total paid/, '125.50');
+  await save('Update');
+  expect(records[0]).toMatchObject({ bookingId, paymentStatus: 'partial', paidAmountCents: 12550, depositAmt: '50' });
+  reopen();
+  expect(screen.getByLabelText('Partially paid')).toBeChecked();
+  expect(screen.getByLabelText(/Total paid/)).toHaveValue('125.50');
+  click('Paid in full');
+  expect(screen.getByLabelText(/Total paid/)).toHaveValue('');
+  enter(/Total paid/, '350.25');
+  await save('Update');
+  expect(records[0]).toMatchObject({ bookingId, paymentStatus: 'full', paidAmountCents: 35025, receipt: 'D-123' });
+  reopen();
+  expect(screen.getByLabelText('Paid in full')).toBeChecked();
+  expect(screen.getByLabelText(/Total paid/)).toHaveValue('350.25');
+  click('Deposit only');
+  await save('Update');
+  expect(records[0]).toMatchObject({ deposit: true, depositAmt: '50', receipt: 'D-123', paidAmountCents: null, paymentStatus: null });
+  fireEvent.click(screen.getByRole('button', { name: 'Add booking' }));
+  expect(screen.getByLabelText('Unpaid')).toBeChecked();
+  expect(screen.queryByLabelText('Receipt #')).toBeNull();
+});

@@ -19,12 +19,13 @@ import * as ROLES from '../constants/roles';
 import { Helmet } from 'react-helmet-async';
 import {
     Dialog, DialogActions, DialogContent, DialogTitle, Button,
-    TextField, Checkbox, FormControlLabel
+    TextField, Checkbox, FormControlLabel, Radio, RadioGroup
 } from '@mui/material';
 import { Add, Delete, Save } from '@mui/icons-material';
 import PartyBookingCheckInLink from './PartyBookingCheckInLink';
 import { requestStaffFieldTool } from '../constants/fieldStaffApi';
 import { isPartyType, partyTypeLabel } from '../constants/partyBookingKey';
+import { partyPaymentDraft, partyPaymentError, samePartyPayment } from '../constants/partyPayment';
 import { newPartyBookingId, normalizePartyCreator } from '../constants/partyCalendarRecords';
 
 import { mutateCalendarWithBirthdayHold, recoverBirthdayCalendarChange, reviewBirthdayCalendarChange } from '../constants/calendarBirthdayHold';
@@ -48,6 +49,32 @@ function PartyTypeSelect({ value, onChange }) {
             <option value="nerf">Nerf</option>
         </select>
     </label>;
+}
+
+function PartyPayment({ payment, onChange, disabled, error }) {
+    const { deposit, depositAmt, receipt, paymentStatus, paidAmount } = payment;
+    const total = paymentStatus !== 'basic';
+    return <fieldset className="desk-party-payment" disabled={disabled}>
+        <legend>Party payment</legend>
+        <FormControlLabel label="Deposit received" control={<Checkbox checked={deposit}
+            onChange={event => onChange({ deposit: event.target.checked })} />} />
+        <RadioGroup row aria-label="Payment status" value={paymentStatus}
+            onChange={event => onChange({ paymentStatus: event.target.value, paidAmount: '' })}>
+            <FormControlLabel value="basic" control={<Radio />} label={deposit ? 'Deposit only' : 'Unpaid'} />
+            <FormControlLabel value="partial" control={<Radio />} label="Partially paid" />
+            <FormControlLabel value="full" control={<Radio />} label="Paid in full" />
+        </RadioGroup>
+        {(deposit || total) && <div className="desk-payment-fields">
+            {deposit && <TextField label="Deposit amount ($)" required autoComplete="off" value={depositAmt}
+                inputProps={{ inputMode: 'decimal' }} onChange={event => onChange({ depositAmt: event.target.value })} />}
+            {total && <TextField label="Total paid ($)" required autoComplete="off" value={paidAmount}
+                inputProps={{ inputMode: 'decimal' }} helperText="Include any deposit."
+                onChange={event => onChange({ paidAmount: event.target.value })} />}
+            <TextField label="Receipt #" autoComplete="off" value={receipt}
+                onChange={event => onChange({ receipt: event.target.value })} />
+        </div>}
+        {error && <p role="status" className="mb-0 mt-2">{error}</p>}
+    </fieldset>;
 }
 
 function BookingTime({ label, hour, minute, onHour, onMinute }) {
@@ -101,9 +128,7 @@ class Birthday extends Component {
             organizerPhone: '',
             size: '',
             partyType: 'airsoft',
-            receipt: null,
-            deposit: false,
-            depositAmt: 0,
+            payment: partyPaymentDraft(),
             notes: '',
             index: null,
             startTimeHours: '',
@@ -135,9 +160,7 @@ class Birthday extends Component {
             partyType: isPartyType(event.partyType) ? event.partyType : '',
             size: event.size ?? '',
             notes: event.notes ?? '',
-            receipt: event.receipt ?? null,
-            deposit: event.deposit ?? false,
-            depositAmt: event.depositAmt ?? 0,
+            payment: partyPaymentDraft(event),
             start: new Date(event.start),
             end: new Date(event.end),
             savedBooking: this.state.obj?.[event.index],
@@ -176,7 +199,7 @@ class Birthday extends Component {
 
     saveBooking = async action => {
         if (this.writePending) return;
-        const { index, savedBooking, originalCalendar, title, size, partyType, receipt, deposit, depositAmt, notes, start, end } = this.state;
+        const { index, savedBooking, originalCalendar, title, size, partyType, payment, notes, start, end } = this.state;
         const uid = this.props.firebase.auth.currentUser?.uid;
         if (!uid) {
             this.setState({ saveError: 'Sign in again to update the Party Calendar.' });
@@ -186,7 +209,7 @@ class Birthday extends Component {
             organizerFirstName: this.state.organizerFirstName.trim() || null,
             organizerPhone: this.state.organizerPhone.trim() || null,
         };
-        const values = { title, size, ...contact, ...(partyType && { partyType }), receipt, deposit, depositAmt, notes, start: start?.toJSON(), end: end?.toJSON() };
+        const values = { title, size, ...contact, ...(partyType && { partyType }), payment, notes, start: start?.toJSON(), end: end?.toJSON() };
         if (action === 'create') values.createdByName = this.state.createdByName;
         const changesRentalWindow = action === 'remove' || (savedBooking && (
             title.trim() !== savedBooking.title.trim() || Date.parse(values.start) !== Date.parse(savedBooking.start) ||
@@ -232,7 +255,7 @@ class Birthday extends Component {
         this.draftBookingId = null;
         this.setState({
             showDialog: false, editDialog: false, savedBooking: null, originalCalendar: null, saveError: '',
-            title: '', size: '', createdByName: '', organizerFirstName: '', organizerPhone: '', partyType: 'airsoft', receipt: null, deposit: false, depositAmt: 0, notes: '',
+            title: '', size: '', createdByName: '', organizerFirstName: '', organizerPhone: '', partyType: 'airsoft', payment: partyPaymentDraft(), notes: '',
             index: null, start: null, end: null,
             startTimeHours: '', startTimeMinutes: '', endTimeHours: '', endTimeMinutes: '',
         });
@@ -246,21 +269,6 @@ class Birthday extends Component {
     // Handles dialog change for size
     handleSize = (val) => {
         this.setState({ size: val })
-    }
-
-    // Handles dialog change for receipt
-    handleReceipt = (val) => {
-        this.setState({ receipt: val })
-    }
-
-    // Handles dialog change for deposit 
-    handleDeposit = () => {
-        this.setState({ deposit: !this.state.deposit })
-    }
-
-    // Handles dialog change for receipt
-    handleDepositAmt = (val) => {
-        this.setState({ depositAmt: val })
     }
 
     // Handles dialog change for notes
@@ -306,7 +314,12 @@ class Birthday extends Component {
                 this.setState({ pendingHoldChanges: Object.entries(snapshot.val() || {}).filter(([, guard]) => guard?.status === 'pending') });
             }, () => this.setState({ recoveryError: 'Could not check for interrupted rental hold changes. Reload the calendar to retry.' }));
         }
-        const target = new URLSearchParams(window.location.search).get('bookingId');
+        const params = new URLSearchParams(window.location.search);
+        const target = params.get('bookingId');
+        const date = params.get('newBooking');
+        if (!target && /^\d{4}-\d{2}-\d{2}$/.test(date || '') && DateTime.fromISO(date, fieldZone).isValid) {
+            this.handleSelect({ start: new Date(date + 'T12:00:00') });
+        }
         let openRequested = /^[a-f0-9]{64}$/.test(target || '');
         this.unsubscribe = onValue(this.props.firebase.calendar(), snapshot => {
             const rows = snapshot.val() || {};
@@ -353,10 +366,13 @@ class Birthday extends Component {
     render() {
         const localizer = momentLocalizer(moment)
         const {
-            events, loading, showDialog, start, end, deposit, createdByName,
-            notes, editDialog, title, size, receipt, depositAmt, organizerFirstName, organizerPhone, savedBooking,
+            events, loading, showDialog, start, end, payment, createdByName,
+            notes, editDialog, title, size, organizerFirstName, organizerPhone, savedBooking,
             startTimeHours, startTimeMinutes, endTimeHours, endTimeMinutes
         } = this.state
+        const paymentError = samePartyPayment(payment, partyPaymentDraft(savedBooking)) ? '' : partyPaymentError(payment);
+        const paymentFields = <PartyPayment payment={payment} disabled={this.state.saving} error={paymentError}
+            onChange={patch => this.setState(state => ({ payment: { ...state.payment, ...patch } }))} />;
         const validCreator = Boolean(normalizePartyCreator(createdByName));
         const bookedBy = normalizePartyCreator(savedBooking?.createdByName);
         const bookingChanged = savedBooking && (
@@ -497,38 +513,11 @@ class Birthday extends Component {
                                             />
                                         </Col>
                                     </Row>
-                                    <Row className="row-deposit-birthday">
-                                        <Col xs="auto" className="align-items-center-col">
-                                            <FormControlLabel label="Deposit received"
-                                                control={<Checkbox checked={deposit} onChange={this.handleDeposit} />} />
-                                        </Col>
-                                    </Row>
-                                    <Row>
-                                        <Col>
-                                            {deposit ?
-                                                <TextField
-                                                    label="Deposit Amt."
-                                                    type="text"
-                                                    autoComplete={null}
-                                                    onChange={(e) => this.handleDepositAmt(e.target.value)}
-                                                    variant="outlined" />
-                                                : null}
-                                        </Col>
-                                        <Col>
-                                            {deposit ?
-                                                <TextField
-                                                    label="Receipt #"
-                                                    type="text"
-                                                    autoComplete={null}
-                                                    onChange={(e) => this.handleReceipt(e.target.value)}
-                                                    variant="outlined" />
-                                                : null}
-                                        </Col>
-                                    </Row>
+                                    {paymentFields}
                                 </DialogContent>
                                 <DialogActions className="actions-create-birthday">
                                     <Col md={8}>
-                                        <Button disabled={this.state.saving || !validCreator} onClick={this.createEvent} type="button" variant="contained" color="primary"
+                                        <Button disabled={this.state.saving || !validCreator || Boolean(paymentError)} onClick={this.createEvent} type="button" variant="contained" color="primary"
                                             endIcon={<Add />}>
                                             Create
                                         </Button>
@@ -601,40 +590,11 @@ class Birthday extends Component {
                                             />
                                         </Col>
                                     </Row>
-                                    <Row className="row-deposit-birthday">
-                                        <Col xs="auto" className="align-items-center-col">
-                                            <FormControlLabel label="Deposit received"
-                                                control={<Checkbox checked={deposit} onChange={this.handleDeposit} />} />
-                                        </Col>
-                                    </Row>
-                                    <Row>
-                                        <Col>
-                                            {deposit ?
-                                                <TextField
-                                                    label="Deposit Amt."
-                                                    type="text"
-                                                    autoComplete={null}
-                                                    value={depositAmt}
-                                                    onChange={(e) => this.handleDepositAmt(e.target.value)}
-                                                    variant="outlined" />
-                                                : null}
-                                        </Col>
-                                        <Col>
-                                            {deposit ?
-                                                <TextField
-                                                    label="Receipt #"
-                                                    type="text"
-                                                    autoComplete={null}
-                                                    value={receipt}
-                                                    onChange={(e) => this.handleReceipt(e.target.value)}
-                                                    variant="outlined" />
-                                                : null}
-                                        </Col>
-                                    </Row>
+                                    {paymentFields}
                                 </DialogContent>
                                 <DialogActions className="actions-create-birthday">
                                     <Col md={8}>
-                                        <Button disabled={this.state.saving} onClick={this.handleUpdate} type="button" variant="contained" color="primary"
+                                        <Button disabled={this.state.saving || Boolean(paymentError)} onClick={this.handleUpdate} type="button" variant="contained" color="primary"
                                             endIcon={<Save />}>
                                             Update
                                         </Button>
