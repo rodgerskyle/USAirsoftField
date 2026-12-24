@@ -32,6 +32,20 @@
   mask-image:var(--hol-edge);
 }
 .hol-christmas { --hol-full:18vh; --hol-fade:26vh }
+/* The seasonal backdrop stays dark even if the rest of the site is in daylight mode. */
+:root .field-barracks.tv-frame[data-holiday]:not([data-holiday-hidden="true"]) {
+  --barracks-text:#f7f9fc;
+  --barracks-muted:#c8d5e5;
+  --barracks-panel:#101d2cef;
+  --barracks-line:#425368;
+  --barracks-red:#ff9398;
+  color:var(--barracks-text);
+}
+:root .field-barracks.tv-frame[data-holiday]:not([data-holiday-hidden="true"]) .field-barracks-brand img {
+  width:auto; height:clamp(40px,5.5vh,110px);
+}
+:root .field-barracks.tv-frame[data-holiday]:not([data-holiday-hidden="true"]) .field-round-respawns > div { background:#202e40 }
+:root .field-barracks.tv-frame[data-holiday]:not([data-holiday-hidden="true"]) .field-barracks-votes li[data-winner="true"] { color:#bde499 }
 .hol-wordmark {
   display:grid; justify-items:center; gap:.55vh;
   color:#fffaf0; text-shadow:0 2px 5px #020914,0 0 14px #020914;

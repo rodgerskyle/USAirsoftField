@@ -16,6 +16,7 @@ import BarracksPatchCelebrations from './BarracksPatchCelebrations';
 import { fitBarracksScreen } from './barracks-tv-frame';
 import { mountBarracksAudio } from './barracks-audio';
 import { mountHolidayTV } from './holiday-tv.js';
+import { holidayThemes } from './holiday-themes.js';
 import { mountHivefallTV } from './hivefall-display';
 import { mountHiveSectorsTV } from './hive-sectors-display';
 import './FieldRounds.css';
@@ -63,7 +64,7 @@ export default function BarracksTV(props) {
 }
 
 function LiveBarracksTV({ request = requestPublicFieldTool, eventTV }) {
-    const logo = useAppearance()?.theme === 'dark' ? shield : wordmark;
+    const dark = useAppearance()?.theme === 'dark';
     const { board, error, now, refresh } = useLiveFieldBoard(request);
     const display = useRef(null);
     const winners = useRef(null);
@@ -75,6 +76,9 @@ function LiveBarracksTV({ request = requestPublicFieldTool, eventTV }) {
     const holidayId = board?.holidayTV?.id || 'standard';
     const layers = useRef({ briefingActive: false, hivefallActive: false, eventTV });
     const [{ briefingActive, hivefallActive, sectorsActive = false, roundMap, nextMap }, setLayers] = useState(layers.current);
+    const holidayHidden = briefingActive || sectorsActive || hivefallActive || roundMap || nextMap;
+    const holidayVisible = !eventTV && !holidayHidden && holidayThemes.some(t => t.id === holidayId);
+    const logo = dark || holidayVisible ? shield : wordmark;
     const [fullscreen, setFullscreen] = useState(false);
     const [fullscreenError, setFullscreenError] = useState('');
     const displayTime = error && board ? Date.parse(board.serverNow) : now;
@@ -112,7 +116,7 @@ function LiveBarracksTV({ request = requestPublicFieldTool, eventTV }) {
         const player = mountBarracksAudio(soundHost.current);
         sound.current = player;
         player.setScene(soundScene(layers.current));
-        if (!eventTV) holiday.current = mountHolidayTV(display.current, player);
+        if (!eventTV) holiday.current = mountHolidayTV(display.current, player, { assetOrigin: companionOrigin });
         return () => {
             holiday.current?.destroy();
             holiday.current = null;
@@ -173,7 +177,7 @@ function LiveBarracksTV({ request = requestPublicFieldTool, eventTV }) {
 
     return (
         <main className={'field-barracks tv-frame' + (hivefallActive ? ' hf-takeover-live' : sectorsActive ? ' hive-sectors-visible' : '')}
-            data-holiday-hidden={(briefingActive || sectorsActive || hivefallActive || roundMap || nextMap) || undefined}
+            data-holiday-hidden={holidayHidden || undefined}
             data-event={eventTV ? 'hivefall' : undefined} data-briefing={briefingActive} ref={display}>
             <Helmet>
                 <title>{eventTV ? 'Operation Hivefall | USAW Barracks TV' : 'USAW Barracks TV'}</title>
