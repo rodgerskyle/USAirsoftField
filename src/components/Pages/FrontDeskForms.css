@@ -119,3 +119,31 @@
     .desk-freegames-row { grid-template-columns: 1fr auto; }
     .desk-freegames-row > :last-child { grid-column: 1 / -1; justify-self: start; }
 }
+
+.desk-party-payment {
+    margin-top: 1rem;
+    padding: 0 .9rem .85rem;
+    min-width: 0;
+    border: 1px solid var(--admin-border);
+    border-radius: .65rem;
+    color: var(--admin-text);
+}
+
+.desk-party-payment legend {
+    float: none;
+    width: auto;
+    padding-inline: .3rem;
+    margin-bottom: 0;
+    font-size: 1rem;
+    font-weight: 700;
+}
+
+.desk-party-payment .MuiFormControlLabel-root { min-height: 44px; margin-right: .9rem; }
+.desk-party-payment .Mui-checked + .MuiFormControlLabel-label { font-weight: 700; }
+
+.desk-payment-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: .85rem;
+    margin-top: .85rem;
+}

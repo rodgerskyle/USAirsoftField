@@ -1,3 +1,4 @@
+import { partyPaymentDraft, partyPaymentFields, samePartyPayment } from './partyPayment';
 import { runTransaction } from 'firebase/database';
 import { isPartyType, normalizePartyBooking, partyBookingIdentity } from './partyBookingKey';
 
@@ -110,6 +111,11 @@ export function validatePartyCalendarFields({ action, original, values }) {
   }
   if (fields?.organizerPhone && !normalizeOrganizerPhone(fields.organizerPhone)) {
     throw new Error('Enter a 10-digit mobile number or an international number beginning with +.');
+  }
+  // Leave untouched legacy deposits and receipt formats intact on unrelated edits.
+  if (fields && Object.hasOwn(values, 'payment') &&
+      (action === 'create' || !samePartyPayment(values.payment, partyPaymentDraft(original)))) {
+    Object.assign(fields, partyPaymentFields(values.payment));
   }
   const firstName = fields?.organizerFirstName;
   if (firstName && (typeof firstName !== 'string' || firstName.length > 60 ||

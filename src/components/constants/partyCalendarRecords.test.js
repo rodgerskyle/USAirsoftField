@@ -193,3 +193,32 @@ test('normalizes formatted organizer numbers and rejects malformed numbers befor
     .rejects.toThrow(/mobile number/);
   expect(runTransaction).not.toHaveBeenCalled();
 });
+
+const payment = { deposit: false, depositAmt: '', receipt: 'R-17', paymentStatus: 'partial', paidAmount: '125.50' };
+
+test.each(['partial', 'full'])('creates a %s payment with no separate deposit and stores exact cents', async paymentStatus => {
+  await mutatePartyCalendar(ref, { action: 'create', values: { ...one, createdByName: 'Casey',
+    payment: { ...payment, paymentStatus, paidAmount: '$1,023.01' } } });
+  expect(server[0]).toMatchObject({ deposit: false, depositAmt: 0, receipt: 'R-17', paymentStatus, paidAmountCents: 102301 });
+  expect(server[0]).not.toHaveProperty('payment');
+});
+
+test('blocks invalid totals before a calendar write, including deposit double entry', async () => {
+  for (const paidAmount of ['', '0', '-1', '3.005', '1e3', 'oops', '1,50', '9007199254740992', '25.00', '50.00']) {
+    const values = { ...one, createdByName: 'Casey', payment: { ...payment, deposit: true, depositAmt: '50', paidAmount } };
+    await expect(mutatePartyCalendar(ref, { action: 'create', values })).rejects.toThrow(/total paid|deposit/i);
+  }
+  expect(runTransaction).not.toHaveBeenCalled();
+});
+
+test('protects an old receipt and deposit on an unrelated edit and rejects a stale payment', async () => {
+  const legacy = { ...one, deposit: true, depositAmt: 50, receipt: 714 };
+  server = [legacy];
+  const draft = { deposit: true, depositAmt: '50', receipt: '714', paymentStatus: 'basic', paidAmount: '' };
+  await mutatePartyCalendar(ref, { action: 'edit', original: legacy, index: 0, values: { notes: 'Revised', payment: draft } });
+  expect(server[0]).toMatchObject({ depositAmt: 50, receipt: 714, notes: 'Revised' });
+  retry = rows => ({ ...rows, 0: { ...rows[0], paymentStatus: 'full', paidAmountCents: 24000 } });
+  await expect(mutatePartyCalendar(ref, { action: 'edit', original: server[0], index: 0,
+    values: { payment: { ...draft, paymentStatus: 'partial', paidAmount: '120' } } })).rejects.toThrow(/reopen/i);
+  expect(server[0]).toMatchObject({ paymentStatus: 'full', paidAmountCents: 24000 });
+});
