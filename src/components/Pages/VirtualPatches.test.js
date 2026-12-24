@@ -8,7 +8,8 @@ import { getDownloadURL } from 'firebase/storage';
 import { FirebaseContext } from '../Firebase';
 import { AuthUserContext } from '../session';
 import {
-  BADGE_CATALOG, getBadgeStandings, getFeaturedBadges, getFeaturedBadgeDetails, getMyBadges, getRoundPatchOptions, getStaffBadgeCounts,
+  BADGE_CATALOG, PATCH_WALL_CATALOG, historicalBadge, getBadgeStandings, getFeaturedBadges, getFeaturedBadgeDetails,
+  getMyBadges, getRoundPatchOptions, getStaffBadgeCounts,
   getStaffBadgeGrantHistory, grantPlayerBadge, revokePlayerBadgeGrant, setFeaturedBadge, staffBattleBadgeDay, unlockBadgeStaff,
 } from '../constants/playerBadges';
 import { getAllPlayerDisplayNames, getPlayerDisplayNames } from '../constants/playerDisplayNames';
@@ -133,14 +134,14 @@ afterEach(() => { global.fetch = originalFetch; });
 test('loads only the selected patch standings and keeps the full catalog visible', async () => {
   const { container } = renderPage(<VirtualPatches />);
   const tileTitle = name => screen.getByText(name, { selector: '.virtual-patches__tile strong' });
-  expect(container.querySelectorAll('.virtual-patches__wall img')).toHaveLength(BADGE_CATALOG.length);
+  expect(container.querySelectorAll('.virtual-patches__wall img')).toHaveLength(PATCH_WALL_CATALOG.length);
   const difficultyFilter = screen.getByLabelText('Prestige difficulty');
   expect(difficultyFilter).toHaveDisplayValue('All difficulty levels');
   const walls = screen.getAllByRole('region', { name: /^Factor \d/ });
   expect(walls).toHaveLength(PATCH_DIFFICULTIES.length);
   PATCH_DIFFICULTIES.forEach(({ factor, name }, index) => {
     const wall = walls[index];
-    const expected = BADGE_CATALOG.filter(patch => patch.difficultyFactor === factor);
+    const expected = PATCH_WALL_CATALOG.filter(patch => patch.difficultyFactor === factor);
     expect(wall).toHaveAccessibleName(`Factor ${factor} · ${name}`);
     expect(within(wall).getAllByRole('button')).toHaveLength(expected.length);
     const displayedArt = [...wall.querySelectorAll('.virtual-patches__tile img')].map(img => img.getAttribute('src'));
@@ -355,7 +356,42 @@ test('retains award counts for the existing badge IDs and keeps Pocket BBs separ
 
 const mvpIds = ['skirmesh-gridlock', 'skirmesh-dead-drop', 'skirmesh-ghost-run',
   'skirmesh-last-reserves', 'skirmesh-vault-shift', 'skirmesh-shield-down'];
+const previewIds = ['skirmesh-crosswire', 'skirmesh-crown-jewel', 'skirmesh-full-sweep',
+  'skirmesh-failsafe', 'skirmesh-switchback'];
 const variantIds = ['downtown-two-flag', 'hidden-vip-extraction', 'blackout-protocol-grid-restoration'];
+
+test('shows the five Elite previews without requesting standings or adding an awardable patch', () => {
+  renderPage(<VirtualPatches />, { path: '/virtual-patches?badge=skirmesh-crosswire' });
+  const elite = within(screen.getByRole('region', { name: 'Factor 3 · Elite' }));
+  const active = BADGE_CATALOG.filter(patch => patch.difficultyFactor === 3).length;
+  expect(elite.getByText(`${active} patches · 5 previews`)).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Crosswire' })).toHaveFocus();
+  expect(PATCH_WALL_CATALOG.filter(patch => patch.scoringPending).map(patch => patch.id)).toEqual(previewIds);
+  for (const id of previewIds) {
+    const patch = PATCH_WALL_CATALOG.find(item => item.id === id);
+    expect(patch).toMatchObject({ difficultyFactor: 3, automaticAward: true, label: 'SKIRMESH MVP' });
+    expect(historicalBadge(id)).toBeUndefined();
+    const tile = elite.getByRole('button', { name: `${patch.name} Scoring pending` });
+    expect(tile.querySelector('img')).toHaveAttribute('src', `https://app.usairsoftfield.com/assets/badges/${id}.webp`);
+    fireEvent.click(tile);
+    expect(screen.getByText(patch.description)).toHaveTextContent('Scoring validation pending. This patch is not yet awarded.');
+  }
+  expect(getBadgeStandings).not.toHaveBeenCalled();
+  expect(getMyBadges).not.toHaveBeenCalled();
+});
+
+test('members see previews alongside earned awards, with no personal count for pending modes', async () => {
+  getMyBadges.mockResolvedValue({ awards: [{ badgeId: 'skirmesh-gridlock', earnedCount: 2 }] });
+  renderPage(<VirtualPatches />, { path: '/virtual-patches?badge=skirmesh-failsafe', authUser: user });
+  const elite = within(screen.getByRole('region', { name: 'Factor 3 · Elite' }));
+  const earned = await elite.findByRole('button', { name: 'Gridlock Earned ×2' });
+  expect(elite.getAllByText('Scoring pending')).toHaveLength(5);
+  expect(elite.getByRole('button', { name: 'Failsafe Scoring pending' })).toHaveAttribute('aria-pressed', 'true');
+  expect(getBadgeStandings).not.toHaveBeenCalled();
+  fireEvent.click(earned);
+  expect(await screen.findByText('No players have earned this patch yet.')).toBeVisible();
+  expect(getBadgeStandings).toHaveBeenCalledWith('skirmesh-gridlock', expect.anything());
+});
 
 test('shows the new game artwork, repeat MVP counts and member criteria', async () => {
   getMyBadges.mockResolvedValue({ awards: [{ badgeId: 'skirmesh-gridlock', earnedCount: 2 }] });
@@ -375,7 +411,7 @@ test('shows the new game artwork, repeat MVP counts and member criteria', async 
 
 test('score entry excludes automatic grants even if returned by the service', async () => {
   global.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({
-    badgeIds: [...mvpIds, 'skirmesh-standard-bearer', 'bayonet-100', 'heart-of-the-hive', 'objective-mvp'],
+    badgeIds: [...mvpIds, ...previewIds, 'skirmesh-standard-bearer', 'bayonet-100', 'heart-of-the-hive', 'objective-mvp'],
   }) });
   expect((await getRoundPatchOptions('Gridlock')).map(patch => patch.id)).toEqual(['objective-mvp']);
 });
@@ -403,7 +439,7 @@ test('offers the expanded patch collection in the unlocked staff award picker', 
   expect(patchIds).not.toContain('player-of-the-month');
   expect(patchIds).not.toContain('heart-of-the-hive');
   expect(within(otherPatches).getByRole('option', { name: 'Hivefall Victor' })).toHaveValue('hivefall-victor');
-  for (const milestone of [...mvpIds, 'ninja-warrior-25', 'ninja-warrior-50', 'bayonet-100',
+  for (const milestone of [...mvpIds, ...previewIds, 'ninja-warrior-25', 'ninja-warrior-50', 'bayonet-100',
     'skirmesh-standard-bearer', 'skirmesh-force-multiplier', 'skirmesh-salvage-crew']) {
     expect(patchIds).not.toContain(milestone);
   }
