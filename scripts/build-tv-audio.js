@@ -5,6 +5,12 @@ const path = require('path');
 const source = path.join(__dirname, '..', 'public', 'assets');
 const out = path.resolve(process.env.BUILD_PATH || 'build', 'assets');
 const names = ['rally-point', 'sector-rush', 'camo', 'solid', 'neutral', 'victor-camo', 'victor-solid'];
+// The board downloads only the selected pair. Package both loops and short cues
+// beside the regular tracks so playback never depends on cross-site MP3 access.
+for (const file of fs.readdirSync(source)) {
+  const match = /^usaw-(holiday-[a-z0-9-]+)\.mp3$/.exec(file);
+  if (match) names.push(match[1]);
+}
 
 fs.mkdirSync(out, { recursive: true });
 for (const name of names) {
