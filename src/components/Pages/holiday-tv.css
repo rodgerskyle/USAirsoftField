@@ -1,0 +1,65 @@
+/* Colors apply to the regular board only. Clock, team colors and event overlays retain their own contrast. */
+.tv-frame[data-holiday]:not([data-holiday-hidden="true"]):not(.presenting-briefing):not(.hive-sectors-visible):not(.hf-takeover-live) {
+  background-color:#061020;
+  background-image: radial-gradient(ellipse at 0 0, color-mix(in srgb, var(--hol-main) 23%, transparent),transparent 48%),
+    radial-gradient(ellipse at 100% 100%, color-mix(in srgb, var(--hol-alt) 24%, transparent),transparent 52%),
+    repeating-linear-gradient(125deg, transparent 0 18px, #a7d4ff09 18px 19px);
+}
+.tv-frame[data-holiday]:not([data-holiday-hidden="true"]):not(.presenting-briefing):not(.hive-sectors-visible):not(.hf-takeover-live)
+:is(.usaw-game-day-round,.field-barracks-main) { border-color:var(--hol-main); box-shadow:inset .28em 0 var(--hol-main) }
+.hol-ribbon {
+  --hol-h:clamp(70px, 6.6vw, 164px);
+  position:relative; isolation:isolate; display:flex; align-items:center;
+  min-height:var(--hol-h); gap:calc(var(--hol-h)*.22); margin:0 0 calc(var(--hol-h)*.16);
+  padding:0 calc(var(--hol-h)*.24); overflow:hidden;
+  background:#081526 linear-gradient(108deg,#ffffff18 0%,transparent 35%,#ffffff08 100%);
+  border-top:2px solid var(--hol-main); border-bottom:1px solid var(--hol-alt);
+  color:#fff; text-align:left; border-radius:calc(var(--hol-h)*.1);
+}
+.hol-ribbon::before,.hol-ribbon::after {
+  content:''; position:absolute; inset:0; pointer-events:none; z-index:-1;
+}
+.hol-ribbon::before { background:linear-gradient(107deg,var(--hol-main),transparent 32%,transparent 57%,var(--hol-alt)); opacity:.27 }
+.hol-ribbon::after { background:linear-gradient(105deg, transparent 41%, #ffffff16 49%, transparent 53%); transform:translateX(-70%) }
+.hol-crest { width:calc(var(--hol-h)*.91); height:calc(var(--hol-h)*.91); flex-shrink:0 }
+.hol-wordmark { display:grid; gap:calc(var(--hol-h)*.052); padding-block:.28em; z-index:1 }
+.hol-wordmark strong { font:900 calc(var(--hol-h)*.39)/1.08 var(--display,'Arial Narrow',Arial,sans-serif); text-transform:uppercase; letter-spacing:.025em; color:#fff }
+.hol-wordmark span { font:800 calc(var(--hol-h)*.157)/1.2 Arial,sans-serif; letter-spacing:.18em; color:var(--hol-main); text-transform:uppercase }
+.hol-watermark { position:absolute; width:calc(var(--hol-h)*2.15); height:calc(var(--hol-h)*2.15); right:9%; transform:rotate(-12deg); opacity:.24 }
+.hol-bars { width:calc(var(--hol-h)*.85); height:calc(var(--hol-h)*.55); margin-left:auto; transform:skewX(-19deg); background:repeating-linear-gradient(90deg,var(--hol-alt) 0 13%,transparent 13% 25%); flex-shrink:0 }
+.hol-remembrance .hol-bars { height:2px; background:var(--hol-main) }
+.hol-remembrance .hol-watermark { transform:none; opacity:.15 }
+@keyframes hol-glint { 0%,72% { transform:translateX(-65%) } 100% { transform:translateX(65%) } }
+@media (prefers-reduced-motion:no-preference) { .hol-ribbon:not(.hol-remembrance)::after { animation:hol-glint 14s linear infinite } }
+@media (max-width:700px) {
+  .hol-ribbon { --hol-h:54px; padding:4px 8px }
+  .hol-bars { display:none }
+  .hol-wordmark strong { font-size:clamp(15px,4vw,23px) }
+  .hol-wordmark span { font-size:10px; letter-spacing:.085em }
+  .hol-watermark { right:-2%; opacity:.13 }
+}
+
+.tv-frame[data-holiday-hidden="true"] .hol-ribbon { display:none }
+.tv-frame.presenting-briefing .hol-ribbon,
+.tv-frame.hive-sectors-visible .hol-ribbon,
+.tv-frame.hf-takeover-live .hol-ribbon { display:none }
+
+.hol-christmas { background:linear-gradient(110deg,#8c182c,#511326 34%,#09252b 60%,#09553d); border-color:#fed880 }
+.hol-christmas .hol-wordmark span { color:#ffe192 }
+.hol-christmas .hol-wordmark strong { text-shadow:0 2px 0 #75102d, 0 3px 15px #450015 }
+.hol-christmas .hol-watermark { transform:none; right:5%; opacity:.23 }
+.hol-christmas .hol-lights { position:absolute; top:-2px; right:0; width:47%; max-width:calc(4.9 * var(--hol-h)); height:auto }
+.hol-christmas::before {
+  background:radial-gradient(circle at 12px 22px, #fff 1.2px, transparent 1.6px) 0 0/83px 70px,
+             radial-gradient(circle at 49px 36px, #fff 1.7px, transparent 2px) 0 0/137px 120px,
+             radial-gradient(circle at 21px 18px, #fff 1px, transparent 1.4px) 0 0/69px 60px;
+  opacity:.55;
+}
+@keyframes hol-snow { to { background-position:18px 140px,-12px 120px,22px 180px } }
+@keyframes hol-twinkle { 0%,100% { opacity:1 } 50% { opacity:.56 } }
+@media (prefers-reduced-motion:no-preference) {
+  .hol-christmas::before { animation:hol-snow 11s linear infinite alternate }
+  .hol-christmas .hol-lights g:nth-child(odd) { animation:hol-twinkle 3.2s ease-in-out infinite }
+  .hol-christmas .hol-lights g:nth-child(even) { animation:hol-twinkle 3.2s ease-in-out -1.6s infinite }
+}
+@media (max-width:700px) { .hol-christmas .hol-lights { width:31% } }

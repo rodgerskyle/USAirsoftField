@@ -13,6 +13,7 @@ const soundTests = ['camo', 'solid', ...alertTests];
 const effects = [...soundTests, 'neutral', 'victor-camo', 'victor-solid'];
 const label = name => gameDay[name]?.label ||
   (name.startsWith('victor-') ? 'Victory' : name.charAt(0).toUpperCase() + name.slice(1));
+const holidayAsset = name => typeof name === 'string' && /^holiday-[a-z0-9][a-z0-9-]{0,63}$/.test(name);
 const volumeKey = 'usaw:tv:volume';
 
 // The website rewrites .mp3 URLs to HTML. Its build wraps the original
@@ -55,6 +56,11 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
   // before the second starts. In that case, only game-day alerts interrupt music.
   let useStream = false, nextTest = 'camo', cuesReady = false, cuesFailed = false;
   let activation = 0;
+  let holiday = null, holidayFx = null, holidayTrackFailed = false;
+  const lobbyTrack = () => holidayTrackFailed ? themes.lobby : holiday?.music || themes.lobby;
+  const song = () => scene === 'lobby' ? lobbyTrack() : themes[scene];
+  const cueLabel = name => holidayAsset(name) || (name === 'patch' && holiday && scene === 'lobby')
+    ? 'Holiday patch' : label(name);
   const buffers = new Map();
   const offsets = new Map();
   const abort = new AbortController();
@@ -75,15 +81,15 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
     volume.hidden = !enabled;
     status.textContent = enabled && scene === 'briefing' ? 'Paused for briefing' :
       retry ? issue : !audible() ? '' : !started ? 'Loading sound…' :
-      stream && nativeCue ? 'Playing ' + label(nativeCue) :
-      (scene === 'lobby' ? 'Playing Rally Point' : 'Playing Sector Rush') +
+      stream && nativeCue ? 'Playing ' + cueLabel(nativeCue) :
+      (scene === 'lobby' ? 'Playing ' + (lobbyTrack() === themes.lobby ? 'Rally Point' : holiday.track) : 'Playing Sector Rush') +
       (stream ? ' · Single player' : horn ? ' + Airhorn' : effect ? ' + ' + effect.label : '');
     status.title = stream ? 'Alerts briefly pause music. Sector sounds need a browser with Web Audio.' : '';
     preview.hidden = !started || !audible() || scene === 'victory';
     preview.disabled = (!stream && !cuesReady && !cuesFailed) ||
       Boolean(nativeCue || horn || (effect && !effect.test));
     preview.textContent = !stream && cuesFailed ? 'Reload effects' :
-      !stream && !cuesReady ? 'Loading effects…' : 'Test ' + label(nextTest);
+      !stream && !cuesReady ? 'Loading effects…' : 'Test ' + cueLabel(nextTest);
   }
 
   function ramp(node, value, seconds) {
@@ -98,21 +104,34 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
 
   function decode(name) {
     if (!buffers.has(name)) {
-      const path = fieldSite ? '/assets/usaw-' + name + '.json' : url(name);
-      const result = fetch(path, {signal:abort.signal})
+      // Seasonal tracks are public MP3s on Companion, even on the field website.
+      const json = fieldSite && !holidayAsset(name);
+      const path = json ? '/assets/usaw-' + name + '.json' : url(name);
+      const result = fetch(path, {signal:abort.signal, credentials:'omit'})
         .then(response => {
           if (!response.ok || /text\/html/i.test(response.headers?.get('content-type'))) throw Error('Audio unavailable');
-          return fieldSite ? response.json().then(unpack) : response.arrayBuffer();
+          return json ? response.json().then(unpack) : response.arrayBuffer();
         })
         .then(bytes => new Promise((resolve, reject) => {
           // Older TVs implement callback-only decodeAudioData.
           const task = context.decodeAudioData(bytes, resolve, reject);
           if (task && task.then) task.then(resolve, reject);
         }))
-        .catch(error => { buffers.delete(name); throw error; });
+        .catch(error => { if (buffers.get(name) === result) buffers.delete(name); throw error; });
       buffers.set(name, result);
     }
     return buffers.get(name);
+  }
+
+  // Keep only the selected accent. Never hold a victory or a patch for a
+  // holiday download: the ordinary cue is ready if the accent isn't.
+  async function warmHoliday() {
+    if (!context || !holiday || holidayFx || scene !== 'lobby' || !audible()) return;
+    const selected = holiday;
+    try {
+      const buffer = await decode(selected.effect);
+      if (context && holiday === selected && !destroyed) holidayFx = buffer;
+    } catch { /* Keep the regular cues if the seasonal effect is unavailable. */ }
   }
 
   async function warmCues() {
@@ -160,6 +179,7 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
   function stop(voice, seconds) {
     ramp(voice.level, 0, seconds);
     voice.source.stop(context.currentTime + seconds);
+    if (voice.accent) voice.accent.source.stop(context.currentTime + seconds);
   }
 
   function clearCue() {
@@ -195,15 +215,20 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
       const tests = stream ? alertTests : soundTests;
       nextTest = tests[(tests.indexOf(name) + 1) % tests.length];
     }
+    const seasonal = scene === 'lobby' && holiday;
+    const patch = seasonal && name === 'patch';
     if (stream) {
-      if (gameDay[name]) stream.cue(name, gameDay[name].duration);
+      // One decoder cannot overlay an accent on a team victory.
+      if (patch) stream.cue(seasonal.effect, 2.5);
+      else if (gameDay[name]) stream.cue(name, gameDay[name].duration);
       return;
     }
     const reveal = {name, time:performance.now()};
     if (timer) { clearHorn(); pendingHorn = reveal; }
     else { clearCue(); pendingCue = reveal; }
     try {
-      const buffer = await decode(name);
+      const accent = seasonal && holidayFx;
+      const buffer = patch && accent ? accent : await decode(name);
       const elapsed = (performance.now() - reveal.time) / 1000;
       // Never queue a stale sound behind a download, a map, or a newer reveal.
       if (!audible() || (timer ? pendingHorn : pendingCue) !== reveal || elapsed > .35) return;
@@ -213,7 +238,12 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
       } else {
         effect = play(buffer, master, false, elapsed);
         effect.test = test;
-        effect.label = label(name);
+        effect.label = patch && accent ? cueLabel(name) : label(name);
+        if (accent && name.startsWith('round-')) {
+          // Use the same gain bus so the horn ducks both sounds together.
+          effect.accent = play(accent, effect.level, false, elapsed);
+          ramp(effect.accent.level, .42, .016);
+        }
         effect.musicLevel = name.startsWith('round-') ? .20 : victory ? .34 : .46;
       }
       mix(.024);
@@ -230,7 +260,7 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
 
   async function sync() {
     if (destroyed) return;
-    const name = audible() ? themes[scene] : null;
+    const name = audible() ? song() : null;
     if (track !== name) { started = false; track = name; }
     controls();
     const fade = !enabled ? .1 : scene === 'briefing' ? .62 : .8;
@@ -242,6 +272,7 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
     if (!master) return;
     ramp(master, name ? volume.value / 100 : 0, hidden ? 0 : name ? .12 : fade);
     if (!name) { clearCue(); clearHorn(); }
+    if (name) warmHoliday();
     if (music?.name === name) return;
     if (music) {
       const seconds = hidden ? 0 : fade;
@@ -252,18 +283,26 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
     if (!name) return;
     try {
       const buffer = await decode(name);
-      if (useStream || !audible() || themes[scene] !== name || music) return;
+      if (useStream || !audible() || song() !== name || music) return;
       music = play(buffer, musicBus, true, offsets.get(name) || 0);
       music.name = name;
       // Retain the current loop through briefings, but release the other
       // decoded theme on track changes to save roughly 50 MB on a TV.
-      buffers.delete(name === themes.lobby ? themes.hive : themes.lobby);
+      buffers.delete(name === lobbyTrack() ? themes.hive : lobbyTrack());
       started = true;
       controls();
-      ramp(music.level, name === themes.lobby ? .6 : .85, 1.2);
+      ramp(music.level, name === lobbyTrack() ? .6 : .85, 1.2);
     } catch {
-      if (!useStream && audible() && themes[scene] === name) fallback();
+      if (!useStream && audible() && song() === name && !tryRegularTrack(name)) fallback();
     }
+  }
+
+  // A missing holiday loop must not disable the round horn or tear down the mixer.
+  function tryRegularTrack(name) {
+    if (!holidayAsset(name) || name !== song() || !audible()) return false;
+    holidayTrackFailed = true;
+    sync();
+    return true;
   }
 
   function releaseContext() {
@@ -272,6 +311,7 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
     master?.disconnect();
     if (context.close) Promise.resolve(context.close()).catch(() => {});
     context = master = musicBus = music = effect = pendingCue = horn = pendingHorn = null;
+    holidayFx = null;
     buffers.clear();
     abort.abort();
   }
@@ -297,6 +337,7 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
     enabled = !enabled || Boolean(needsResume());
     controls();
     if (!enabled) { sync(); return; }
+    holidayTrackFailed = false;
     try {
       const AudioEngine = window.AudioContext || window.webkitAudioContext;
       if (useStream || !AudioEngine) {
@@ -304,7 +345,8 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
         if (!stream) {
           nextTest = 'airhorn';
           stream = createTVStream({
-            url, fail:soundFailed, playing:name => { nativeCue = name; started = true; controls(); },
+            url, fail:soundFailed, tryRegularTrack,
+            playing:name => { nativeCue = name; started = true; controls(); },
           });
         }
         sync(); // Native play must run synchronously in the remote's click.
@@ -344,6 +386,21 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
   controls();
 
   return {
+    setHoliday(theme) {
+      if (destroyed) return;
+      const next = holidayAsset(theme?.music) && holidayAsset(theme?.effect) ? theme : null;
+      if (holiday?.music === next?.music && holiday?.effect === next?.effect &&
+          holiday?.track === next?.track) return;
+      if (holiday?.music !== next?.music) buffers.delete(lobbyTrack());
+      if (holiday?.effect !== next?.effect) {
+        if (holiday) buffers.delete(holiday.effect);
+        holidayFx = null;
+        if (scene === 'lobby') clearCue();
+      }
+      holiday = next;
+      holidayTrackFailed = false;
+      if (scene === 'lobby') sync();
+    },
     setScene(next) {
       if (destroyed || scene === next) return;
       clearCue();

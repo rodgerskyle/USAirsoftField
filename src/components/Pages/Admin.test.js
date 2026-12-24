@@ -111,10 +111,21 @@ test('has a dedicated Operation Series section separate from regular game day', 
   }
 });
 
-test('hides the Operation Series section on a static waiver kiosk even if it holds an admin role', () => {
+test('Holiday TV opens the shared desk separately and preserves the regular Barracks TV route', () => {
+  openAdmin(admin)();
+  const holiday = within(screen.getByRole('region', { name: 'Holiday TV' }));
+  const controls = holiday.getByRole('link', { name: 'Holiday themes & sound' });
+  expect(controls).toHaveAttribute('href', 'https://app.usairsoftfield.com/#staff-holiday-tv');
+  expect(controls).toHaveAttribute('target', '_blank');
+  expect(controls).toHaveAttribute('rel', 'noopener noreferrer');
+  expect(holiday.getByRole('link', { name: 'Barracks Game Day TV' })).toHaveAttribute('href', '/barracks-tv');
+});
+
+test('hides the operation and holiday controls on a static waiver kiosk even if it holds an admin role', () => {
   openAdmin({ uid: 'test-kiosk', roles: { ADMIN: true, STATIC: true, WAIVER: true } })();
   expect(screen.getByRole('heading', { name: 'Staff operations' })).toBeVisible();
   expect(screen.queryByRole('region', { name: 'USAW Operation Series' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Holiday TV' })).toBeNull();
 });
 
 test('places the game-day desks together and exposes player and badge shortcuts', () => {
