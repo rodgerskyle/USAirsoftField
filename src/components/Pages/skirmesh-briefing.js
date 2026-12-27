@@ -1,5 +1,5 @@
 import { boundaries } from './skirmesh-boundaries.js';
-import { defaultObjectives, choicesFor, isPlaytestMode, objectivePoints, objectiveCaption, scoringPairs, switchbackCalls, timedCalls, validObjectives } from './skirmesh-layouts.js';
+import { defaultObjectives, normalizeObjectives, objectiveChoices, isPlaytestMode, objectivePoints, objectiveCaption, scoringPairs, switchbackCalls, timedCalls, validObjectives } from './skirmesh-layouts.js';
 import { mountReferee } from './skirmesh-referee.js';
 
 export const objectiveCSS = `
@@ -144,13 +144,12 @@ export function mountObjectives({outer,legend,layer,svg,editable,scoreKey,initia
   const modeId=initial.modeId;
   const change=patch=>{
     const next={...current,...patch};
-    if(validObjectives(next,modeId)) onChange(next);
+    if(validObjectives(next,modeId)) onChange(normalizeObjectives(next,modeId));
   };
   const onCall=call=>change({call});
   if(editable){
     const tools=add(outer,'div','',{class:'rbm-placement'});
     for(const {key,letter,role,device} of objectivePoints(defaultObjectives(modeId))){
-      if(!key) continue;
       const label=[letter,timedCalls(modeId)?'':role,device].filter(Boolean).join(' · ');
       const select=add(add(tools,'label',label),'select','',{'data-objective':key});
       select.addEventListener('change',()=>change({[key]:Number(select.value)}));
@@ -158,9 +157,14 @@ export function mountObjectives({outer,legend,layer,svg,editable,scoreKey,initia
     }
     if(modeId==='sticky-bomb'){
       add(tools,'button','Use cannon sites',{type:'button'}).addEventListener('click',()=>change({c:62,d:63}));
+    } else {
+      add(tools,'button','Swap A and B',{type:'button'}).addEventListener('click',()=>{
+        const [a,b]=objectivePoints(current);
+        change({a:b.id,b:a.id});
+      });
     }
     add(tools,'button','Reset locations',{type:'button'}).addEventListener('click',()=>{
-      change({...defaultObjectives(modeId),call:current.call});
+      onChange({...defaultObjectives(modeId),call:current.call});
     });
     if(timedCalls(modeId)){
       const group=add(tools,'div','',{role:'group','aria-label':'Elapsed scoring call'});
@@ -199,20 +203,19 @@ export function mountObjectives({outer,legend,layer,svg,editable,scoreKey,initia
     }
     if(editable){
       if(changed) {
-        const choices=choicesFor(modeId);
-        selects.forEach(({select,key})=>{
+        selects.forEach(({select,key},i)=>{
+          const point=points[i];
           if(refreshLocations || !select.options.length){
             select.replaceChildren();
-            for(const {id,name} of choices) add(select,'option',name,{value:id});
+            for(const {id,name} of objectiveChoices) add(select,'option',name,{value:id});
           }
           // Show an existing assignment even if it left the public catalog.
           // Offer only active locations for the staff member's next choice.
           select.querySelector('[data-retired]')?.remove();
-          if(!choices.some(site=>site.id===value[key])){
-            const point=points.find(p=>p.key===key);
+          if(!objectiveChoices.some(site=>site.id===point.id)){
             add(select,'option',point.name+' (retired)',{value:point.id,'data-retired':'',disabled:''});
           }
-          select.value=String(value[key]);
+          select.value=String(point.id);
           for(const opt of select.options) opt.disabled=opt.hasAttribute('data-retired') ||
             !validObjectives({...value,[key]:Number(opt.value)},modeId);
         });
@@ -223,15 +226,14 @@ export function mountObjectives({outer,legend,layer,svg,editable,scoreKey,initia
         Object.values(pins||{}).some(q=>q && close(p,q)));
       const preset=defaultObjectives(modeId);
       const suggested=points.filter(p=>p.suggested).map(p=>p.letter);
-      const fixed='A · 8B 1E and B · 8B 20 stay in the blue Conexes. ';
-      const detail=modeId==='sticky-bomb' ? 'The saved readers are at the two blue Conexes. Confirm the target sites with the ref.' :
-        modeId==='skirmesh-dead-drop' ? fixed+'Caches C–F use six packs each and no readers.' :
-        modeId==='skirmesh-shield-down' ? fixed+'Keep target 8B 41 with the checkpoint at D.' :
-        fixed+'Confirm both field locations before play.';
+      const detail=modeId==='sticky-bomb' ? 'Confirm both target sites with the ref.' :
+        modeId==='skirmesh-dead-drop' ? 'A and B are team drops. Caches C–F use six packs each and no readers.' :
+        modeId==='skirmesh-shield-down' ? 'Keep target 8B 41 with the checkpoint at D.' :
+        'A and B default to the Blue Conexes. Confirm all locations before play.';
       note.dataset.warning=String(near||suggested.length>0||selects.some(({key})=>value[key]!==preset[key]));
       note.textContent=(near?'Check nearby pins for overlap. Zoom in to inspect. ':'')+
         (suggested.length?'Suggested locations for '+suggested.join(', ')+'. ':'')+
-        detail+' Map edits do not reprogram Skirmesh.';
+        detail+' Move the readers and update Skirmesh separately.';
     }
     if(scoreKey && isPlaytestMode(modeId)){
       const names=points.map(p=>p.name);
