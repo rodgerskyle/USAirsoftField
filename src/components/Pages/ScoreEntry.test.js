@@ -906,13 +906,15 @@ describe('individual results for past scheduled games', () => {
         expect(requests()[1]).toMatchObject({ gameId: game.gameId, playerId: secondId, result: 'loss', side: 'solid' });
         await click('Clear entries');
         await scan(firstId);
+        expect(recordButton('loss')).toBeEnabled();
+        fireEvent.change(teamField(), { target: { value: 'camo' } });
         expect(recordButton('loss')).toBeDisabled();
         await choose(later);
         expect(teamField()).toHaveValue('');
         fireEvent.change(teamField(), { target: { value: 'solid' } });
         expect(recordButton('loss')).toBeEnabled();
         await choose(game);
-        fireEvent.change(teamField(), { target: { value: 'solid' } });
+        fireEvent.change(teamField(), { target: { value: 'camo' } });
         expect(recordButton('loss')).toBeDisabled();
         expect(recordPlayerResult).not.toHaveBeenCalled();
         expect(voidPlayerResult).not.toHaveBeenCalled();
@@ -924,6 +926,111 @@ describe('individual results for past scheduled games', () => {
         await record('loss');
         expect(recordPlayerResult).toHaveBeenCalledTimes(1);
         expect(requests()).toHaveLength(2);
+    });
+
+    const correction = { fromSide: 'camo', previous: 'win', version: 'ac'.repeat(32) };
+    function challenge(details = correction) {
+        throw Object.assign(new Error('Check the saved team.'), { status: 409,
+            data: { code: 'team_correction_required', correction: details, retryable: false } });
+    }
+
+    test('an opposite-team correction replaces the cached win only after explicit confirmation', async () => {
+        await open(body => {
+            if (body.side === 'camo') return answered(body);
+            if (!body.correction) challenge();
+            return { ...answered(body), corrected: true };
+        });
+        await choose(game);
+        fireEvent.change(teamField(), { target: { value: 'camo' } });
+        await scan(firstId);
+        await record('win');
+        await scan(firstId);
+        expect(recordButton('loss')).toBeDisabled();
+        fireEvent.change(teamField(), { target: { value: 'solid' } });
+        expect(recordButton('loss')).toBeEnabled();
+        confirm.mockClear();
+        confirm.mockReturnValueOnce(true).mockReturnValueOnce(false);
+        await record('loss');
+        expect(confirm).toHaveBeenCalledTimes(2);
+        const message = confirm.mock.calls[1][0];
+        expect(message).toMatch(/River Lane.+this round only/);
+        expect(message).toMatch(/4:00.+Evening game/);
+        expect(message).toMatch(/Saved.+Camo.+win/);
+        expect(message).toMatch(/Actual.+Solid.+loss/);
+        expect(message).toContain('No extra game');
+        expect(requests()).toHaveLength(2);
+        expect(screen.queryByText('Pending confirmations')).toBeNull();
+        expect(screen.getByText(/correction canceled/)).toBeVisible();
+        expect(recordButton('loss')).toBeEnabled();
+        await record('loss');
+        const [, canceled, requested, approved] = requests();
+        expect(requested.operationId).not.toEqual(canceled.operationId);
+        expect(approved).toEqual({ ...requested, correction });
+        expect(approved).toMatchObject({ action: 'record', playerId: firstId, side: 'solid', result: 'loss' });
+        expect(screen.getByText(/Team corrected for River Lane/)).toHaveTextContent(/Solid.+Loss.+Evening game/);
+        expect(screen.queryByText('Win recorded for River Lane.')).toBeNull();
+        expect(screen.getByText('Loss corrected for River Lane.')).toBeVisible();
+        await scan(firstId);
+        expect(recordButton('win')).toBeDisabled();
+        expect(recordButton('loss')).toBeDisabled();
+        expect(voidPlayerResult).not.toHaveBeenCalled();
+        expect(recordPlayerResult).not.toHaveBeenCalled();
+    });
+
+    test('a confirmed team change keeps its original approval across a timeout, reload, status check and retry', async () => {
+        let restored = false;
+        const page = await open(body => {
+            if (body.action === 'status') return { ok: true, confirmed: false, retryable: true };
+            if (!body.correction) challenge();
+            if (!restored) throw new Error('Timeout');
+            return { ...answered(body), corrected: true };
+        });
+        await choose(game);
+        fireEvent.change(teamField(), { target: { value: 'solid' } });
+        await scan(firstId);
+        await record('loss');
+        const original = requests()[0];
+        const approved = { ...original, correction };
+        const status = { ...approved, action: 'status' };
+        expect(requests()).toEqual([original, approved, status]);
+        expect(recordButton('loss')).toBeDisabled();
+        page.unmount();
+        await renderScore().verify(admin);
+        restored = true;
+        await click('Check saved status');
+        await click('Retry same submission');
+        expect(requests().slice(3)).toEqual([status, approved]);
+        expect(confirm).toHaveBeenCalledTimes(2);
+        expect(screen.getByText('Loss corrected for River Lane.')).toBeVisible();
+        expect(screen.queryByText('Pending confirmations')).toBeNull();
+    });
+
+    test.each([['missing', 'no result'], ['voided', 'result removed']])('a %s result can be corrected without granting patches', async (previous, expected) => {
+        await open(body => {
+            if (!body.correction) challenge({ ...correction, fromSide: 'solid', previous });
+            return { ...answered(body), corrected: true };
+        });
+        await choose(game);
+        fireEvent.change(teamField(), { target: { value: 'camo' } });
+        await scan(firstId);
+        fireEvent.click(screen.getByRole('button', { name: 'Countdown', pressed: false }));
+        await unlockRoundPatches();
+        await record('win');
+        expect(confirm.mock.calls.at(-1)[0]).toContain(expected);
+        expect(screen.getByText('Win corrected for River Lane.')).toBeVisible();
+        expect(awardRoundPatch).not.toHaveBeenCalled();
+    });
+
+    test('a stale confirmation cannot trigger another correction automatically', async () => {
+        await open(() => challenge());
+        await choose(game);
+        fireEvent.change(teamField(), { target: { value: 'solid' } });
+        await scan(firstId);
+        await record('loss');
+        expect(requests()).toHaveLength(2);
+        expect(confirm).toHaveBeenCalledTimes(2);
+        expect(screen.getByText('Check the saved team.')).toBeVisible();
+        expect(screen.queryByText('Pending confirmations')).toBeNull();
     });
 
     test('a retry after a reload preserves the exact game and original operation, while status checks cannot write', async () => {

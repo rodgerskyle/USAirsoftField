@@ -41,6 +41,20 @@ const detailsOf = entry => [entry.scheduledGame ? scheduledLabel(entry.scheduled
 const resultTime = entry => entry.scheduledGame ? Date.parse(entry.scheduledGame.startedAt) : entry.at;
 const scheduledRoundId = game => 'scheduled:' + game.gameId + ':' + game.roundNumber;
 
+function teamCorrectionPrompt(op, player, correction) {
+    const { fromSide, previous, version } = correction || {};
+    if (!['camo', 'solid'].includes(fromSide) || fromSide === op.side ||
+        !['win', 'loss', 'missing', 'voided'].includes(previous) ||
+        typeof version !== 'string' || !/^[a-f0-9]{64}$/.test(version)) return '';
+    const prior = previous === 'missing' ? 'no result' : previous === 'voided' ? 'result removed' : previous;
+    const effect = previous === 'win' || previous === 'loss'
+        ? 'This replaces the existing result. No extra game will be counted.'
+        : 'This records one result for the game.';
+    return `Correct ${player}’s team for this round only?\n\n${scheduledLabel(op.scheduledGame)}\n` +
+        `Saved · ${teamNames[fromSide]} · ${prior}\nActual · ${teamNames[op.side]} · ${op.outcome}\n\n` +
+        effect + ' No patches will be awarded.';
+}
+
 function registeredName(value, uid) {
     const name = textValue(value);
     return normalized(name) === normalized(uid) || /\S+@\S+/.test(name) ? '' : name;
@@ -268,6 +282,7 @@ function ScoreEntry({ firebase, actor }) {
 
     function finish(op, saved) {
         const removing = Boolean(op.day);
+        const corrected = Boolean(op.scheduledGame && (op.correction || saved.corrected));
         function updateRound(roundId, entries) {
             const scored = { ...entries };
             const previous = Object.hasOwn(scored, op.uid) ? scored[op.uid] : null;
@@ -276,7 +291,8 @@ function ScoreEntry({ firebase, actor }) {
                     scored[op.uid] = { ...previous, extraIds: [...new Set([...(previous.extraIds || []), ...saved.eventIds])] };
                 }
             } else if (!removing && op.roundId === roundId) {
-                scored[op.uid] = { outcome: op.outcome, eventId: saved?.eventId, day: saved?.day, at: resultTime(op), mode: op.mode, side: op.side };
+                scored[op.uid] = { outcome: op.outcome, eventId: saved?.eventId, day: saved?.day, at: resultTime(op), mode: op.mode, side: op.side,
+                    ...(corrected && previous?.extraIds?.length && { extraIds: previous.extraIds }) };
             } else if (removing && previous) {
                 const removedId = saved?.eventId || op.targetEventId;
                 if (removedId && (previous.eventId === removedId || previous.extraIds?.includes(removedId))) {
@@ -301,14 +317,15 @@ function ScoreEntry({ firebase, actor }) {
                 next.scheduledScores = Object.fromEntries(Object.entries(old.scheduledScores)
                     .map(([id, entries]) => [id, updateRound(id, entries)]));
             }
-            if (!removing && !op.sourceEventId && op.patches?.badgeIds.length && !(op.scheduledGame && saved.duplicate)) {
+            if (!removing && !op.sourceEventId && !corrected && op.patches?.badgeIds.length && !(op.scheduledGame && saved.duplicate)) {
                 const job = { id: op.id, playerId: op.uid, playerName: op.registeredName, mode: op.mode,
                     day: saved.day, eventId: saved.eventId, badgeIds: op.patches.badgeIds };
                 next.patchJobs = [...(old.patchJobs || []).filter(item => item.id !== op.id), job];
             }
             return next;
         });
-        setRecent(old => [{ ...op, duplicate: op.scheduledGame && saved.duplicate, confirmedEventId: saved?.eventId, confirmedDay: saved?.day }, ...old].slice(0, 20));
+        setRecent(old => [{ ...op, corrected, duplicate: op.scheduledGame && saved.duplicate, confirmedEventId: saved?.eventId, confirmedDay: saved?.day },
+            ...old.filter(item => !(corrected && item.uid === op.uid && item.roundId === op.roundId && !item.sourceEventId))].slice(0, 20));
         if (op.sourceEventId) {
             const totals = Number.isFinite(saved.wins) && Number.isFinite(saved.losses)
                 ? ` Career totals: ${saved.wins} wins and ${saved.losses} losses.` : '';
@@ -316,7 +333,8 @@ function ScoreEntry({ firebase, actor }) {
         } else if (op.scheduledGame) {
             // The shared endpoint already saved the dated receipt. A live sync
             // would request a game-day notification for an old game.
-            setStatus(saved.duplicate ? 'This player already has a result for that game. No points or patches were added.'
+            setStatus(corrected ? `Team corrected for ${op.registeredName || 'the player'} · ${teamNames[op.side]} · ${resultLabel(op.outcome)} · ${scheduledLabel(op.scheduledGame)}`
+                : saved.duplicate ? 'This player already has a result for that game. No points or patches were added.'
                 : `${resultLabel(op.outcome)} saved for ${op.registeredName || 'the player'} · ${scheduledLabel(op.scheduledGame)}`);
         } else void syncReceipt(op, saved);
         resetSearch();
@@ -361,12 +379,14 @@ function ScoreEntry({ firebase, actor }) {
 
     async function saveScheduled(op, checkOnly, current, signal) {
         const request = readOnly => withinDeskTimeout(requestScheduled(scheduledScoreBody(op.scheduledGame, {
-            playerId: op.uid, result: op.outcome, side: op.side, operationId: op.id, operationAt: op.at,
+            playerId: op.uid, result: op.outcome, side: op.side, operationId: op.id, operationAt: op.at, correction: op.correction,
         }, readOnly), signal));
-        const valid = result => result?.ok === true && result.playerId === op.uid && result.result === op.outcome &&
+        const valid = result => result?.ok === true && (!op.correction || result.corrected === true) &&
+            result.playerId === op.uid && result.result === op.outcome &&
             typeof result.eventId === 'string' && result.eventId && /^\d{4}-\d{1,2}-\d{1,2}$/.test(result.day);
+        const clearPending = () => updateDesk(old => ({ ...old, pending: old.pending.filter(item => item.id !== op.id) }));
         const decline = message => {
-            updateDesk(old => ({ ...old, pending: old.pending.filter(item => item.id !== op.id) }));
+            clearPending();
             setError(message || 'This result could not be recorded. Review the player’s official scores.');
         };
         if (!checkOnly) {
@@ -376,6 +396,21 @@ function ScoreEntry({ firebase, actor }) {
                 if (valid(result)) { finish(op, result); return; }
             } catch (failure) {
                 if (!current()) return;
+                if (!op.correction && failure?.status === 409 && failure.data?.code === 'team_correction_required' && failure.data.retryable === false) {
+                    const { correction } = failure.data;
+                    const player = op.registeredName || membersById.get(op.uid)?.username || op.uid;
+                    const prompt = teamCorrectionPrompt(op, player, correction);
+                    if (!prompt) return decline(failure.message);
+                    if (!window.confirm(prompt)) {
+                        clearPending();
+                        setStatus('Team correction canceled. No results changed.');
+                        return;
+                    }
+                    // Persist the exact confirmation before retrying, including for recovery after a reload.
+                    const approved = { ...op, correction };
+                    updateDesk(old => ({ ...old, pending: old.pending.map(item => item.id === op.id ? approved : item) }));
+                    return saveScheduled(approved, false, current, signal);
+                }
                 if (failure?.data?.retryable === false && failure.data.code !== 'operation_expired') {
                     decline(failure.message);
                     return;
@@ -466,7 +501,8 @@ function ScoreEntry({ firebase, actor }) {
     const saved = selected && Object.hasOwn(round.scored, selected.uid) && round.scored[selected.uid];
     const blocks = selected && desk.pending.some(op => op.uid === selected.uid &&
         (op.day || !op.roundId || op.roundId === round.id));
-    const canRecord = selected && !saved && !blocks && round.mode && round.side && !busy;
+    const changingTeam = game && saved?.side && round.side && saved.side !== round.side;
+    const canRecord = selected && (!saved || changingTeam) && !blocks && round.mode && round.side && !busy;
 
     function extraScoreControl(source, day, member) {
         if (!member || !source?.id || !day || source.sourceEventId || source.originalVoided) return null;
@@ -625,7 +661,11 @@ function ScoreEntry({ firebase, actor }) {
                             <h3>{nameOf(selected)}</h3>
                             <p>{[displayNames[selected.uid], selected.uid].filter(Boolean).join(' · ')}</p>
                             {game && <p><strong>{scheduledLabel(game)}</strong>{round.side && ' · ' + teamNames[round.side]}</p>}
-                            {saved ? <p role="status">{saved.originalVoided ? 'Extra results remain on this game.' : resultLabel(saved.outcome) + ' already recorded for this player in this round.'}</p>
+                            {game && saved?.side && !saved.originalVoided ? <p role="status">
+                                {resultLabel(saved.outcome)} recorded on {teamNames[saved.side]}. {changingTeam
+                                    ? 'Choose the correct result for the selected team.'
+                                    : 'To correct a team, select the team the player actually played on.'}
+                            </p> : saved ? <p role="status">{saved.originalVoided ? 'Extra results remain on this game.' : resultLabel(saved.outcome) + ' already recorded for this player in this round.'}</p>
                                 : blocks ? <p>Review this player’s pending submission below.</p>
                                 : scheduled && !game ? <p>Choose a scheduled game and time to record a result.</p>
                                 : game && !round.side ? <p>Choose this player’s team for the selected game.</p>
@@ -639,7 +679,7 @@ function ScoreEntry({ firebase, actor }) {
                                     <Button key={outcome} className={'score-result-' + outcome} variant={outcome === 'win' ? 'success' : 'danger'}
                                         disabled={!canRecord} onClick={() => record(outcome)}>Record {outcome}</Button>)}
                                 <Button variant="outline-secondary" disabled={busy} onClick={() => review(selected)}>Review results</Button>
-                                {saved && !history && extraScoreControl({ ...saved, id: saved.eventId }, saved.day, selected)}
+                                {saved && !changingTeam && !history && extraScoreControl({ ...saved, id: saved.eventId }, saved.day, selected)}
                             </div>
                         </section>}
                     </Card.Body>
@@ -733,7 +773,7 @@ function ScoreEntry({ firebase, actor }) {
                             const sourceId = item.sourceEventId || item.confirmedEventId;
                             const newerEntry = recent.slice(0, index).some(entry => entry.uid === item.uid &&
                                 (entry.sourceEventId === sourceId || entry.targetEventId === sourceId));
-                            const action = item.day ? ' removed' : item.duplicate ? ' already recorded' : ' recorded';
+                            const action = item.day ? ' removed' : item.corrected ? ' corrected' : item.duplicate ? ' already recorded' : ' recorded';
                             const result = item.sourceEventId ? extraResultsLabel(item.quantity, item.outcome) : resultLabel(item.outcome);
                             return <div key={item.id} className={(index % 2 ? 'status-card-row-admin' : 'status-card-offrow-admin') + ' score-entry-recent'}>
                                 <span><strong data-outcome={item.outcome}>{result}{action}{name ? ' for ' + name + '.' : ' · Player name unavailable.'}</strong>
