@@ -13,10 +13,10 @@ export function scheduledLabel(game) {
   return dateTime.format(new Date(game.startedAt)) + ' · Round ' + game.roundNumber + ' · ' + gameName(game);
 }
 
-export function scheduledScoreBody(game, { playerId, result, side, operationId, operationAt }, checkOnly = false) {
+export function scheduledScoreBody(game, { playerId, result, side, operationId, operationAt, correction }, checkOnly = false) {
   const { gameId, roundNumber, startedAt, mode } = game;
   return { action: checkOnly ? 'status' : 'record', playerId, result, side, operationId, operationAt,
-    gameId, roundNumber, startedAt, mode };
+    gameId, roundNumber, startedAt, mode, ...(correction && { correction }) };
 }
 
 function choices(data, day) {
