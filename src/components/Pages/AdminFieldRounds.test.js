@@ -1018,7 +1018,8 @@ test('staff can try all twelve maps with an empty schedule without publishing or
         const count = name === 'Sticky Bomb' ? 2 : name === 'Dead Drop' ? 6 : 4;
         expect(dialog.querySelectorAll('[data-box]')).toHaveLength(count);
         const locations = Array.from(dialog.querySelectorAll('[data-objective]'), choice => choice.value);
-        if (name !== 'Sticky Bomb') locations.push('8', '9');
+        expect(locations).toHaveLength(count);
+        expect(locations.slice(0, 2)).toEqual(['8', '9']);
         const outlines = Array.from(dialog.querySelectorAll('path[data-landmark]'), path => path.dataset.landmark);
         expect(new Set(outlines)).toEqual(new Set(locations));
         expect(new Set(outlines).size).toBe(count);
@@ -1118,16 +1119,23 @@ test('an empty regular desk can present and edit a Skirmesh map on a second TV, 
     const picker = within(dialog).getByLabelText('Skirmesh game');
     fireEvent.change(picker, { target: { value: 'skirmesh-crosswire' } });
     fireEvent.change(dialog.querySelector('[data-objective="c"]'), { target: { value: '36' } });
+    fireEvent.change(dialog.querySelector('[data-objective="a"]'), { target: { value: '71' } });
+    fireEvent.change(dialog.querySelector('[data-objective="b"]'), { target: { value: '52' } });
     expect(writes).toHaveLength(0);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Show on Barracks TV' }));
     await waitFor(() => expect(dialog.querySelector('[data-quick-hide]')).toBeVisible());
     expect(writes[0]).toMatchObject({ action: 'showQuickBriefing', displayRevision: 3,
-        map: { objectives: { modeId: 'skirmesh-crosswire', c: 36, call: 0 } } });
+        map: { objectives: { modeId: 'skirmesh-crosswire', a: 71, b: 52, c: 36, call: 0 } } });
     expect(writes[0]).not.toHaveProperty('gameId');
     await receive();
     const display = await tv.findByRole('region', { name: 'Round briefing' });
     expect(display).toHaveTextContent('Bridge');
     expect(display.querySelector('path[data-landmark="36"]')).toBeInTheDocument();
+    expect(display).toHaveTextContent('Armory');
+    expect(display).toHaveTextContent('Pallet Town');
+    expect(display).not.toHaveTextContent('Blue Conex');
+    expect(display.querySelector('path[data-landmark="71"]')).toBeInTheDocument();
+    expect(display.querySelector('path[data-landmark="52"]')).toBeInTheDocument();
     expect(display.querySelector('button,select,[data-quick-status],.rbm-placement')).toBeNull();
     fireEvent.click(dialog.querySelector('[data-call="1"]'));
     await waitFor(() => expect(writes).toHaveLength(2), { timeout: 2500 });
@@ -1230,7 +1238,7 @@ test('the console opens the selected Skirmesh briefing without starting a round 
 test('Barracks TV displays the saved objective override without staff controls', async () => {
     let briefing = { gameId: scheduled.id, title: 'Second mission', modeId: 'skirmesh-crosswire',
         revision: 1, mapPins: {}, map: { marks: [], view: { zoom: 1, x: .5, y: .5 },
-            objectives: { modeId: 'skirmesh-crosswire', c: 36, d: 52, call: 1 } } };
+            objectives: { modeId: 'skirmesh-crosswire', a: 71, c: 36, d: 52, call: 1 } } };
     const request = jest.fn(async path => {
         if (path === LIVE_ROUNDS_PATH) return { serverNow, games: [], isStaff: false };
         if (path === briefingPath) return { displayRevision: 1, briefing };
@@ -1245,6 +1253,10 @@ test('Barracks TV displays the saved objective override without staff controls',
     expect(display).toHaveTextContent('10 min');
     expect(display).not.toHaveTextContent('North Red City');
     expect(display.querySelector('path[data-landmark="36"]')).toBeInTheDocument();
+    expect(display).toHaveTextContent('Armory');
+    expect(display).toHaveTextContent('East Blue Conex');
+    expect(display).not.toHaveTextContent('West Blue Conex');
+    expect(display.querySelector('path[data-landmark="71"]')).toBeInTheDocument();
     expect(within(display).queryByRole('combobox')).toBeNull();
     expect(within(display).queryByRole('button', { name: /Show on Barracks TV/ })).toBeNull();
     // A staff edit may change the mode without touching the drawing revision.

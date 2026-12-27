@@ -171,7 +171,7 @@ test('the five four-box playtests are searchable, keep the existing order and ad
     const [c, d] = sites[name];
     expect(panel).toHaveTextContent(`A at West Blue Conex, B at East Blue Conex, C at ${c}, D at ${d}`);
     expect(panel).toHaveTextContent('A (8B 1E), B (8B 20), C (8B 34), D (8B 47)');
-    expect(panel).toHaveTextContent('Moving C or D on the briefing map changes this round only.');
+    expect(panel).toHaveTextContent('Moving an objective on the briefing map changes this round only.');
     expect(panel).toHaveTextContent(SKIRMESH_RESPAWN);
     expect(mode.win).toMatch(/draw/i);
   }

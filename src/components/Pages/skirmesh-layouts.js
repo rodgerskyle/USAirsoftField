@@ -130,18 +130,20 @@ export function resolveLayoutMode(modeId,title) {
   const value = typeof title === 'string' ? title.trim().toLowerCase() : '';
   return presets.find(p=>p.name.toLowerCase()===value || p.id===value)?.id || null;
 }
-export const locationKeys = id => id==='skirmesh-dead-drop' ? ['c','d','e','f'] : ['c','d'];
+// Sticky Bomb already stores its two readers under c/d. Other modes used to
+// imply both Conexes. Keep their old wire format until a reader moves.
+const conexDefaults = {a:8,b:9};
+export const locationKeys = id => id==='sticky-bomb' ? ['c','d'] :
+  id==='skirmesh-dead-drop' ? ['a','b','c','d','e','f'] : ['a','b','c','d'];
+const locationId = (value,key) => Object.hasOwn(value,key) ? value[key] : conexDefaults[key];
 export function defaultObjectives(modeId) {
   const preset = presets.find(a=>a.id===modeId);
   return preset ? {modeId,c:preset.c,d:preset.d,...(preset.e!=null?{e:preset.e,f:preset.f}:{}),call:0} : null;
 }
 const reserved = new Set([0,1,2,3,7,68,69,70]);
 const isSpawn = (id,name) => reserved.has(id) || /spawn|\bf\.?\s*o\.?\s*b\b|forward operating base/i.test(name);
-const isConex = id => id===8 || id===9;
 export const fieldLandmarks = [];
-const allChoices = [];
 export const objectiveChoices = [];
-export const choicesFor = id => id==='sticky-bomb' ? allChoices : objectiveChoices;
 
 // Consumers keep references to these arrays. Retired IDs continue to resolve
 // in saved briefings, but are never offered for a new assignment.
@@ -149,8 +151,7 @@ function refreshChoices(active) {
   active.sort((a,b)=>a.name.localeCompare(b.name));
   const choices=active.filter(({id,name})=>!isSpawn(id,name)).map(({id,name})=>({id,name}));
   fieldLandmarks.splice(0,fieldLandmarks.length,...active);
-  allChoices.splice(0,allChoices.length,...choices);
-  objectiveChoices.splice(0,objectiveChoices.length,...choices.filter(({id})=>!isConex(id)));
+  objectiveChoices.splice(0,objectiveChoices.length,...choices);
 }
 refreshChoices(sites.map(([name,x,y],id)=>({id,name,x,y})));
 
@@ -244,11 +245,11 @@ export const timedCalls = id => id==='skirmesh-crosswire'||id==='skirmesh-switch
 function checkObjectives(value,modeId,allowPending) {
   if (!value || typeof value!=='object'||Array.isArray(value)||!isLayoutMode(modeId)||value.modeId!==modeId) return false;
   const keys=locationKeys(modeId);
-  if (Object.keys(value).length!==keys.length+2 || !Number.isInteger(value.call) ||
+  if (Object.keys(value).some(k=>k!=='modeId' && k!=='call' && !keys.includes(k)) || !Number.isInteger(value.call) ||
       value.call<0 || value.call>(timedCalls(modeId)?4:0)) return false;
-  const ids=keys.map(k=>value[k]);
+  const ids=keys.map(k=>locationId(value,k));
   if (!ids.every(id=>Number.isInteger(id) && id>=0 && id<512 && (sites[id] ?
-    !isSpawn(id,sites[id][0]) && (modeId==='sticky-bomb' || !isConex(id)) : allowPending))) return false;
+    !isSpawn(id,sites[id][0]) : allowPending))) return false;
   // Some landmarks (e.g. separate floors) share a single map position.
   return new Set(ids.map(id=>sites[id] ? sites[id].slice(1).join(',') : id)).size===ids.length;
 }
@@ -258,28 +259,29 @@ export function validObjectives(value,modeId) {
 // A saved round can arrive before the public map fetch. Preserve its payload
 // for the next revision, without allowing unresolved IDs through validation.
 export function pendingObjectives(value,modeId) {
-  return checkObjectives(value,modeId,true) && locationKeys(modeId).some(key=>!sites[value[key]]);
+  return checkObjectives(value,modeId,true) && locationKeys(modeId).some(key=>!sites[locationId(value,key)]);
 }
 export function normalizeObjectives(value,modeId) {
   const result=defaultObjectives(modeId);
   if(result && validObjectives(value,modeId)){
-    for(const key of locationKeys(modeId)) result[key]=value[key];
+    for(const key of locationKeys(modeId)){
+      const id=locationId(value,key);
+      if(id!==conexDefaults[key]) result[key]=id;
+    }
     result.call=value.call;
   }
   return result;
 }
 export function objectivePoints(value) {
   const preset=presets.find(p=>p.id===value.modeId);
-  const keys=locationKeys(value.modeId);
-  const slots=value.modeId==='sticky-bomb'?keys:[null,null,...keys];
-  return slots.map((key,i)=>{
-    const id=key?value[key]:8+i;
+  return locationKeys(value.modeId).map((key,i)=>{
+    const id=locationId(value,key);
     const [title,x,y]=sites[id];
     const letter='ABCDEF'[i];
     const role=preset?.roles?.[i] || playtestRole(value,letter);
     const cache=value.modeId==='skirmesh-dead-drop' && i>=2;
     return {letter,id,name:title,x:x/3000,y:y/1688,
-      key, role, suggested:!!key && !!preset?.suggested?.includes(key) && preset[key]===id,
+      key, role, suggested:!!preset?.suggested?.includes(key) && preset[key]===id,
       device:cache?null:['8B 1E','8B 20','8B 34','8B 47'][i]};
   });
 }
@@ -295,7 +297,7 @@ function playtestRole({modeId,call},letter) {
     case 'skirmesh-switchback': return switchbackCalls[call].includes(letter)?'Scoring now':'Standby';
     case 'skirmesh-crown-jewel': return letter==='D'?'Crown · 2×':'Capture · 1×';
     case 'skirmesh-full-sweep': return 'Collect';
-    case 'skirmesh-failsafe': return 'AB'.includes(letter)?'Conex bomb':'Field bomb';
+    case 'skirmesh-failsafe': return 'AB'.includes(letter)?'Site A or B':'Site C or D';
     default: return '';
   }
 }
@@ -314,7 +316,7 @@ export function objectiveCaption(objectives) {
     case 'skirmesh-switchback': return minutes+' · '+(call===4?'All four boxes score':'Only '+switchbackCalls[call]+' scores');
     case 'skirmesh-crown-jewel': return 'D scores 2× · A, B and C score 1×';
     case 'skirmesh-full-sweep': return 'Scan for 5 seconds · Once per box in any order';
-    case 'skirmesh-failsafe': return 'One Conex (A or B) and one field site (C or D) per attack';
+    case 'skirmesh-failsafe': return 'Detonate one site from each pair per attack · A or B, plus C or D';
     default: return '';
   }
 }

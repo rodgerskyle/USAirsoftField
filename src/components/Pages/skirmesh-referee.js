@@ -161,7 +161,7 @@ export function mountReferee(host,{scoreKey,objectives,names,onCall}) {
       const timed = mode==='failsafe';
       const rows = timed ? ['conex','field'] : mode==='full-sweep' ? markers : ['points'];
       for (const row of rows) {
-        const heading = timed ? (row==='conex'?'Conex (A or B)':'Field (C or D)') :
+        const heading = timed ? (row==='conex'?'Site A or B':'Site C or D') :
           row==='points' ? 'Objective points' : row+' · '+labels[markers.indexOf(row)];
         add(body,'strong',heading);
         const group = add(body,'div','',{'data-fields':'',role:'group','aria-label':heading});
@@ -182,7 +182,10 @@ export function mountReferee(host,{scoreKey,objectives,names,onCall}) {
     const nextMode = next?.modeId?.replace(/^skirmesh-/,'');
     if (!Object.hasOwn(instructions,nextMode)) { root.hidden = true; return; }
     root.hidden = false;
-    const nextKey = 'usaw.skm.ref.v1.'+JSON.stringify([scoreKey,next.modeId,next.c,next.d]);
+    // Keep tallies saved before the Conex readers became movable.
+    const layout = [scoreKey,next.modeId,next.c,next.d];
+    if (next.a !== undefined || next.b !== undefined) layout.push(next.a,next.b);
+    const nextKey = 'usaw.skm.ref.v1.'+JSON.stringify(layout);
     const nextCall = next.call ?? 0;
     if (key===nextKey && call===nextCall && labels.every((n,i)=>n===nextNames[i])) return;
     key = nextKey;
