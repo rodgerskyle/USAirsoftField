@@ -92,7 +92,7 @@ const checkInSections = [
 
 function TeamTalent({ board }) {
   const counts = board?.playingCounts || board?.counts;
-  const balance = board?.playingBalance || board?.balance;
+  const balance = board?.playingBalance ?? board?.balance;
   const tiers = board?.playingClassifications || board?.classifications;
   const totalStrength = (balance?.camo?.strength ?? 0) + (balance?.solid?.strength ?? 0);
   const camoShare = totalStrength > 0 ? Math.round(balance.camo.strength / totalStrength * 100) : null;
@@ -106,6 +106,9 @@ function TeamTalent({ board }) {
       <div className="admin-checkin__teams">
         {Object.entries(sides).map(([side, name]) => {
           const share = camoShare === null ? null : side === 'camo' ? camoShare : 100 - camoShare;
+          const objectivePlayers = balance?.[side]?.objectivePlayers;
+          const validObjectives = Number.isSafeInteger(objectivePlayers) && objectivePlayers >= 0
+            && Number.isSafeInteger(counts?.[side]) && objectivePlayers <= counts[side];
           const tierCounts = tiers?.[side];
           const unverified = tierCounts ? counts[side] - Object.values(tierCounts).reduce((total, count) => total + count, 0) : 0;
           return (
@@ -114,6 +117,9 @@ function TeamTalent({ board }) {
                 <h3>{name}</h3>
                 <span>{counts?.[side] ?? '—'} {counts?.[side] === 1 ? 'player' : 'players'}</span>
               </div>
+              <output className="admin-checkin__objective-count" aria-label={`${name} Objective Players playing this round`}>
+                <span>Objective Players</span> <strong>{validObjectives ? objectivePlayers : '—'}</strong>
+              </output>
               <span>Estimated strength share {share === null ? '—' : `${share}%`}</span>
               <progress aria-label={`${name} estimated strength share`} value={share ?? 0} max={100} />
               <dl>
@@ -142,8 +148,13 @@ function TeamTalent({ board }) {
         </p>
         <p><strong>Objective Player</strong> · {objectiveCriteria} Wins and losses do not affect this tag.</p>
         <p>
-          The desk compares headcounts, estimated strength and the mix of experienced players on each side.
-          It keeps returning group members with their side when possible and uses a player’s preference when both teams are close.
+          Team counts exclude players sitting out. The desk keeps groups and Battle Buddies together when possible.
+          Otherwise, it suggests the smaller team first. When teams are the same size, it suggests placing incoming
+          Objective Players on the side with fewer Objective Players.
+        </p>
+        <p>
+          If those counts don’t decide the side, the desk compares strength and experience, then considers
+          the player’s preference when both teams are close.
           Staff choose the final side. Players already checked in keep their assignment.
         </p>
       </details>
