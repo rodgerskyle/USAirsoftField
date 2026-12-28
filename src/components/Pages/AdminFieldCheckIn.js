@@ -69,6 +69,7 @@ function putResult(board, data) {
   const fullRoster = Array.isArray(data.players) && data.players.length === counts?.total;
   const current = !fullRoster && sameDay && rosterVersion === board?.rosterVersion ? board : null;
   return { date, counts, balance, classifications, rosterVersion, fullRoster, players: data.players ?? previousPlayers,
+    swapVersion: fullRoster ? data.swapVersion : null, swapLocked: data.swapLocked === true,
     wristbands: data.wristbands,
     playingCounts: data.playingCounts || current?.playingCounts,
     playingBalance: data.playingBalance || current?.playingBalance,
@@ -108,19 +109,58 @@ function SwapChange({ before, after }) {
   return <td>{countFormat.format(before)} → <strong>{countFormat.format(after)}</strong></td>;
 }
 
-function SuggestedSwaps({ board, updating }) {
+function SwapAction({ camo, solid, disabled, onSwap }) {
+  const dialog = useRef(null);
+  const [reviewing, setReviewing] = useState(false);
+  useEffect(() => {
+    if (!reviewing) return;
+    const el = dialog.current;
+    if (el.showModal) el.showModal();
+    else el.open = true;
+    return () => el.close?.();
+  }, [reviewing]);
+
+  return <>
+    <button type="button" className="btn btn-outline-primary admin-checkin__swap-action"
+      disabled={disabled || reviewing} aria-haspopup="dialog"
+      aria-label={`Swap players · ${camo.displayName} and ${solid.displayName}`} onClick={() => setReviewing(true)}>
+      Swap players
+    </button>
+    {reviewing && !disabled && <dialog ref={dialog} className="admin-checkin__swap-review"
+      aria-labelledby="swap-review-heading" aria-describedby="swap-review-moves" onCancel={() => setReviewing(false)}>
+      <h3 id="swap-review-heading">Swap both players?</h3>
+      <div id="swap-review-moves">
+        <strong>{camo.displayName}</strong> · Camo → Solid<br />
+        <strong>{solid.displayName}</strong> · Solid → Camo
+      </div>
+      <div className="admin-checkin__buttons">
+        <button type="button" className="btn btn-outline-secondary" onClick={() => setReviewing(false)}>Cancel</button>
+        <button type="button" className="btn btn-primary" onClick={() => {
+          setReviewing(false);
+          onSwap(camo, solid);
+        }}>Confirm swap</button>
+      </div>
+    </dialog>}
+  </>;
+}
+
+function SuggestedSwaps({ board, updating, onSwap, notice }) {
   const [open, setOpen] = useState(false);
   const preview = useMemo(() => open && !updating && board?.fullRoster ? suggestTeamSwaps(board) : null,
     [open, updating, board]);
+
+  const enabled = Boolean(board?.date && board.rosterVersion && board.swapVersion && !board.swapLocked);
+  const showNotice = notice && notice.date === board?.date && (!notice.swapVersion || notice.swapVersion === board.swapVersion);
 
   return (
     <details className="admin-checkin__explanation admin-checkin__swaps" onToggle={event => setOpen(event.currentTarget.open)}>
       <summary>Suggested swaps</summary>
       {open && <>
+        {showNotice && <p role={notice.error ? 'alert' : 'status'} className={notice.error ? 'alert alert-danger' : 'admin-checkin__status'}>{notice.message}</p>}
         <p>Only active players without a group or Battle Buddy are eligible. Each swap keeps team sizes the same.</p>
         {preview?.status === 'ready' ? <>
-          <p><strong>Choose just one pair.</strong> This preview doesn’t move anyone. After both moves, refresh the roster
-            and review the new suggestions.</p>
+          {enabled ? <p><strong>Choose just one pair.</strong> Review both moves before confirming. The roster and suggestions update together.</p>
+            : <p role="status">{board.swapLocked ? 'Swaps are paused while a round is in progress.' : 'Refresh the roster to enable swaps.'}</p>}
           <p>Swaps favor improving both gaps. If no pair improves both, a better Objective Player split can move
             strength up to 0.5 percentage points farther from 50/50.</p>
           <ol aria-label="Ranked swap options">
@@ -142,6 +182,9 @@ function SuggestedSwaps({ board, updating }) {
                     ))}
                   </tbody>
                 </table>
+                {/* A changed roster or revision closes the dialog before a new pair can be confirmed. */}
+                <SwapAction key={[board.date, board.rosterVersion, board.swapVersion, camo.revision, solid.revision, enabled].join(':')}
+                  camo={camo} solid={solid} onSwap={onSwap} disabled={!enabled || !camo.revision || !solid.revision} />
               </li>
             ))}
           </ol>
@@ -151,7 +194,7 @@ function SuggestedSwaps({ board, updating }) {
   );
 }
 
-function TeamTalent({ board, updating, rosterError }) {
+function TeamTalent({ board, updating, rosterError, onSwap, swapNotice }) {
   const counts = board?.playingCounts || board?.counts;
   const balance = board?.playingBalance ?? board?.balance;
   const tiers = board?.playingClassifications || board?.classifications;
@@ -197,7 +240,7 @@ function TeamTalent({ board, updating, rosterError }) {
           );
         })}
       </div>
-      <SuggestedSwaps board={rosterError ? null : board} updating={updating} />
+      <SuggestedSwaps board={rosterError ? null : board} updating={updating} onSwap={onSwap} notice={swapNotice} />
       <details className="admin-checkin__explanation">
         <summary>How team balance works</summary>
         <p>
@@ -217,7 +260,7 @@ function TeamTalent({ board, updating, rosterError }) {
         <p>
           If those counts don’t decide the side, the desk compares strength and experience, then considers
           the player’s preference when both teams are close.
-          Staff choose the final side. Players already checked in keep their assignment.
+          Staff choose the final side. Suggestions only move players after staff confirm a swap.
         </p>
       </details>
     </section>
@@ -430,6 +473,7 @@ export default function AdminFieldCheckIn({ request }) {
   const [clearConfirmation, setClearConfirmation] = useState(null);
   const [rosterEdit, setRosterEdit] = useState(null);
   const [rosterNotice, setRosterNotice] = useState('');
+  const [swapNotice, setSwapNotice] = useState(null);
   const arrival = useRef({ rapid: false, holdId: null });
   const [pausedTicket, setPausedTicket] = useState(null);
   const [roundTarget, setRoundTarget] = useState(null);
@@ -513,6 +557,11 @@ export default function AdminFieldCheckIn({ request }) {
     } else if (selected?.rosterVersion && board?.rosterVersion && selected.rosterVersion !== board.rosterVersion) {
       setSelected(null);
       setStatus('The roster changed. Look up the player again.');
+    } else if (selected?.player.side && board?.fullRoster && board.swapVersion &&
+        !board.players.some(row => row.playerId === selected.player.playerId && row.side === selected.player.side)) {
+      // Another desk may have swapped this player without resetting the field day.
+      setSelected(null);
+      setStatus('This player’s assignment changed. Select them again from the roster.');
     }
   }, [board, selected, working]);
 
@@ -887,6 +936,46 @@ export default function AdminFieldCheckIn({ request }) {
     });
   }
 
+  async function swapPlayers(camo, solid) {
+    if (operation.current || checkInLocked || roundTarget || !board?.fullRoster || board.swapLocked || !board.swapVersion) return;
+    const { date, rosterVersion, swapVersion } = board;
+    let needsRefresh = false;
+    await run(async signal => {
+      setSwapNotice({ date, message: 'Swapping both players…' });
+      const affected = player => player && [camo.playerId, solid.playerId].includes(player.playerId);
+      if (affected(selected?.player) || affected(rapidPlayer?.player)) resetLookup();
+      setMatches([]);
+      try {
+        const data = await request(path, { method: 'POST', signal, body: {
+          action: 'swapPlayers', date, rosterVersion, swapVersion, confirmed: true,
+          camoId: camo.playerId, camoRevision: camo.revision, solidId: solid.playerId, solidRevision: solid.revision,
+        } });
+        if (signal.aborted) return;
+        if (data?.outcome !== 'swapped' || !data.counts || !Array.isArray(data.players) ||
+            !data.players.some(row => row.playerId === camo.playerId && row.side === 'solid') ||
+            !data.players.some(row => row.playerId === solid.playerId && row.side === 'camo')) {
+          throw new Error('Could not verify the swap. Check the current teams before trying again.');
+        }
+        setBoard(current => putResult(current, data));
+        setCheckInRevision(value => value + 1);
+        setSwapNotice({ date, swapVersion: data.swapVersion,
+          message: `${camo.displayName} moved to Solid. ${solid.displayName} moved to Camo.` });
+      } catch (failure) {
+        if (signal.aborted) return;
+        const current = failure.data;
+        if (failure.status === 409 && current?.counts && Array.isArray(current.players)) {
+          setBoard(previous => putResult(previous, current));
+        } else {
+          setBoard(invalidateSwapRoster);
+          needsRefresh = true;
+        }
+        setSwapNotice({ date: current?.date ?? date, error: true,
+          message: failure.message || 'Could not verify the swap. Check the current teams before trying again.' });
+      }
+    });
+    if (needsRefresh) void refreshRoster();
+  }
+
   function acceptGroupBoard(result) {
     ++generation.current;
     setBoard(current => putResult(current, result));
@@ -1228,7 +1317,8 @@ export default function AdminFieldCheckIn({ request }) {
         </section>
         </div>
       </div>
-      <TeamTalent board={board} rosterError={rosterError} updating={working || groupWorking || (refreshing && !board?.fullRoster)} />
+      <TeamTalent board={board} rosterError={rosterError} updating={checkInLocked || Boolean(roundTarget) || (refreshing && !board?.fullRoster)}
+        onSwap={swapPlayers} swapNotice={swapNotice} />
       <MemberWaiverSync request={request} />
     </div>
   );
