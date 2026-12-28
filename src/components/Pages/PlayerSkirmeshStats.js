@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faCompass, faCrosshairs, faSkull, faStar } from '@fortawesome/free-solid-svg-icons';
+import { faCompass, faCrosshairs, faShieldAlt, faSkull, faStar, faTasks } from '@fortawesome/free-solid-svg-icons';
 import { careerCards, actionCards, actionLabel } from './skirmesh-career';
 import SkirmeshReports from './SkirmeshReports';
 import { bandHelp, bandText } from './skirmesh-history';
@@ -145,7 +145,7 @@ function PlayerGuide() {
     target="_blank" rel="noopener noreferrer">Skirmesh player guide</a>;
 }
 
-const titleIcons = { crosshair: faCrosshairs, skull: faSkull, compass: faCompass, star: faStar };
+const titleIcons = { crosshair: faCrosshairs, shield: faShieldAlt, skull: faSkull, compass: faCompass, tasks: faTasks, star: faStar };
 
 function TitleCards({ cards, label }) {
   return <ul className="sk-profile__titles" aria-label={label}>
@@ -165,17 +165,22 @@ function TitleCards({ cards, label }) {
   </ul>;
 }
 
-function TitleStats({ cards, personal }) {
+function TitleStats({ cards, personal, earnedCount }) {
   if (!cards.length) return null;
   if (cards.every(card => card.value == null)) {
-    return <details className="sk-profile__more">
-      <summary>View career titles</summary>
-      <TitleCards cards={cards} label="Title guide" />
-    </details>;
+    return <>
+      <details className="sk-profile__more">
+        <summary>View career titles</summary>
+        <TitleCards cards={cards} label="Title guide" />
+      </details>
+      {personal && earnedCount == null && <PlayerGuide />}
+    </>;
   }
   return <>
-    <div className="sk-profile__heading"><h4>Title stats</h4></div>
-    <p className="player-profile__muted">{personal ? 'Calculated from synced games only.' : 'Calculated from verified USAW stats.'} Skirmesh hasn’t confirmed these titles.</p>
+    {earnedCount > 0 && <div className="sk-profile__heading"><h4>Title stats</h4></div>}
+    <p className="player-profile__muted">{personal
+      ? 'Stats from synced games. See your Skirmesh profile for official titles.'
+      : 'Stats from verified USAW games. Skirmesh tracks official titles.'}</p>
     <TitleCards cards={cards} label={personal ? 'Private title stats' : 'USAW title stats'} />
   </>;
 }
@@ -218,11 +223,11 @@ function Career({ careerTitles, actions, gamesPlayed, stats, personal = false })
       <h4>Career titles</h4>
       {titles && <span>{earned.length} {earned.length === 1 ? 'title' : 'titles'} earned</span>}
     </div>
-    {earned.length ? (
+    {earned.length > 0 && (
       <TitleCards cards={earned} label={personal ? 'Private career titles' : 'Verified USAW career titles'} />
-    ) : <p className="player-profile__muted">{titles ? 'No titles earned yet.' : 'Skirmesh hasn’t shared career titles yet.'}
-      {personal && <> <PlayerGuide /></>}</p>}
-    <TitleStats cards={progress} personal={personal} />
+    )}
+    {titles && !earned.length && <p className="player-profile__muted">No titles earned yet.</p>}
+    <TitleStats cards={progress} personal={personal} earnedCount={titles && earned.length} />
   </>;
 }
 
@@ -276,7 +281,6 @@ function PendingCareer({ personal = false }) {
     </div>
     <div>
       <h3 className="sk-profile__verified">Career titles</h3>
-      <p className="player-profile__muted">Titles appear when Skirmesh shares them. {personal && <PlayerGuide />}</p>
       <TitleStats cards={careerCards({ actions: [] })} personal={personal} />
     </div>
   </div>;

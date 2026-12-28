@@ -113,7 +113,8 @@ test('separates calculated statistics from earned titles and excludes summary me
   render(<PlayerSkirmeshStats playerId={firstId} />);
   expect(await screen.findByText('75.00%')).toBeVisible();
   expect(screen.getByText('1.0')).toBeVisible();
-  expect(screen.getByText(/Skirmesh hasn’t confirmed these titles/)).toBeVisible();
+  expect(screen.getByText('Stats from verified USAW games. Skirmesh tracks official titles.')).toBeVisible();
+  expect(screen.queryByText('Title stats')).toBeNull();
   expect(screen.queryByText(/titles earned/)).toBeNull();
 });
 
@@ -126,13 +127,18 @@ test('keeps zero categories and a title guide available without invented progres
   fireEvent.click(screen.getByText('Other categories (5)'));
   expect(screen.getByText('Captures')).toBeVisible();
   fireEvent.click(screen.getByText('View career titles'));
-  expect(screen.getByText('Assaulter')).toBeVisible();
+  const guide = within(screen.getByLabelText('Title guide'));
+  expect(guide.getAllByRole('listitem')).toHaveLength(5);
+  for (const name of ['Assaulter', 'Survivalist', 'Deathwish', 'Nomad', 'Questmaster']) {
+    expect(guide.getByText(name)).toBeVisible();
+  }
   expect(screen.queryByText(/%/)).toBeNull();
 });
 
 test('distinguishes unavailable title data from no titles earned and never guesses from points', async () => {
   const desk = ownerDesk([response(linked), response({ ...linked, player: { ...linked.player, careerTitles: [] } })]);
-  expect(await screen.findByText(/Skirmesh hasn’t shared career titles yet/)).toBeVisible();
+  expect(await screen.findByText('View career titles')).toBeVisible();
+  expect(screen.queryByText(/hasn’t shared|No titles earned|titles earned/)).toBeNull();
   expect(screen.getByRole('link', { name: 'Skirmesh player guide' })).toHaveAttribute('href', 'https://play.skirmesh.net/public/player-info');
   expect(screen.getAllByText('Career titles')).toHaveLength(1);
   expect(screen.getAllByText('Action breakdown')).toHaveLength(1);
@@ -584,7 +590,7 @@ test('uses synced counts for private title stats without granting titles and lin
   const cards = within(await screen.findByLabelText('Private title stats'));
   for (const text of ['Assaulter', 'Completed captures / capture scans', '80.0%', '4 / 5',
     'Deathwish', 'Respawns per game', '3.3', '23 / 7']) expect(cards.getByText(text)).toBeVisible();
-  expect(screen.getByText(/Calculated from synced games only/)).toBeVisible();
+  expect(screen.getByText('Stats from synced games. See your Skirmesh profile for official titles.')).toBeVisible();
   expect(screen.queryByLabelText('Private career titles')).toBeNull();
   expect(screen.queryByText(/titles earned/)).toBeNull();
   expect(screen.getByLabelText('Synced Skirmesh games')).toHaveTextContent('Games played7');
@@ -595,6 +601,44 @@ test('uses synced counts for private title stats without granting titles and lin
   expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   desk.signOut();
   expect(screen.queryByRole('link', { name: 'View lifetime stats on Skirmesh' })).toBeNull();
+});
+
+test('shows all five synced cards once when the title list is missing and a task has no mission start', async () => {
+  const desk = ownerDesk([response({ ...linked, player: {
+    ...linked.player, actions: { CAPTURE: 8, 'CAPTURE COMPLETE': 6, SURVIVAL: 2, RESPAWN: 8, VISITED: 12,
+      'TASK COMPLETE': 5, 'STARTED MISSION': 0, 'MISSION COMPLETE': 1 },
+  } })]);
+  const cards = within(await screen.findByLabelText('Private title stats'));
+  const items = cards.getAllByRole('listitem');
+  expect(items).toHaveLength(5);
+  ['Assaulter', 'Survivalist', 'Deathwish', 'Nomad', 'Questmaster'].forEach((name, i) => {
+    expect(within(items[i]).getByText(name)).toBeVisible();
+  });
+  for (const text of ['Survivals / respawns', '25.0%', '2 / 8', 'Tasks completed', '5', '0 missions started']) {
+    expect(cards.getByText(text)).toBeVisible();
+  }
+  expect(screen.queryByText(/Title stats|hasn’t shared|hasn’t confirmed|titles earned|NaN|Infinity/)).toBeNull();
+  expect(screen.queryByLabelText('Private career titles')).toBeNull();
+  desk.signOut();
+  expect(screen.queryByLabelText('Private title stats')).toBeNull();
+  expect(screen.queryByText('0 missions started')).toBeNull();
+});
+
+test('uses explicit title names only once and separates confirmed titles from other synced stats', async () => {
+  ownerDesk([response({ ...linked, player: {
+    ...linked.player, careerTitles: ['Quest Master', 'Questmaster', 'Survivalist'],
+    actions: { SURVIVAL: 1, DEATH: 4, RESPAWN: 8, 'TASK COMPLETE': 5, 'STARTED MISSION': 2 },
+  } })]);
+  const earned = within(await screen.findByLabelText('Private career titles'));
+  expect(screen.getByText('2 titles earned')).toBeVisible();
+  expect(earned.getAllByRole('listitem')).toHaveLength(2);
+  for (const text of ['Questmaster', 'Tasks per mission started', '2.5', '5 / 2', 'Survivalist', 'Survivals / deaths', '25.0%', '1 / 4']) {
+    expect(earned.getByText(text)).toBeVisible();
+  }
+  expect(screen.getByText('Title stats')).toBeVisible();
+  const other = within(screen.getByLabelText('Private title stats'));
+  expect(other.getAllByRole('listitem')).toHaveLength(3);
+  expect(other.queryByText(/Questmaster|Survivalist/)).toBeNull();
 });
 
 test('prefers explicit controls and deaths even when alternative counters are present', async () => {
