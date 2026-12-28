@@ -19,6 +19,7 @@ const activityMetrics = [
   ['bombPlants', 'Bomb plants'], ['bombDefuses', 'Bomb defuses'], ['bombDetonations', 'Bomb detonations'],
 ];
 const fieldResults = 'https://play.skirmesh.net/public/past-games?field=530';
+const pendingFieldTotals = 'Public USAW field totals aren’t available yet.';
 const updatedDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'America/Los_Angeles' });
 const numberFormat = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 17 });
 const counted = value => Number.isSafeInteger(value) && value >= 0;
@@ -174,7 +175,7 @@ function TitleStats({ cards, personal }) {
   }
   return <>
     <div className="sk-profile__heading"><h4>Title stats</h4></div>
-    <p className="player-profile__muted">{personal ? 'Calculated from your stats.' : 'Calculated from verified USAW stats.'} Skirmesh hasn’t confirmed these titles.</p>
+    <p className="player-profile__muted">{personal ? 'Calculated from synced games only.' : 'Calculated from verified USAW stats.'} Skirmesh hasn’t confirmed these titles.</p>
     <TitleCards cards={cards} label={personal ? 'Private title stats' : 'USAW title stats'} />
   </>;
 }
@@ -194,7 +195,7 @@ function ActionGrid({ cards, label }) {
 function Career({ careerTitles, actions, gamesPlayed, stats, personal = false }) {
   const titles = Array.isArray(careerTitles) && careerTitles.every(validLabel)
     ? [...new Set(careerTitles.map(title => title.trim()))] : undefined;
-  const cards = careerCards({ titles, actions, gamesPlayed, stats });
+  const cards = careerCards({ titles, actions, gamesPlayed, stats, privateTotals: personal });
   const earned = cards.filter(card => card.earned);
   const progress = cards.filter(card => !card.earned);
   const categories = actionCards([...actions].sort(byCount));
@@ -207,8 +208,8 @@ function Career({ careerTitles, actions, gamesPlayed, stats, personal = false })
       {categories.some(card => card.share != null) && <span>Share of all actions</span>}
     </div>
     {visible.length ? (
-      <ActionGrid cards={visible} label={personal ? 'Actions across all games' : 'Verified USAW actions'} />
-    ) : <p className="player-profile__muted">{personal ? 'No actions recorded yet.' : 'No verified actions yet.'}</p>}
+      <ActionGrid cards={visible} label={personal ? 'Actions from synced games' : 'Verified USAW actions'} />
+    ) : <p className="player-profile__muted">{personal ? 'No actions synced yet.' : 'No verified actions yet.'}</p>}
     {compact && <details className="sk-profile__more">
       <summary>Other categories ({zeros.length})</summary>
       <ActionGrid cards={zeros} label="Other categories" />
@@ -270,8 +271,7 @@ function PendingCareer({ personal = false }) {
   return <div className="sk-profile__pending">
     <div>
       <h3 className="sk-profile__verified">Action breakdown</h3>
-      <p className="player-profile__muted">{personal ? 'Link your callsign to see actions across all your games.' :
-        'Stats will appear here once a USAW Skirmesh game result is verified for this player.'}</p>
+      <p className="player-profile__muted">{personal ? 'Link your callsign to see actions from synced games.' : pendingFieldTotals}</p>
       <ActionCategories />
     </div>
     <div>
@@ -285,15 +285,18 @@ function PendingCareer({ personal = false }) {
 function PersonalTotals({ player, auth, playerId }) {
   return <>
     <Callsign identity={player} />
-    <p className="player-profile__muted">Private · All Skirmesh games
-      {player.gamesPlayed === 0 ? ' · No games recorded yet' : player.lastPlayed &&
-        <> · Last played <time dateTime={player.lastPlayed}>{utcDate.format(new Date(player.lastPlayed))}</time></>}</p>
+    <p className="player-profile__muted">Private · Synced Skirmesh games
+      {player.gamesPlayed === 0 ? ' · No games synced yet' : player.lastPlayed &&
+        <> · Most recent synced game <time dateTime={player.lastPlayed}>{utcDate.format(new Date(player.lastPlayed))}</time></>}</p>
     {bandText(player.wristbands) && <p className="player-profile__muted">
       <strong>{bandText(player.wristbands)}</strong> · {bandHelp}</p>}
-    <dl className="player-profile__stats sk-profile__totals" aria-label="All Skirmesh games">
+    <dl className="player-profile__stats sk-profile__totals" aria-label="Synced Skirmesh games">
       <div><dt>Skirmesh points</dt><dd>{numberFormat.format(player.points)}</dd></div>
       <div><dt>Games played</dt><dd>{numberFormat.format(player.gamesPlayed)}</dd></div>
     </dl>
+    <p className="player-profile__muted">Earlier games may be missing. Reviewed USAW reports are shown separately.</p>
+    <a className="player-profile__link" href={'https://play.skirmesh.net/secure/dashboard?viewForUser=' + encodeURIComponent(player.callSign)}
+      target="_blank" rel="noopener noreferrer">View lifetime stats on Skirmesh</a>
     <SkirmeshReports auth={auth} uid={playerId} callSign={player.callSign} />
     <Career careerTitles={player.careerTitles} actions={Object.entries(player.actions)} gamesPlayed={player.gamesPlayed} personal />
   </>;
@@ -401,7 +404,7 @@ function SkirmeshAccountLink({ auth, playerId, startSetup, hasFieldResults }) {
       {signedIn && record && <h3 className="sk-profile__connection" aria-live="polite">
         {review || stage === 'confirm' ? 'Check your callsign' : saved ? 'Callsign saved' : 'Optional callsign setup'}
       </h3>}
-      {stage !== 'player-required' && <p className="player-profile__muted">Only you see your all-game totals here. The check-in desk sees your link status. Saving a callsign won’t change USAW scores.</p>}
+      {stage !== 'player-required' && <p className="player-profile__muted">Only you see your synced totals here. The check-in desk sees your link status. Saving a callsign won’t change USAW scores.</p>}
       {signedIn && record?.status === 'unlinked' && !stage && !hasFieldResults && <PendingCareer personal />}
       {signedIn && linked && !stage && <PersonalTotals key={record.revision} player={record.player} auth={auth} playerId={playerId} />}
       {signedIn && !stage && (linked || waiting) && (
@@ -506,7 +509,7 @@ export default function PlayerSkirmeshStats({ playerId, isOwner = false, firebas
         <p role="status">USAW field stats are temporarily unavailable.</p>
         <button type="button" className="player-profile__link" onClick={() => setAttempt(n => n + 1)}>Retry Skirmesh stats</button>
       </>}
-      {status === 'pending' && (owner ? <p className="player-profile__muted">No verified USAW field results yet.</p> : <PendingCareer />)}
+      {status === 'pending' && (owner ? <p className="player-profile__muted">{pendingFieldTotals}</p> : <PendingCareer />)}
       {status === 'ready' && <>
         <h3 className="sk-profile__verified">Verified USAW field totals</h3>
         {record.rows.length > 0 && <dl className="player-profile__stats">
