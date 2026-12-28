@@ -94,6 +94,34 @@ test('requests public standings only on demand, preserving Skirmesh rank ties an
   expect(board.queryByRole('table')).not.toBeInTheDocument();
 });
 
+const partialNotice = 'Some entries are unavailable. Ranks are shown as reported by Skirmesh.';
+const provider = { name: 'View standings on Skirmesh' };
+
+test('shows the available ranks and ties on a partial board without a misleading top-five toggle', async () => {
+  await act(async () => { openHub(); });
+  const players = [leaders[1], leaders[2], leaders[6]];
+  global.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ period: 'weekly', partial: true, players }) });
+  fireEvent.click(screen.getByRole('button', { name: 'Show standings' }));
+  expect(await screen.findByText(partialNotice)).toBeVisible();
+  const table = within(screen.getByRole('table', { name: 'Weekly Skirmesh standings' }));
+  expect(table.getAllByRole('row').slice(1).map(row => row.cells[0].textContent)).toEqual(['2', '2', '7']);
+  expect(screen.queryByRole('button', { name: /Show all .*players|Show top five/ })).toBeNull();
+});
+
+test('distinguishes unavailable rows from an empty scoring period', async () => {
+  await act(async () => { openHub(); });
+  global.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ period: 'weekly', partial: true, players: [] }) })
+    .mockResolvedValueOnce(standingsReply('daily', []));
+  fireEvent.click(screen.getByRole('button', { name: 'Show standings' }));
+  expect(await screen.findByText(partialNotice)).toBeVisible();
+  expect(screen.getByRole('link', provider)).toHaveAttribute('href', 'https://play.skirmesh.net/public/leader-board');
+  expect(screen.queryByText(/No scores recorded/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Daily' }));
+  expect(await screen.findByText(/No scores recorded/)).toBeVisible();
+  expect(screen.queryByText(partialNotice)).toBeNull();
+  expect(screen.queryByRole('link', provider)).toBeNull();
+});
+
 test('switches periods, discards an obsolete response and handles an empty board', async () => {
   await act(async () => { openHub(); });
   let finish;
@@ -123,14 +151,17 @@ test('keeps the archive when unconfigured and allows recovery after invalid or b
     .mockResolvedValueOnce(standingsReply('weekly', leaders));
   fireEvent.click(screen.getByRole('button', { name: 'Show standings' }));
   expect(await screen.findByText(/not connected yet/)).toBeVisible();
+  expect(screen.getByRole('link', provider)).toHaveAttribute('href', 'https://play.skirmesh.net/public/leader-board');
   expect(screen.getByRole('link', { name: 'USAW Skirmesh results' })).toBeVisible();
   for (let i = 0; i < 2; i++) {
     fireEvent.click(screen.getByRole('button', { name: 'Retry standings' }));
     expect(await screen.findByText(/temporarily unavailable/)).toBeVisible();
+    expect(screen.getByRole('link', provider)).toBeVisible();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   }
   fireEvent.click(screen.getByRole('button', { name: 'Retry standings' }));
   expect(await screen.findByRole('table', { name: 'Weekly Skirmesh standings' })).toBeVisible();
+  expect(screen.queryByRole('link', provider)).toBeNull();
 });
 
 describe('Skirmesh standings synchronization', () => {
@@ -143,6 +174,21 @@ describe('Skirmesh standings synchronization', () => {
     await act(async () => { openHub(); });
   });
   afterEach(() => { jest.useRealTimers(); });
+
+  test('shows saved partial standings below rank five and removes the notice after recovery', async () => {
+    global.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({
+      period: 'weekly', players: [leaders[6]], partial: true, sync,
+    }) }).mockResolvedValueOnce(standingsReply('weekly', leaders));
+    click('Show standings');
+    await advance(0);
+    expect(screen.getByText(/Showing saved standings/)).toBeVisible();
+    expect(screen.getByText(partialNotice)).toBeVisible();
+    expect(screen.getByRole('row', { name: /^7 Cascade / })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Show all .*players|Show top five/ })).toBeNull();
+    await advance(4000);
+    expect(screen.queryByText(partialNotice)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Show all 7 players' })).toBeVisible();
+  });
 
   test('keeps saved rows while a refresh is in flight and cancels retries on period change and close', async () => {
     let finish;
@@ -177,6 +223,7 @@ describe('Skirmesh standings synchronization', () => {
     click('Show standings');
     await advance(0);
     expect(screen.getByText(/Skirmesh is busy/)).toHaveTextContent('We’ll check again automatically.');
+    expect(screen.getByRole('link', provider)).toBeVisible();
     expect(screen.queryByText(/Last synced|No scores recorded/)).toBeNull();
     await advance(6999);
     expect(global.fetch).toHaveBeenCalledTimes(2);

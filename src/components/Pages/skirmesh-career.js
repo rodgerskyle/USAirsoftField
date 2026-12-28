@@ -41,27 +41,38 @@ export function actionCards(actions) {
   return cards;
 }
 
-export function careerCards({titles, actions = [], gamesPlayed, stats = {}} = {}) {
+export function careerCards({titles, actions = [], gamesPlayed, stats = {}, privateTotals = false} = {}) {
   const lookup = (field, labels) => {
     if (isCount(stats?.[field])) return stats[field];
     const matches = actions.filter(([key]) => labels.includes(normalize(key)));
-    // A renamed action and its old label may both occur. Do not sum aliases.
-    return matches.length === 1 && isCount(matches[0][1]) ? matches[0][1] : null;
+    // The catalog fills unused aliases with zero. Only one positive
+    // counter can be selected safely. Never add two names together.
+    if (!matches.length || matches.some(([,n]) => !isCount(n))) return null;
+    const positive = matches.filter(([,n]) => n > 0);
+    return positive.length > 1 ? null : positive[0]?.[1] ?? 0;
   };
   const games = isCount(gamesPlayed) ? gamesPlayed : stats?.gamesPlayed;
+  const captures = lookup('captures',['capture','captures']);
+  const controls = lookup('controls',['control','controls']);
+  const deaths = lookup('deaths',['death','deaths']);
+  // Only the private export has this action catalog. Label its alternative
+  // ratios literally, without treating a respawn as a verified death or
+  // a capture scan as a verified control in a USAW field record.
+  const fromScans = privateTotals && controls == null;
+  const fromRespawns = privateTotals && deaths == null;
   const pairs = [
-    [lookup('captures',['capture','captures']), lookup('controls',['control','controls'])],
-    [lookup('deaths',['death','deaths']), games],
+    fromScans ? [lookup('completedCaptures',['capturecomplete']), captures, 'Completed captures / capture scans'] : [captures, controls],
+    fromRespawns ? [lookup('respawns',['respawn','respawns']), games, 'Respawns per game'] : [deaths, games],
     [lookup('sitesVisited',['visited','sitesvisited','sitevisited','visitsite','sitevisit','sitevisits']), games],
   ];
   const known = ratioCards.map((card, index) => {
-    const [count, denominator] = pairs[index];
+    const [count, denominator, subtitle] = pairs[index];
     const percent = index === 0;
     if (!isCount(count) || !isCount(denominator) || denominator === 0 || (percent && count > denominator)) {
       return {...card, value:null, ratio:null, bar:null};
     }
     const fraction = count / denominator;
-    return {...card,
+    return {...card, ...(subtitle && {subtitle}),
       value:percent ? (100 * fraction).toFixed(1) + '%' : fraction.toFixed(1),
       ratio:format.format(count) + ' / ' + format.format(denominator),
       // A per-game value may exceed one. The bar fills at one per game.

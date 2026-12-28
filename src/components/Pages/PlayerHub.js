@@ -146,7 +146,7 @@ function SkirmeshStandings({ period }) {
             refreshes.current += 1;
             reload();
           });
-          setResult({ players: data.players, sync: data.sync, scheduled: !!scheduled });
+          setResult({ players: data.players, partial: data.partial === true, sync: data.sync, scheduled: !!scheduled });
         } else if ([429, 503].includes(response.status) && data?.sync?.retryAfterSeconds) {
           setResult({ pending: true, sync: data.sync });
         } else {
@@ -169,18 +169,25 @@ function SkirmeshStandings({ period }) {
     {result.scheduled && !busy && <p className="ph-description">This board checks for updates about every five minutes while the tab is visible.</p>}
     {busy && <p role="status" className="ph-description">Updating standings…</p>}
     {result.message && <p role="status">{result.message}</p>}
+    {result.partial && <p className="ph-description" role="status">Some entries are unavailable. Ranks are shown as reported by Skirmesh.</p>}
     {result.players && !result.sync?.stale && refreshes.current >= boardRefreshLimit &&
       <button className="ph-text-button" type="button" disabled={busy} onClick={retry}>Refresh standings</button>}
     {!automatic && (result.message || result.pending || result.sync?.stale) &&
       <button className="ph-text-button" type="button" disabled={busy} onClick={retry}>Retry standings</button>}
   </>;
-  if (!result.players) return <div className="ph-empty">{summary}</div>;
+  if (!result.players || (result.partial && !result.players.length)) return <div className="ph-empty">
+    {summary}
+    <p><a className="ph-text-button" href="https://play.skirmesh.net/public/leader-board">View standings on Skirmesh</a></p>
+  </div>;
   if (!result.players.length) return <>
     {summary}
     <p className="ph-empty" role="status">No scores recorded for this period yet.</p>
   </>;
 
-  const rows = expanded ? result.players : result.players.filter(row => row.rank <= 5);
+  // Gaps can leave no one in the top five. Show every available row on a partial board.
+  const top = result.players.filter(row => row.rank <= 5);
+  const canExpand = !result.partial && top.length > 0 && top.length < result.players.length;
+  const rows = canExpand && !expanded ? top : result.players;
   return <>
     {summary}
     <table className="ph-standings" aria-label={skirmeshPeriods[period][0] + ' Skirmesh standings'}>
@@ -196,7 +203,7 @@ function SkirmeshStandings({ period }) {
         </tr>)}
       </tbody>
     </table>
-    {result.players.some(row => row.rank > 5) && <button className="ph-text-button" type="button"
+    {canExpand && <button className="ph-text-button" type="button"
       aria-expanded={expanded} onClick={() => setExpanded(open => !open)}>
       {expanded ? 'Show top five' : 'Show all ' + result.players.length + ' players'}
     </button>}
