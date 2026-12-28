@@ -400,10 +400,14 @@
   color: #d3dfed;
 }
 
-@media (min-width: 480px) {
+.ph-player-stats > div:first-child { grid-column: 1 / -1; }
+.ph-player-stats .player-record-unbeaten { font-size: .87rem; }
+
+@media (min-width: 600px) and (max-width: 839px), (min-width: 1080px) {
   .ph-player-stats {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(6rem, 1.15fr);
   }
+  .ph-player-stats > div:first-child { grid-column: auto; }
 }
 
 @media (min-width: 840px) {

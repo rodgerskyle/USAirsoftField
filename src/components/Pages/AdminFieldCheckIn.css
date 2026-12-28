@@ -181,6 +181,39 @@
 .admin-checkin__pill[data-side="solid"] { color: #223f66; border-color: #a1bbe1; background: #e1edff; }
 .admin-checkin__pill[data-membership="guest"] { color: #4b3574; border-color: #c2b2e2; background: #ece6fa; }
 
+.admin-checkin__objective {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: .32rem;
+  max-width: 100%;
+  padding: .2rem .5rem;
+  border: 1px solid #6bbeb4;
+  border-radius: 999px;
+  color: #08584f;
+  background: #d9f8f0;
+  font-size: .76rem;
+  font-weight: 750;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.admin-checkin__player-select > span:first-child { min-width: 0; }
+.admin-checkin__player-select .admin-checkin__objective { margin: .18rem 0; }
+.admin-checkin__record {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: .5rem;
+  margin: .5rem 0 .75rem;
+}
+.admin-checkin__record > div {
+  padding: .45rem .7rem;
+  border: 1px solid var(--usaw-line, #ccd6e1);
+  border-radius: .5rem;
+}
+.admin-checkin__record dt { color: var(--usaw-muted, #48566a); font-size: .8rem; }
+.admin-checkin__record dd { margin: 0; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
 .admin-checkin__players { padding: 0; margin: .65rem 0 0; list-style: none; }
 .admin-checkin__players li + li { border-top: 1px solid var(--usaw-line, #ccd6e1); }
 .admin-checkin__player-select {

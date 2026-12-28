@@ -11,6 +11,8 @@ import { groupExperienceLabels } from '../constants/groupExperience';
 import { placementReasonLabels, projectedTeamCounts, recommendCheckInPlacement } from '../constants/game-day-balance';
 import WaiverStatus from './WaiverStatus';
 import StaffWaiverPicker from './StaffWaiverPicker';
+import ObjectivePlayerTag, { objectiveCriteria } from './ObjectivePlayerTag';
+import PlayerRecordRates from './PlayerRecordRates';
 import StaffGroupLookup from './StaffGroupLookup';
 import FieldSectionLinks from './FieldSectionLinks';
 import MemberWaiverSync from './MemberWaiverSync';
@@ -138,6 +140,7 @@ function TeamTalent({ board }) {
           The strength estimate uses games played, lifetime and recent results, confirmed MVP awards and verified USAW Skirmesh
           objective and support play when available. Short records carry less weight. Staff can estimate experience for new players.
         </p>
+        <p><strong>Objective Player</strong> · {objectiveCriteria} Wins and losses do not affect this tag.</p>
         <p>
           The desk compares headcounts, estimated strength and the mix of experienced players on each side.
           It keeps returning group members with their side when possible and uses a player’s preference when both teams are close.
@@ -164,6 +167,7 @@ function PlayerRows({ players, onSelect, checkedIn, disabled, rowActions }) {
           <button className="admin-checkin__player-select" type="button" disabled={disabled} onClick={() => onSelect({ playerId: player.playerId })}>
             <span>
               <strong>{player.displayName}</strong>
+              <ObjectivePlayerTag player={player} />
               <small>{checkedIn ? rosterPlayerLabel(player) : player.membershipStatus === 'guest' ? 'Walk-on · ' + sides[player.side] : player.playerId}</small>
               {checkedIn && player.sittingOut && <small>Sitting out this round</small>}
               {checkedIn && player.buddyName && <small>Battle Buddy · {player.buddyName}</small>}
@@ -258,12 +262,17 @@ function SelectedPlayer({ player, date, suggestion, projectedCounts, working, re
           {side ? `Checked in · ${sides[side]}` : 'Awaiting check-in'}
         </span>
         <WaiverStatus status={player.waiverStatus ?? 'unavailable'} />
+        <ObjectivePlayerTag player={player} />
         {bandPlan && <span className="admin-checkin__pill">Wristband · {bandPlan}</span>}
         <span className="admin-checkin__pill">{membershipStatus === 'guest' && 'Logged-game tier · '}{classificationLabel(player)}</span>
         {Number.isSafeInteger(gamesLogged) && <span className="admin-checkin__hint">
           {countFormat.format(gamesLogged)} {gamesLogged === 1 ? 'game' : 'games'} logged
         </span>}
       </div>
+      {membershipStatus !== 'guest' && Number.isSafeInteger(player.wins) && Number.isSafeInteger(player.losses) &&
+        <dl className="admin-checkin__record" aria-label="Official game record">
+          <PlayerRecordRates wins={player.wins} losses={player.losses} />
+        </dl>}
       {children}
       {membershipStatus === 'guest' && <details className="admin-checkin__edit-name" key={player.playerId + player.displayName}><summary>Edit walk-on name</summary>
         <form className="admin-checkin__form" onSubmit={event => { event.preventDefault(); onRename(event.currentTarget.elements.displayName.value.trim()); }}>
@@ -380,12 +389,17 @@ export default function AdminFieldCheckIn({ request }) {
       if (!signal.aborted && sequence === generation.current) {
         setBoard(current => putResult(current, data));
         setSelected(current => {
-          if (!current || current.player.side || current.date !== data.date) return current;
+          if (!current || current.date !== data.date) return current;
           const admitted = data.players?.find(row => row.playerId === current.player.playerId);
           if (!sides[admitted?.side]) return current;
+          if (current.player.side) {
+            // A verified result can change the tag without a roster revision.
+            if (current.player.objectivePlayer === admitted.objectivePlayer) return current;
+            return { ...current, player: { ...current.player, objectivePlayer: admitted.objectivePlayer } };
+          }
           return {
             ...current, admittedAtAnotherDesk: true, rosterVersion: data.rosterVersion,
-            player: { ...current.player, ...admitted, assignedExperienceBand: admitted.experienceBand },
+            player: { ...current.player, ...admitted, objectivePlayer: admitted.objectivePlayer, assignedExperienceBand: admitted.experienceBand },
           };
         });
       }

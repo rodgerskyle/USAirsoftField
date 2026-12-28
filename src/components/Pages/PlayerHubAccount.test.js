@@ -262,3 +262,17 @@ test('staff without a player profile get guidance without loading private game d
   expect(await screen.findByRole('button', { name: 'Refresh my game day' })).toBeVisible();
   expect(global.fetch).toHaveBeenCalledWith('https://app.usairsoftfield.com/api/my-game-day', expect.any(Object));
 });
+
+test('account shows two result metrics and handles no games or no losses without a staff tag', async () => {
+  const setPlayer = renderAccount();
+  setPlayer(firstPlayer);
+  const figure = label => screen.getByText(label).nextElementSibling.textContent;
+  for (const [wins, losses, rate, ratio] of [[0, 0, '—', '—'], [5, 0, '100%', 'Unbeaten'],
+    [0, 5, '0%', '0.00'], [2, 1, '66.7%', '2.00'], [5, 3, '62.5%', '1.67']]) {
+    receiveRecord(0, { username: 'Tester', wins, losses, objectivePlayer: true });
+    await screen.findByText('Win rate');
+    expect(figure('Win rate')).toBe(rate);
+    expect(figure('W/L ratio')).toBe(ratio);
+    expect(screen.queryByText('Objective Player')).toBeNull();
+  }
+});

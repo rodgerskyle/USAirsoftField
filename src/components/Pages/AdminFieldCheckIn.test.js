@@ -862,3 +862,29 @@ test.each(['arriveGroup', 'assignGroup'])('a flagged %s can be cancelled or conf
   expect(request.mock.calls[5][1].body.action).toBe(action);
   expect(request.mock.calls[6][1].body).toEqual({ ...request.mock.calls[5][1].body, memberConfirmation: 'match-token' });
 });
+
+test('objective play is tagged on each verified member row and the selected player has separate outcome stats', async () => {
+  const tagged = { ...checkedInPlayer, objectivePlayer: true, wins: 3, losses: 5 };
+  const untagged = { ...tagged, playerId: 'NewMember234', displayName: 'Unbeaten member', objectivePlayer: false, wins: 18, losses: 0 };
+  const roster = { ...versionedRoster, players: [tagged, { ...guest, side: 'solid', objectivePlayer: true }] };
+  const request = jest.fn().mockResolvedValueOnce(roster)
+    .mockResolvedValueOnce({ date, matches: [tagged, untagged] })
+    .mockResolvedValueOnce({ ...roster, player: tagged })
+    .mockResolvedValueOnce({ ...roster, players: [checkedInPlayer] });
+  render(<AdminFieldCheckIn request={request} />);
+  const saved = await screen.findByRole('list', { name: 'Checked-in players' });
+  expect(within(saved).getAllByText('Objective Player')).toHaveLength(1);
+  expect(within(saved).getByText('Objective Player')).toHaveAttribute('title', expect.stringContaining('60%'));
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Member name, ID or card link' }), { target: { value: 'member' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Search members' }));
+  const matches = await screen.findByRole('list', { name: 'Matching players' });
+  expect(within(matches).getAllByText('Objective Player')).toHaveLength(1);
+  fireEvent.click(within(matches).getByRole('button', { name: /Registered Member/ }));
+  const selected = (await screen.findByRole('heading', { name: tagged.displayName })).closest('section');
+  expect(within(selected).getByText('Objective Player')).toBeVisible();
+  expect(within(selected).getByText('Win rate').nextElementSibling).toHaveTextContent('37.5%');
+  expect(within(selected).getByText('W/L ratio').nextElementSibling).toHaveTextContent('0.60');
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  await waitFor(() => expect(within(selected).queryByText('Objective Player')).not.toBeInTheDocument());
+  expect(within(selected).getByText('Win rate').nextElementSibling).toHaveTextContent('37.5%');
+});
