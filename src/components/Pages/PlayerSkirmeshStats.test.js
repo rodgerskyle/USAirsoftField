@@ -400,6 +400,74 @@ describe('Skirmesh totals synchronization', () => {
   beforeEach(() => { jest.useFakeTimers(); });
   afterEach(() => { jest.restoreAllMocks(); jest.useRealTimers(); });
 
+  test('warns only the linked owner about a lower game count and keeps the synced totals unchanged', async () => {
+    const reduced = { ...current, previousGamesPlayed: 13, player: { ...current.player, gamesPlayed: 7 } };
+    const desk = ownerDesk([response(reduced), response(reduced)], response(ready));
+    await advance(0);
+    const totals = screen.getByLabelText('Synced Skirmesh games');
+    expect(totals).toHaveTextContent('Skirmesh points208Games played7');
+    const notice = screen.getByText(/A previous sync showed/);
+    expect(totals.nextElementSibling).toBe(notice);
+    expect(notice).toHaveAttribute('role', 'status');
+    expect(notice).toHaveTextContent('Skirmesh is showing 7 games. A previous sync showed 13 for this link. Check your lifetime stats before relying on these totals.');
+    expect(screen.getByRole('link', { name: 'View lifetime stats on Skirmesh' })).toBeVisible();
+    fireEvent(window, new Event('offline'));
+    fireEvent(window, new Event('online'));
+    expect(screen.queryByText(/A previous sync showed/)).toBeNull();
+    click('Refresh totals');
+    await advance(0);
+    expect(screen.getByText(/A previous sync showed/)).toBeVisible();
+    desk.signOut();
+    expect(screen.queryByText(/A previous sync showed/)).toBeNull();
+    expect(screen.getByText('1,200')).toBeVisible();
+  });
+
+  test('ignores missing, invalid, equal and smaller prior counts, even after a points drop', async () => {
+    const counts = [undefined, null, 6, 4, -1, 8.5, '13', Number.MAX_SAFE_INTEGER + 1];
+    ownerDesk(counts.map((previousGamesPlayed, index) => response({
+      ...current, previousGamesPlayed, player: { ...current.player, points: 100 - index, previousGamesPlayed: 42 },
+    })));
+    for (let i = 0; i < counts.length; i++) {
+      if (i) click('Refresh totals');
+      await advance(0);
+      expect(screen.getByLabelText('Synced Skirmesh games')).toHaveTextContent('Skirmesh points' + (100 - i));
+      expect(screen.queryByText(/A previous sync showed/)).toBeNull();
+    }
+  });
+
+  test('hides history comparisons offline and on missing, delayed, invalid or stale syncs', async () => {
+    const online = jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const syncs = [current.sync, undefined, { stale: false, asOf: 'invalid' },
+      { ...current.sync, retryAfterSeconds: 30 }, saved.sync];
+    ownerDesk(syncs.map(sync => response({ ...current, sync, previousGamesPlayed: 13 })));
+    for (let i = 0; i < syncs.length; i++) {
+      if (i) click('Refresh totals');
+      await advance(0);
+      expect(screen.getByLabelText('Synced Skirmesh games')).toBeVisible();
+      expect(screen.queryByText(/A previous sync showed/)).toBeNull();
+      online.mockReturnValue(true);
+    }
+    expect(screen.getByText(/Showing saved totals/)).toBeVisible();
+  });
+
+  test('a comparison disappears when the count recovers or a refresh fails', async () => {
+    const reduced = { ...current, previousGamesPlayed: 13, player: { ...current.player, gamesPlayed: 1 } };
+    ownerDesk([response(reduced), response({ ...current, player: { ...current.player, gamesPlayed: 13 } }),
+      response(reduced), response(null, 503)]);
+    await advance(0);
+    expect(screen.getByText(/Skirmesh is showing 1 game\./)).toBeVisible();
+    click('Refresh totals');
+    await advance(0);
+    expect(screen.queryByText(/A previous sync showed/)).toBeNull();
+    click('Refresh totals');
+    await advance(0);
+    expect(screen.getByText(/A previous sync showed/)).toBeVisible();
+    click('Refresh totals');
+    await advance(0);
+    expect(screen.queryByText(/A previous sync showed/)).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent('Skirmesh is temporarily unavailable');
+  });
+
   test('waits without inventing a score, preserves saved totals during a read, then stops once fresh', async () => {
     let finish;
     const desk = ownerDesk([response(waiting), response(saved), new Promise(resolve => { finish = resolve; })]);
@@ -541,10 +609,11 @@ test('prefers explicit controls and deaths even when alternative counters are pr
 
 test('keeps partner-derived ratios and the lifetime link off public profiles', async () => {
   global.fetch.mockResolvedValue(response({
-    ...ready, stats: { gamesPlayed: 7, points: 50 }, actions: { 'CAPTURE COMPLETE': 4, CAPTURE: 5, RESPAWN: 23 },
+    ...ready, previousGamesPlayed: 13, stats: { gamesPlayed: 7, points: 50 }, actions: { 'CAPTURE COMPLETE': 4, CAPTURE: 5, RESPAWN: 23 },
   }));
   render(<PlayerSkirmeshStats playerId={firstId} />);
   await screen.findByLabelText('Verified USAW actions');
+  expect(screen.queryByText(/A previous sync showed/)).toBeNull();
   expect(screen.queryByRole('link', { name: 'View lifetime stats on Skirmesh' })).toBeNull();
   expect(screen.queryByText('Respawns per game')).toBeNull();
   expect(screen.queryByText('Completed captures / capture scans')).toBeNull();
