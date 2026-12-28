@@ -23,6 +23,7 @@ import BattleBadgeShowcase from './BattleBadgeShowcase';
 import PlayerPrestige, { PrestigeEmblem } from './PlayerPrestige';
 import PlayerMilestones from './PlayerMilestones';
 import PlayerGameHistory from './PlayerGameHistory';
+import PlayerRecordRates from './PlayerRecordRates';
 import PlayerSkirmeshStats from './PlayerSkirmeshStats';
 import './PlayerProfileView.css';
 
@@ -376,7 +377,6 @@ export default function PlayerProfileView({ firebase, user, playerId, account = 
   const completedPrestiges = prestige.record?.prestigeCount ?? 0;
   const wins = count(user.wins);
   const losses = count(user.losses);
-  const winRate = wins + losses > 0 ? Math.ceil(wins / (wins + losses) * 100) : 0;
   const rank = profileRank(points, prestige.record);
   const validPoints = (typeof user.points === 'number' || (typeof user.points === 'string' && user.points.trim() !== ''))
     && Number.isFinite(Number(user.points)) && Number(user.points) >= 0;
@@ -386,8 +386,6 @@ export default function PlayerProfileView({ firebase, user, playerId, account = 
     ['Points', points],
     ['Wins', wins],
     ['Losses', losses],
-    ['Win rate', `${winRate}%`],
-    ['Free games', count(user.freegames)],
   ];
   const title = account && !customName ? 'US Airsoft Field: Account' : `US Airsoft Field: ${displayName} Profile`;
 
@@ -497,6 +495,8 @@ export default function PlayerProfileView({ firebase, user, playerId, account = 
                     <dd>{typeof value === 'number' ? numberFormat.format(value) : value}</dd>
                   </div>
                 ))}
+                <PlayerRecordRates wins={wins} losses={losses} />
+                <div><dt>Free games</dt><dd>{numberFormat.format(count(user.freegames))}</dd></div>
                 {badgeEligible && <KnifeKillStat key={playerId} playerId={playerId} />}
               </dl>
             </section>

@@ -157,3 +157,11 @@ test('rank bar reports unavailable rank data instead of showing an invented prom
   expect(await screen.findByText('Rank progress is temporarily unavailable.')).toBeVisible();
   expect(screen.queryByRole('progressbar', { name: 'Rank progress' })).toBeNull();
 });
+
+test('public profile separates wins per game from wins per loss without showing any staff tag', async () => {
+  global.fetch = profileFetch(() => respond(record(0, 0)));
+  renderProfile({ ...player, objectivePlayer: true }, false);
+  expect((await screen.findByText('Win rate')).nextElementSibling).toHaveTextContent('69.2%');
+  expect(screen.getByText('W/L ratio').nextElementSibling).toHaveTextContent('2.25');
+  expect(screen.queryByText('Objective Player')).toBeNull();
+});

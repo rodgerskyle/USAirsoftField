@@ -10,6 +10,7 @@ import { teamPagePath, usePlayerTeam } from '../constants/teamDirectory';
 import rankImages from '../constants/rankimgs';
 import rankNames from '../constants/ranks';
 import { PrestigeEmblem } from './PlayerPrestige';
+import PlayerRecordRates from './PlayerRecordRates';
 import MyGameDay from './MyGameDay';
 import PlayerMissions from './PlayerMissions';
 import PlayerBattleReports from './PlayerBattleReports';
@@ -116,8 +117,6 @@ function PlayerCard({ account, auth }) {
   const { team } = usePlayerTeam(record ? account.uid : null, record?.team);
   const displayName = account.displayName || record?.username || record?.name || account.fallbackName || 'USAW player';
   const rank = record ? profileRank(record.points, prestige) : 0;
-  const winRate = record && record.wins + record.losses > 0
-    ? Math.ceil(record.wins / (record.wins + record.losses) * 100) : 0;
 
   return (
     <section className="ph-account ph-player-card" aria-labelledby="player-account-heading">
@@ -142,7 +141,7 @@ function PlayerCard({ account, auth }) {
             <div><dt>Points</dt><dd>{numberFormat.format(record.points)}</dd></div>
             <div className="ph-player-wins"><dt>Wins</dt><dd>{numberFormat.format(record.wins)}</dd></div>
             <div className="ph-player-losses"><dt>Losses</dt><dd>{numberFormat.format(record.losses)}</dd></div>
-            <div><dt>Win rate</dt><dd>{winRate}%</dd></div>
+            <PlayerRecordRates wins={record.wins} losses={record.losses} />
           </dl>
           {(team || record.renewal) && (
             <dl className="ph-player-meta">

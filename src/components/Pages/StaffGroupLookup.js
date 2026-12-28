@@ -8,6 +8,7 @@ import { groupExperienceLabels } from '../constants/groupExperience';
 import { recommendGroupPlacement, placementReasonLabels, projectedTeamCounts } from '../constants/game-day-balance';
 import { groupPlacementIsCurrent } from '../constants/group-placement-state';
 import { PartyReadinessSummary, PartyEntryReadiness } from './PartyReadiness';
+import ObjectivePlayerTag from './ObjectivePlayerTag';
 import WaiverStatus from './WaiverStatus';
 import { groupWristbandPreferenceLabel } from './skirmesh-wristbands';
 import PartyArrivalQueue from './PartyArrivalQueue';
@@ -359,6 +360,7 @@ export default function StaffGroupLookup({ request, onSelect, onAssigned, onBoar
               }} /> Here now<span className="visually-hidden"> · {playerName}</span>
             </label>}
             </div>
+            {current && !position?.otherGroup && <ObjectivePlayerTag player={position} />}
             <small className="party-guest-state" data-kind={position ? state.kind : undefined}>
               {(groupExperienceLabels[experience] || groupExperienceLabels.unrated) + (position ? ' · ' + state.label : '')}
             </small>

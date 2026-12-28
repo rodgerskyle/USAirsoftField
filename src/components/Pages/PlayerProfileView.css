@@ -382,7 +382,7 @@
 
 .player-profile__stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(85px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.25rem), 1fr));
   gap: 8px;
   margin: 15px 0 0;
 }
@@ -408,6 +408,11 @@
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
   overflow-wrap: anywhere;
+}
+
+.player-profile__stats .player-record-unbeaten {
+  font-size: .82rem;
+  line-height: 1.5;
 }
 
 .player-profile__rank-ends {

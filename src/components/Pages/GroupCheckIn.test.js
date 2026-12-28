@@ -652,3 +652,17 @@ test('a paused party guest has a personal website waiver QR and resumes on the s
   expect(screen.getByRole('checkbox',{name:/Here now · Morgan Park/})).not.toBeChecked();
   expect(screen.getByRole('button',{name:'Check in 1 ready to Camo'})).toBeEnabled();
 });
+
+test('the staff group preview tags only confirmed members from the current assignment snapshot', async () => {
+  const positions = [
+    { entryId: 'owner-entry', memberId: 'RegisteredMember1', waiverStatus: 'signed', objectivePlayer: true },
+    { entryId: 'guest-entry', playerId: 'guest:walkon', memberId: null, waiverStatus: 'signed', objectivePlayer: true },
+  ];
+  const request = jest.fn().mockResolvedValueOnce({ groups: [group], totalPages: 1 })
+    .mockResolvedValueOnce({ group, today: group.date }).mockResolvedValueOnce(boardFor('first', positions));
+  const view = render(<StaffGroupLookup request={request} rosterVersion="roster-one" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Show today’s groups' }));
+  expect((await screen.findByText('Objective Player')).closest('li')).toHaveTextContent('Owner');
+  view.rerender(<StaffGroupLookup request={request} rosterVersion="roster-two" />);
+  expect(screen.queryByText('Objective Player')).toBeNull();
+});
