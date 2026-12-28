@@ -97,6 +97,38 @@
 .admin-checkin__explanation summary { cursor: pointer; font-weight: 700; }
 .admin-checkin__explanation p { max-width: 76ch; margin: .45rem 0 0; }
 
+.admin-checkin__swaps ol {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: .75rem;
+  margin: .75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.admin-checkin__swaps li {
+  min-width: 0;
+  padding: .75rem;
+  border: 1px solid var(--usaw-line, #ccd6e1);
+  border-radius: .6rem;
+  background: var(--usaw-surface, #fff);
+  overflow-wrap: anywhere;
+  font-size: .9rem;
+}
+.admin-checkin__swaps h3 { margin: 0 0 .4rem; font-size: 1rem; }
+.admin-checkin__swaps table { width: 100%; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.admin-checkin__swaps caption {
+  caption-side: top;
+  color: var(--usaw-muted, #48566a);
+  padding: .65rem 0 .2rem;
+}
+.admin-checkin__swaps :is(th, td) {
+  padding: .3rem .2rem;
+  text-align: right;
+  border-bottom: 1px solid var(--usaw-line, #ccd6e1);
+}
+.admin-checkin__swaps th:first-child { text-align: left; }
+.admin-checkin__swaps th[scope="col"] { vertical-align: bottom; line-height: 1.25; }
+
 .admin-checkin__form {
   display: flex;
   flex-wrap: wrap;
