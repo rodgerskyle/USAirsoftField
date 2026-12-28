@@ -2,6 +2,7 @@ import React from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { runTransaction } from 'firebase/database';
 import CreateRentalForm, {nextHostedSlot} from './CreateRentalForm';
+import LatePartyGear from './LatePartyGear';
 import { hostedRentalsEnabled } from './RentalCardEntry';
 import { requestStaffFieldTool } from '../../constants/fieldStaffApi';
 import { partyBookingKey } from '../../constants/partyBookingKey';
@@ -23,7 +24,13 @@ jest.mock('./GroupRentalPicker', () => ({ onAdd }) => {
         { id: 'member-entry', playerId: 'memberABC123', displayName: 'Fox' },
         { id: 'guest-entry', displayName: 'Fox' },
     ];
-    return <button type="button" onClick={() => onAdd(source, rows)}>Import reviewed members</button>;
+    return <>
+        <button type="button" onClick={() => onAdd(source, rows)}>Import reviewed members</button>
+        <button type="button" onClick={() => onAdd(source, [
+            {...rows[0], rentalIntent: 'requested', rentalPackage: 'standard'},
+            {...rows[1], rentalIntent: 'requested', requestedGear: 'Own vest'},
+        ])}>Import mixed requests</button>
+    </>;
 });
 
 const equipment = { id: 'mask', value: 'mask', label: 'Mask', stock: 0, max: 6, cost: 5 };
@@ -183,6 +190,91 @@ test('staff can exclude a non-renter without losing the other player or changing
 
 
 const walkOn = { playerId: 'guest:' + 'a'.repeat(64), date: '2026-11-22', displayName: 'Riley West' };
+const packagePlayer = {...walkOn, rentalPackage: 'standard'};
+const packageCatalog = ['M4 Rental w/ battery', 'Condor Vest', 'Full Face Mask', 'M4 Magazine']
+    .map((label, i) => ({ ...equipment, label, value: 'option' + i, id: 'gear' + i }));
+
+test('a package request prefills only the three numbered items, leaving receipt and hold review intact', async () => {
+    const { data } = fixture({ catalog: packageCatalog, walkOn: packagePlayer, verifyWalkOn: async () => packagePlayer });
+    expect(screen.getByText(/vest with 2 magazines and a loader/)).toBeVisible();
+    expect(screen.getByRole('checkbox', {name: /M4 Magazine/})).not.toBeChecked();
+    expect(screen.getByRole('checkbox', {name: /deposit hold/i})).toBeDisabled();
+    expect(runTransaction).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', {name: 'Create Rental ($15.00)'}));
+    await screen.findByText('Saved · pickup pending');
+    expect(data().group[0].complete).toBe(false);
+    expect(data().group[0].participants[0].requestedItems).toEqual(packageCatalog.slice(0,3)
+        .map(({value}) => ({value, quantity: 1})));
+    expect(Object.values(data().options).map(option => option.stock)).toEqual([1, 1, 1, 0]);
+});
+
+test('a withdrawn package request is caught before reservation', async () => {
+    fixture({ catalog: packageCatalog, walkOn: packagePlayer, verifyWalkOn: async () => walkOn });
+    fireEvent.click(screen.getByRole('button', {name: /Create Rental/}));
+    expect(await screen.findByText(/package request changed/i)).toBeVisible();
+    expect(runTransaction).not.toHaveBeenCalled();
+});
+
+test('waits for a complete, unambiguous package and keeps manual edits when inventory refreshes', () => {
+    const view = (rentalOptions, catalogPending = false, checkedInPlayer = packagePlayer) =>
+        <CreateRentalForm checkedInPlayer={checkedInPlayer} canImportGroup uid="staff"
+            rentalOptions={rentalOptions} rentalForms={[]} catalogPending={catalogPending} />;
+    const {rerender} = render(view([], true));
+    const checked = () => screen.getAllByRole('checkbox').filter(input => input.checked);
+    rerender(view(packageCatalog, false, walkOn));
+    expect(checked()).toHaveLength(0);
+    rerender(view([...packageCatalog, equipment]));
+    expect(checked()).toHaveLength(0);
+    rerender(view([{...packageCatalog[0], stock: 6}, ...packageCatalog.slice(1)]));
+    expect(screen.getByText(/full package is unavailable/)).toBeVisible();
+    expect(checked()).toHaveLength(0);
+    rerender(view(packageCatalog));
+    expect(checked()).toHaveLength(3);
+    fireEvent.click(screen.getByRole('checkbox', {name: /Condor Vest/}));
+    rerender(view([...packageCatalog]));
+    expect(checked()).toHaveLength(2);
+    expect(screen.getByRole('checkbox', {name: /Condor Vest/})).not.toBeChecked();
+    checked().forEach(input => fireEvent.click(input));
+    rerender(view([...packageCatalog]));
+    expect(checked()).toHaveLength(0);
+    expect(runTransaction).not.toHaveBeenCalled();
+});
+
+test('mixed arrivals assign the package by entry ID, never another player with the same name', async () => {
+    const { data } = fixture({catalog: packageCatalog});
+    fireEvent.click(screen.getByRole('button', {name: 'Party or group'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Import mixed requests'}));
+    expect(screen.getByText('Own vest')).toBeVisible();
+    const include = screen.getByRole('checkbox', {name: 'Include renter 1'});
+    fireEvent.click(include);
+    expect(screen.getByRole('button', {name: /Create Rental/})).toBeDisabled();
+    fireEvent.click(include);
+    fireEvent.click(screen.getByRole('button', {name: 'Create Rental ($15.00)'}));
+    await screen.findByText('Saved · pickup pending');
+    const [member, guest] = data().group[0].participants;
+    expect(member.groupEntryId).toBe('member-entry');
+    expect(member.requestedItems).toHaveLength(3);
+    expect(guest.groupEntryId).toBe('guest-entry');
+    expect(guest.requestedItems).toEqual([]);
+});
+
+test('late arrivals use available party inventory and keep manual changes before assignment', async () => {
+    const player = {...packagePlayer, requestedGear: 'Small mask'};
+    const view = rentalOptions => <LatePartyGear form={{name:'Party'}} player={player} rentalForms={[]}
+        rentalOptions={rentalOptions} onVerifyAdmission={async () => walkOn} />;
+    const {rerender} = render(view([{...packageCatalog[0], stock: 6}, ...packageCatalog.slice(1)]));
+    const checked = () => screen.getAllByRole('checkbox').filter(input => input.checked);
+    expect(checked()).toHaveLength(0);
+    rerender(view(packageCatalog));
+    expect(screen.getByText(/Small mask/)).toBeVisible();
+    expect(checked()).toHaveLength(3);
+    fireEvent.click(screen.getByRole('checkbox', {name: 'Full Face Mask'}));
+    rerender(view([...packageCatalog]));
+    expect(checked()).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', {name: 'Assign to Riley West'}));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/package request changed/i);
+    expect(runTransaction).not.toHaveBeenCalled();
+});
 
 test('prefills the walk-on and preserves edits and stock when check-in reverification needs a retry', async () => {
     const verifyWalkOn = jest.fn().mockRejectedValueOnce(new Error('Check-in lookup is offline.')).mockResolvedValue(walkOn);

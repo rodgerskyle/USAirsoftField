@@ -7,11 +7,12 @@ import { searchRentalWaivers } from './utils/rentalWaiverProof';
 import { isCheckInRenter } from './utils/checkInRenter';
 import { isCardCleanupStarted } from './utils/rentalHold';
 import { rentalRows } from './utils/openRental';
+import { packageContents, standardItems } from './StandardPackage';
 import './RentalAssignment.css';
 
 export default function LatePartyGear({firebase, uid, form, player, rentalForms, rentalOptions, birthdayHolds,
     disabled, onVerifyAdmission, onAssigned, onCancel}) {
-    const [choices, setChoices] = useState([]);
+    const [edits, setEdits] = useState(null);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState('');
     const busy = useRef(false);
@@ -22,16 +23,18 @@ export default function LatePartyGear({firebase, uid, form, player, rentalForms,
     }, []);
     const party = form.checkInGroup?.name || form.name;
     const options = latePartyGearOptions({group: rentalForms, options: rentalOptions, birthdayHolds}, form, player);
+    const packaged = player.rentalPackage === 'standard';
+    const items = packaged && !disabled ? standardItems(options) : [];
+    const choices = edits ?? (items.every(item => item.quantity >= 1)
+        ? items.map(item => ({ ...item, quantity: 1 })) : []);
     const unavailable = choices.some(choice =>
         choice.quantity > (options.find(option => option.value === choice.value)?.quantity || 0));
     const canSave = choices.length > 0 && !unavailable && !saving && !disabled;
 
     function choose(option, quantity) {
         setError('');
-        setChoices(current => {
-            const others = current.filter(choice => choice.value !== option.value);
-            return quantity ? [...others, {value: option.value, label: option.label, quantity}] : others;
-        });
+        const others = choices.filter(choice => choice.value !== option.value);
+        setEdits(quantity ? [...others, {value: option.value, label: option.label, quantity}] : others);
     }
 
     async function assign(event) {
@@ -45,6 +48,9 @@ export default function LatePartyGear({firebase, uid, form, player, rentalForms,
         try {
             const verified = await onVerifyAdmission();
             if (!mounted.current) return;
+            if (packaged && verified.rentalPackage !== 'standard') {
+                throw new Error('The package request changed. Reopen this player from rental pickup.');
+            }
             await assignLatePartyRental({
                 firebase, uid, form, player: verified, birthdayHolds,
                 selections: choices.map(({value, quantity}) => ({value, quantity})),
@@ -61,7 +67,10 @@ export default function LatePartyGear({firebase, uid, form, player, rentalForms,
     return <form className="ra-card" aria-label={'Assign party gear to ' + player.displayName} onSubmit={assign}>
         <h4>Gear for {player.displayName}</h4>
         <p>{party}</p>
+        {packaged && <p>Standard package requested · {packageContents}.</p>}
         {player.requestedGear && <p>Requested gear · {player.requestedGear}</p>}
+        {packaged && !disabled && !edits && !choices.length &&
+            <p role="status">The full package is unavailable. Review the inventory and choose gear manually.</p>}
         <fieldset disabled={saving || disabled}>
             {options.map(option => {
                 const count = choices.find(choice => choice.value === option.value)?.quantity || 0;
@@ -83,7 +92,7 @@ export default function LatePartyGear({firebase, uid, form, player, rentalForms,
         </fieldset>
         {!disabled && !options.some(option => option.quantity > 0) && <p role="status">No gear is available for this arrival.</p>}
         {unavailable && <p role="alert">Availability changed. <button type="button" disabled={saving}
-            onClick={() => setChoices([])}>Clear choices</button> to select the available gear.</p>}
+            onClick={() => setEdits([])}>Clear choices</button> to select the available gear.</p>}
         {error && <p role="alert">{error}</p>}
         <div className="rental-pickup__actions">
             <button className="btn btn-primary" type="submit" disabled={!canSave}>{saving ? 'Assigning gear…' : 'Assign to ' + player.displayName}</button>
