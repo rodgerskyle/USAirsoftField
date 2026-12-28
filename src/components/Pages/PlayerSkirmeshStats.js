@@ -282,7 +282,23 @@ function PendingCareer({ personal = false }) {
   </div>;
 }
 
-function PersonalTotals({ player, auth, playerId }) {
+function GameCountNotice({ current, previous }) {
+  const [offline, setOffline] = useState(() => navigator.onLine === false);
+  useEffect(() => {
+    // Once disconnected, wait for a fresh read before comparing counts again.
+    const hide = () => setOffline(true);
+    window.addEventListener('offline', hide);
+    return () => window.removeEventListener('offline', hide);
+  }, []);
+  if (offline) return null;
+  return <p className="player-profile__muted" role="status">
+    Skirmesh is showing {numberFormat.format(current)} {current === 1 ? 'game' : 'games'}.
+    {' '}A previous sync showed {numberFormat.format(previous)} for this link.
+    {' '}Check your lifetime stats before relying on these totals.
+  </p>;
+}
+
+function PersonalTotals({ player, auth, playerId, previousGamesPlayed }) {
   return <>
     <Callsign identity={player} />
     <p className="player-profile__muted">Private · Synced Skirmesh games
@@ -294,6 +310,8 @@ function PersonalTotals({ player, auth, playerId }) {
       <div><dt>Skirmesh points</dt><dd>{numberFormat.format(player.points)}</dd></div>
       <div><dt>Games played</dt><dd>{numberFormat.format(player.gamesPlayed)}</dd></div>
     </dl>
+    {counted(previousGamesPlayed) && previousGamesPlayed > player.gamesPlayed &&
+      <GameCountNotice current={player.gamesPlayed} previous={previousGamesPlayed} />}
     <p className="player-profile__muted">Earlier games may be missing. Reviewed USAW reports are shown separately.</p>
     <a className="player-profile__link" href={'https://play.skirmesh.net/secure/dashboard?viewForUser=' + encodeURIComponent(player.callSign)}
       target="_blank" rel="noopener noreferrer">View lifetime stats on Skirmesh</a>
@@ -388,6 +406,8 @@ function SkirmeshAccountLink({ auth, playerId, startSetup, hasFieldResults }) {
   const setup = record?.status === 'unconfigured';
   const review = ['reconfirm', 'not_found'].includes(record?.status);
   const linked = record?.status === 'linked';
+  const fresh = !busy && !error && record?.sync?.stale === false && typeof record.sync.asOf === 'string' &&
+    Number.isFinite(Date.parse(record.sync.asOf)) && !record.sync.retryAfterSeconds;
   const waiting = record?.status === 'unavailable' && Boolean(record.sync?.retryAfterSeconds);
   const { automatic, retry } = useSkirmeshRetry(
     waiting || (linked && record.sync?.stale) ? record.sync : null,
@@ -406,7 +426,8 @@ function SkirmeshAccountLink({ auth, playerId, startSetup, hasFieldResults }) {
       </h3>}
       {stage !== 'player-required' && <p className="player-profile__muted">Only you see your synced totals here. The check-in desk sees your link status. Saving a callsign won’t change USAW scores.</p>}
       {signedIn && record?.status === 'unlinked' && !stage && !hasFieldResults && <PendingCareer personal />}
-      {signedIn && linked && !stage && <PersonalTotals key={record.revision} player={record.player} auth={auth} playerId={playerId} />}
+      {signedIn && linked && !stage && <PersonalTotals key={record.revision} player={record.player} auth={auth} playerId={playerId}
+        previousGamesPlayed={fresh ? record.previousGamesPlayed : undefined} />}
       {signedIn && !stage && (linked || waiting) && (
         record.sync ? <SkirmeshSync sync={record.sync} automatic={automatic} busy={busy} pending={waiting}
           label="totals" className="player-profile__muted" /> :
