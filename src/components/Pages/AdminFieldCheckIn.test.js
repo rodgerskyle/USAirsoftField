@@ -6,6 +6,8 @@ import { StaffCardScanner } from './StaffCardScanner';
 jest.mock('./StaffCardScanner', () => ({ StaffCardScanner: jest.fn() }));
 jest.mock('./MemberWaiverSync', () => () => null);
 jest.mock('./DeskWaiting', () => () => null);
+// Keep the independent 1.5s arrival poll from consuming the desk's scripted responses.
+jest.mock('./PartyArrivalQueue', () => () => null);
 
 beforeEach(() => { StaffCardScanner.mockReturnValue(null); });
 
@@ -537,12 +539,12 @@ test('edits a checked-in walk-on in place and starts the next player without lea
   expect(screen.queryByRole('region', { name:'River Fox' })).toBeNull();
 });
 
-test('opens rental paperwork only after the server confirms a signed walk-on check-in', async () => {
+test('queues a standard package only after a signed walk-on check-in and stays at the desk', async () => {
   const saved = { ...guest, playerId: 'guest:' + 'ab'.repeat(32), side: 'solid', revision: 1 };
   const request = jest.fn().mockResolvedValueOnce(versionedRoster)
     .mockResolvedValueOnce({ ...versionedRoster, player: guest })
     .mockRejectedValueOnce(new Error('Check-in interrupted'))
-    .mockResolvedValueOnce({ ...versionedRoster, player: saved, players: [saved], outcome: 'checked-in' });
+    .mockResolvedValueOnce({ ...versionedRoster, player: saved, players: [saved], outcome: 'checked-in', rentalPackage: 'standard' });
   const original = Object.getOwnPropertyDescriptor(window, 'location');
   const assign = jest.fn();
   Object.defineProperty(window, 'location', { configurable: true, value: { ...window.location, assign } });
@@ -553,18 +555,26 @@ test('opens rental paperwork only after the server confirms a signed walk-on che
     expect(screen.getByRole('textbox', { name: 'Player name or callsign' })).toHaveFocus();
     fireEvent.change(screen.getByLabelText('Player name or callsign'), { target: { value: guest.displayName } });
     fireEvent.click(screen.getByRole('button', { name: 'Continue with rental' }));
-    expect(await screen.findByLabelText('Open rental form after check-in')).toBeChecked();
-    const submit = screen.getByRole('button', { name: 'Check in as Solid & open rental' });
+    const rental = within(await screen.findByRole('group', { name: 'Rental package?' }));
+    expect(rental.getByRole('radio', { name: 'Yes' })).toBeChecked();
+    expect(rental.getByText(/Rental gun, vest with 2 magazines and a loader, and mask/)).toBeVisible();
+    const submit = screen.getByRole('button', { name: 'Check in as Solid' });
     fireEvent.click(submit);
     await screen.findByText('Check-in interrupted');
+    expect(screen.queryByText(/sent to Rental Pick Up/)).toBeNull();
+    expect(rental.getByRole('radio', { name: 'Yes' })).toBeChecked();
     expect(assign).not.toHaveBeenCalled();
     fireEvent.click(submit);
     const link = await screen.findByRole('link', { name: 'Open rental form' });
     const destination = '/admin/rentalform?view=new&walkOn=' + encodeURIComponent(saved.playerId) + '&date=' + date;
     expect(link).toHaveAttribute('href', destination);
-    expect(assign).toHaveBeenCalledTimes(1);
-    expect(assign).toHaveBeenCalledWith(destination);
-    expect(request.mock.calls[3][1].body).toMatchObject({ action: 'guestCheckIn', side: 'solid' });
+    expect(assign).not.toHaveBeenCalled();
+    expect(screen.getByText(/Package sent to Rental Pick Up/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Check in next player' })).toBeVisible();
+    expect(screen.queryByRole('group', { name: 'Rental package?' })).toBeNull();
+    expect(request.mock.calls[3][1].body).toMatchObject({
+      action: 'guestCheckIn', side: 'solid', needsRental: true, rentalPackage: 'standard',
+    });
   } finally {
     Object.defineProperty(window, 'location', original);
   }
@@ -616,11 +626,11 @@ test.each(['wrong day','wrong player'])('rejects a returned player for the %s', 
   } finally { window.history.replaceState(null, '', '/'); }
 });
 
-test('a scanned member carries directly into rentals after a confirmed assignment', async () => {
+test('a scanned member sends a package to pickup and leaves the desk ready for another card', async () => {
   const saved = { ...checkedInPlayer, waiverStatus:'signed' };
   const request = jest.fn().mockResolvedValueOnce(versionedRoster)
     .mockResolvedValueOnce({ ...versionedRoster, player: { ...saved, side:null } })
-    .mockResolvedValueOnce({ ...versionedRoster, player:saved, outcome:'checked-in' });
+    .mockResolvedValueOnce({ ...versionedRoster, player:saved, outcome:'checked-in', rentalPackage:'standard' });
   const original = Object.getOwnPropertyDescriptor(window, 'location');
   const assign = jest.fn();
   Object.defineProperty(window, 'location', {configurable:true,value:{ ...window.location,assign }});
@@ -628,13 +638,44 @@ test('a scanned member carries directly into rentals after a confirmed assignmen
     render(<AdminFieldCheckIn request={request} />);
     await screen.findByText('2 checked in');
     act(() => StaffCardScanner.mock.calls.at(-1)[0].onScan({playerId:saved.playerId}));
-    const choice = await screen.findByLabelText('Open rental form after check-in');
+    expect(await screen.findByRole('radio', {name: 'No'})).toBeChecked();
+    const choice = screen.getByRole('radio', {name: 'Yes'});
     fireEvent.click(choice);
-    fireEvent.click(screen.getByRole('button',{name:'Check in as Yellow / Camo & open rental'}));
-    await screen.findByText('Registered Member checked in as Camo.');
-    expect(assign).toHaveBeenCalledWith('/admin/rentalform?view=new&member=' + saved.playerId + '&date=' + date);
+    fireEvent.click(screen.getByRole('button',{name:'Check in as Yellow / Camo'}));
+    expect(await screen.findByText(/Package sent to Rental Pick Up.*Ready for the next card/)).toBeVisible();
+    expect(screen.queryByText(/Barracks for briefing/)).toBeNull();
+    expect(assign).not.toHaveBeenCalled();
+    expect(request.mock.calls[2][1].body).toMatchObject({ rapid: true, needsRental: true, rentalPackage: 'standard' });
     expect(request.mock.calls.map(([,opts])=>opts.body?.action)).toEqual([undefined,'lookup','checkIn']);
   } finally { Object.defineProperty(window, 'location', original); }
+});
+
+test.each(['checked-in','already-checked-in'])('does not claim an unconfirmed package on %s', async outcome => {
+  const saved = { ...guest, side: 'camo', revision: 1 };
+  const request = jest.fn().mockResolvedValueOnce(versionedRoster)
+    .mockResolvedValueOnce({ ...versionedRoster, player: guest })
+    .mockResolvedValueOnce({ ...versionedRoster, player: saved, outcome });
+  await previewWalkOn(request, true);
+  clickButton('Check in as Camo');
+  expect(await screen.findByText(/Package unconfirmed/)).toBeVisible();
+  expect(screen.queryByText(/sent to Rental Pick Up|Barracks for briefing/)).toBeNull();
+});
+
+test('No preserves party gear and never upgrades the request to a package', async () => {
+  const saved = { ...guest, side: 'solid', revision: 1 };
+  const request = jest.fn().mockResolvedValueOnce(versionedRoster)
+    .mockResolvedValueOnce({ ...versionedRoster, player: { ...guest, rentalIntent: 'requested' } })
+    .mockResolvedValueOnce({ ...versionedRoster, player: saved, outcome: 'checked-in' });
+  await previewWalkOn(request);
+  expect(screen.getByRole('radio', { name: 'No' })).toBeChecked();
+  expect(screen.getByText(/Gear requested on the party checklist/)).toBeVisible();
+  fireEvent.click(screen.getByRole('radio', { name: 'Yes' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'No' }));
+  clickButton('Check in as Solid');
+  await screen.findByText('Field Guest checked in as Solid.');
+  expect(request.mock.calls[2][1].body).not.toHaveProperty('rentalPackage');
+  expect(request.mock.calls[2][1].body).not.toHaveProperty('needsRental');
+  expect(screen.queryByText(/sent to Rental Pick Up|Barracks for briefing/)).toBeNull();
 });
 
 test('browser Back from renewal rechecks the selected member before resuming', async () => {
@@ -812,7 +853,7 @@ test('a possible member blocks both sides and can be reviewed with the signed wa
   expect(screen.getByRole('button', { name: /Check in as Solid/ })).toBeDisabled();
   clickButton('Review member · Scout');
   await screen.findByText('Membership active');
-  expect(screen.getByLabelText('Open rental form after check-in')).toBeChecked();
+  expect(screen.getByRole('radio', { name: 'Yes' })).toBeChecked();
   expect(request.mock.calls[2][1].body).toEqual({
     action: 'lookup', includeBalance: true, playerId: checkedInPlayer.playerId, waiverRef: 'signed-ref',
   });

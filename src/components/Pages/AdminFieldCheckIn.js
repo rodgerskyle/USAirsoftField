@@ -422,19 +422,29 @@ function SelectedPlayer({ player, date, suggestion, projectedCounts, working, re
           ? `Suggested side · ${sides[suggestion.side]} · ${placementReasonLabels[suggestion.reason]}` : 'Staff can choose either side.'}
         {projectedCounts && <small className="admin-checkin__projection">After check-in · Camo {projectedCounts.camo} · Solid {projectedCounts.solid}</small>}
       </p>}
-      {membershipStatus !== 'active' && <p className="admin-checkin__hint">Confirm admission at the desk. Check-in records attendance and team assignment only.</p>}
+      {membershipStatus !== 'active' && <p className="admin-checkin__hint">Confirm admission at the desk. Check-in does not take payment.</p>}
       {renewLink && !working && <p><a className="btn btn-outline-primary" href={renewLink}>Renew this membership</a></p>}
-      {!side && <label className="admin-checkin__rental-option">
-        <input type="checkbox" checked={rentalRequested} disabled={working} onChange={event => onRentalChange(event.target.checked)} />
-        Open rental form after check-in
-      </label>}
+      {!side && <fieldset className="admin-checkin__package" aria-describedby="admin-checkin-package-contents">
+        <legend>Rental package?</legend>
+        <p id="admin-checkin-package-contents">Rental gun, vest with 2 magazines and a loader, and mask.</p>
+        <div>
+          {[true, false].map(yes => <label key={String(yes)}>
+            <input type="radio" name="check-in-package" value={yes ? 'standard' : 'none'} disabled={working}
+              checked={rentalRequested === yes} onChange={() => onRentalChange(yes)} />
+            <span>{yes ? 'Yes' : 'No'}</span>
+          </label>)}
+        </div>
+        {player.rentalIntent === 'requested' && <small>Gear requested on the party checklist. No keeps that request.</small>}
+        {player.rentalIntent === 'bringing' && <small>Party checklist says bringing own gear.</small>}
+        {rentalRequested && <small>Check-in sends the package to Rental Pick Up.</small>}
+      </fieldset>}
       {side && <p className="admin-checkin__destination">{deskSide(side)}{admissionTime(player.checkedInAt)}{nextStop && <> · Next stop · <strong>{nextStop}</strong></>}</p>}
       {side && wristbandAction}
       <div className="admin-checkin__buttons admin-checkin__decisions">
         <div className={side ? 'admin-checkin__move' : 'admin-checkin__team-actions'}>
           {choices.map(choice => (
           <button className={`btn btn-${side ? 'outline-primary' : 'primary'}`} type="button" data-team-choice={!side ? choice : undefined} key={choice} disabled={working || needsConfirmation || (!side && player.waiverStatus !== 'signed')} onClick={() => onAssign(choice)}>
-            {side ? (player.buddyName ? 'Move both buddies to ' : 'Move to ') : 'Check in as '}{rapid && !side ? deskSide(choice) : sides[choice]}{!side && rentalRequested ? ' & open rental' : ''}
+            {side ? (player.buddyName ? 'Move both buddies to ' : 'Move to ') : 'Check in as '}{rapid && !side ? deskSide(choice) : sides[choice]}
           </button>
           ))}
         </div>
@@ -883,7 +893,7 @@ export default function AdminFieldCheckIn({ request }) {
           method: 'POST', signal,
           body: {
             action, date, side,
-            ...(!player.side && rentalRequested && { needsRental: true }),
+            ...(!player.side && rentalRequested && { needsRental: true, rentalPackage: 'standard' }),
             ...(!player.side && arrival.current.holdId && { holdId: arrival.current.holdId }),
             ...(!player.side && arrival.current.rapid && player.membershipStatus === 'active' && { rapid: true }),
             ...(!player.side && player.waiverRef ? { waiverRef: player.waiverRef } : {}),
@@ -894,21 +904,20 @@ export default function AdminFieldCheckIn({ request }) {
           },
         });
         if (signal.aborted) return;
-        applyAssignment(data, player, !player.side && (rentalRequested ? 'Rental pickup' : 'Barracks for briefing'));
+        const requested = !player.side && rentalRequested;
+        const queued = requested && data.outcome === 'checked-in' && data.rentalPackage === 'standard';
+        const nextStop = player.side || data.outcome === 'already-checked-in' || (requested && !queued) ? null
+          : queued || player.rentalIntent === 'requested' ? 'Rental Pick Up' : 'Barracks for briefing';
+        const message = assignmentMessage(data) + (queued ? ' Package sent to Rental Pick Up.'
+          : requested ? ' Package unconfirmed. Check Rental Pick Up before issuing gear.' : '');
+        applyAssignment(data, player, nextStop);
         setCheckInRevision(value => value + 1);
-        setStatus(assignmentMessage(data));
-        if (!player.side && rentalRequested) {
-          const destination = savedRentalLink(data.player, data.date);
-          if (destination) {
-            window.location.assign(destination);
-            return;
-          }
-          setStatus(assignmentMessage(data) + ' Reopen this player to verify their waiver and start the rental.');
-        }
-        if (arrival.current.rapid && data.player?.side && !rentalRequested) {
+        setStatus(message);
+        if (arrival.current.rapid && data.player?.side) {
           nextPlayer();
           setRapidPlayer({ player: data.player, date: data.date, rosterVersion: data.rosterVersion });
-          setStatus(assignmentMessage(data) + ' ' + deskSide(data.player.side) + admissionTime(data.player.checkedInAt) + ' · Next stop · Barracks for briefing. Ready for the next card.');
+          setStatus(message + ' ' + deskSide(data.player.side) + admissionTime(data.player.checkedInAt)
+            + (nextStop && !requested ? ' · Next stop · ' + nextStop : '') + '. Ready for the next card.');
           return;
         }
         const input = player.membershipStatus === 'guest' ? guestInput.current : memberInput.current;
@@ -1263,7 +1272,8 @@ export default function AdminFieldCheckIn({ request }) {
               groupReview.finish(choice?.confirmed);
               if (choice?.playerId) lookup({ playerId: choice.playerId }, false, groupReview.date);
             }} />}
-          <StaffGroupLookup request={groupRequest} board={board} onSelect={lookup} disabled={working || Boolean(clearConfirmation || rosterEdit)}
+          {/* A party gear request can be for individual items. Only the desk chooses a full package. */}
+          <StaffGroupLookup request={groupRequest} board={board} onSelect={(input, guest, day) => lookup(input, guest, day)} disabled={working || Boolean(clearConfirmation || rosterEdit)}
             wristbandAction={wristbandAction}
             rosterVersion={board?.rosterVersion} checkInRevision={checkInRevision} onWorking={setGroupWorking}
             onBoardRead={acceptGroupBoard} onAssigned={result => {
