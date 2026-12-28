@@ -1,14 +1,19 @@
 // Keep this display-only calculation identical on both USAW clients.
-// These three examples describe ratios on the Skirmesh profile. They are not
-// unlock rules. Only a title explicitly supplied by Skirmesh can be earned.
+// Stats can be computed even when the partner omits the earned-title list.
+// Only a title explicitly supplied by Skirmesh is marked as earned.
 const format = new Intl.NumberFormat('en-US');
 const normalize = value => value.trim().toLowerCase().replace(/[\s_-]+/g, '');
 const isCount = count => Number.isSafeInteger(count) && count >= 0;
-const ratioCards = [
-  {name:'Assaulter', subtitle:'Capture to Control', icon:'crosshair'},
-  {name:'Deathwish', subtitle:'Deaths per game', icon:'skull'},
-  {name:'Nomad', subtitle:'Sites visited per game', icon:'compass'},
-];
+function metric(name, icon, subtitle, count, denominator, percent = false) {
+  const card = {name, icon, subtitle, value:null, ratio:null, bar:null};
+  if (!isCount(count) || !isCount(denominator) || !denominator) return card;
+  const fraction = count / denominator;
+  return {...card,
+    value:percent ? (100 * fraction).toFixed(1) + '%' : fraction.toFixed(1),
+    ratio:format.format(count) + ' / ' + format.format(denominator),
+    bar:Math.min(100, fraction * 100),
+  };
+}
 
 // Rename only the displayed category. Keep the original action identifiers
 // for stats, title calculations and sync, including separate check-in counters.
@@ -47,7 +52,8 @@ export function careerCards({titles, actions = [], gamesPlayed, stats = {}, priv
     const matches = actions.filter(([key]) => labels.includes(normalize(key)));
     // The catalog fills unused aliases with zero. Only one positive
     // counter can be selected safely. Never add two names together.
-    if (!matches.length || matches.some(([,n]) => !isCount(n))) return null;
+    if (!matches.length) return undefined;
+    if (matches.some(([,n]) => !isCount(n))) return null;
     const positive = matches.filter(([,n]) => n > 0);
     return positive.length > 1 ? null : positive[0]?.[1] ?? 0;
   };
@@ -58,35 +64,47 @@ export function careerCards({titles, actions = [], gamesPlayed, stats = {}, priv
   // Only the private export has this action catalog. Label its alternative
   // ratios literally, without treating a respawn as a verified death or
   // a capture scan as a verified control in a USAW field record.
-  const fromScans = privateTotals && controls == null;
-  const fromRespawns = privateTotals && deaths == null;
-  const pairs = [
-    fromScans ? [lookup('completedCaptures',['capturecomplete']), captures, 'Completed captures / capture scans'] : [captures, controls],
-    fromRespawns ? [lookup('respawns',['respawn','respawns']), games, 'Respawns per game'] : [deaths, games],
-    [lookup('sitesVisited',['visited','sitesvisited','sitevisited','visitsite','sitevisit','sitevisits']), games],
+  const fromScans = privateTotals && controls === undefined;
+  const fromRespawns = privateTotals && deaths === undefined;
+  const attempts = fromScans ? captures : controls;
+  const completed = fromScans ? lookup('completedCaptures',['capturecomplete']) : captures;
+  const losses = fromRespawns ? lookup('respawns',['respawn','respawns']) : deaths;
+  const survivals = lookup('survivals',['survival','survivals']);
+  const tasks = lookup('tasksCompleted',['taskcomplete','taskcompleted','taskscompleted','completedtasks']);
+  const missions = lookup('missionsStarted',['startedmission','missionstarted','missionsstarted','startedmissions']);
+  const survival = metric('Survivalist', 'shield', fromRespawns ? 'Survivals / respawns' : 'Survivals / deaths',
+    survivals, losses, true);
+  const quest = metric('Questmaster', 'tasks', 'Tasks per mission started', tasks, missions);
+  // Standalone tasks can be completed without starting a mission. Show
+  // the actual counts instead of dividing by zero or inventing a mission.
+  if (tasks > 0 && (missions === 0 || missions === undefined)) {
+    quest.subtitle = 'Tasks completed';
+    quest.value = format.format(tasks);
+    if (missions === 0) quest.ratio = '0 missions started';
+  }
+  if (survivals > 0 && (losses === 0 || losses === undefined)) {
+    survival.subtitle = 'Survivals';
+    survival.value = format.format(survivals);
+    if (losses === 0) survival.ratio = fromRespawns ? '0 respawns' : '0 deaths';
+  }
+  const known = [
+    metric('Assaulter', 'crosshair', fromScans ? 'Completed captures / capture scans' : 'Capture to Control',
+      completed > attempts ? null : completed, attempts, true),
+    survival,
+    metric('Deathwish', 'skull', fromRespawns ? 'Respawns per game' : 'Deaths per game', losses, games),
+    metric('Nomad', 'compass', 'Sites visited per game',
+      lookup('sitesVisited',['visited','sitesvisited','sitevisited','visitsite','sitevisit','sitevisits']), games),
+    quest,
   ];
-  const known = ratioCards.map((card, index) => {
-    const [count, denominator, subtitle] = pairs[index];
-    const percent = index === 0;
-    if (!isCount(count) || !isCount(denominator) || denominator === 0 || (percent && count > denominator)) {
-      return {...card, value:null, ratio:null, bar:null};
-    }
-    const fraction = count / denominator;
-    return {...card, ...(subtitle && {subtitle}),
-      value:percent ? (100 * fraction).toFixed(1) + '%' : fraction.toFixed(1),
-      ratio:format.format(count) + ' / ' + format.format(denominator),
-      // A per-game value may exceed one. The bar fills at one per game.
-      bar:Math.min(100, fraction * 100),
-    };
-  });
   const earned = new Map();
   if (Array.isArray(titles)) {
     for (const title of titles) {
       if (typeof title !== 'string' || !title.trim()) continue;
       const key = normalize(title);
+      if (earned.has(key)) continue;
       const card = known.find(item => normalize(item.name) === key);
       earned.set(key, {...(card || {icon:'star', subtitle:'', value:null, ratio:null, bar:null}),
-        name:title.trim(), earned:true});
+        name:card?.name ?? title.trim(), earned:true});
     }
   }
   return [...earned.values(), ...known.filter(card => !earned.has(normalize(card.name))).map(card => ({...card, earned:false}))];
