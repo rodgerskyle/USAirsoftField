@@ -945,12 +945,12 @@ const swapPlayer = (displayName, side, balanceScore, extra) => ({
   groupEntryId: null, objectivePlayer: side === 'camo', ...extra,
 });
 const swapBoard = {
-  date, rosterVersion: 'swap-day', counts: { camo: 4, solid: 3, total: 7 }, playingCounts: { camo: 3, solid: 3, total: 6 },
+  date, rosterVersion: 'swap-day', swapVersion: 'swap-one', swapLocked: false, counts: { camo: 4, solid: 3, total: 7 }, playingCounts: { camo: 3, solid: 3, total: 6 },
   balance: { camo: { strength: 580, objectivePlayers: 4 }, solid: { strength: 310, objectivePlayers: 0 } },
   playingBalance: { camo: { strength: 430, objectivePlayers: 3 }, solid: { strength: 310, objectivePlayers: 0 } },
   players: [
     swapPlayer('Falcon', 'camo', 155), swapPlayer('Robin', 'camo', 145), swapPlayer('Raven', 'camo', 130),
-    swapPlayer('Bear', 'solid', 95), swapPlayer('Wolf', 'solid', 105), swapPlayer('Fox', 'solid', 110),
+    swapPlayer('Bear', 'solid', 95, { revision: 7 }), swapPlayer('Wolf', 'solid', 105), swapPlayer('Fox', 'solid', 110),
     swapPlayer('Eagle', 'camo', 150, { sittingOut: true }),
   ],
 };
@@ -975,7 +975,7 @@ test('staff can review three independent swaps and active team totals without mo
   expect(first.getAllByRole('rowheader').map(cell => cell.textContent)).toEqual(['Camo', 'Solid']);
   expect(first.getAllByRole('cell').map(cell => cell.textContent)).toEqual(['430 → 370', '3 → 2', '310 → 370', '0 → 1']);
   expect(within(options[1]).getAllByRole('cell')[0]).toHaveTextContent(/^430 →/);
-  expect(preview.queryByRole('button')).toBeNull();
+  expect(preview.getAllByRole('button', { name: /Swap players/ })).toHaveLength(3);
   fireEvent.click(toggle);
   await waitFor(() => expect(preview.queryByText('Option 1')).toBeNull());
   expect(request).toHaveBeenCalledTimes(1);
@@ -1027,4 +1027,146 @@ test('swap guidance distinguishes an empty field, a partial roster and balanced 
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
   expect(await screen.findByText(/already even or within one/)).toBeVisible();
   expect(screen.queryByText('Option 1')).toBeNull();
+});
+
+const swapped = {
+  ...swapBoard, swapVersion: 'swap-two', outcome: 'swapped',
+  balance: { camo: { strength: 520, objectivePlayers: 3 }, solid: { strength: 370, objectivePlayers: 1 } },
+  playingBalance: { camo: { strength: 370, objectivePlayers: 2 }, solid: { strength: 370, objectivePlayers: 1 } },
+  players: swapBoard.players.map(player => {
+    if (player.displayName === 'Falcon') return { ...player, side: 'solid', revision: 2 };
+    if (player.displayName === 'Bear') return { ...player, side: 'camo', revision: 8 };
+    return player;
+  }),
+};
+
+async function openSwap(request) {
+  render(<AdminFieldCheckIn request={request} />);
+  await screen.findByText('7 checked in');
+  fireEvent.click(screen.getByText('Suggested swaps'));
+  return screen.findByRole('button', { name: 'Swap players · Falcon and Bear' });
+}
+
+test('swaps need explicit confirmation of the two named moves and cancel leaves the roster alone', async () => {
+  const request = jest.fn().mockResolvedValueOnce(swapBoard);
+  const button = await openSwap(request);
+  fireEvent.click(button);
+  const review = screen.getByRole('dialog', { name: 'Swap both players?' });
+  expect(review).toHaveTextContent('Falcon · Camo → Solid');
+  expect(review).toHaveTextContent('Bear · Solid → Camo');
+  fireEvent.click(within(review).getByRole('button', { name: 'Cancel' }));
+  expect(review).not.toBeInTheDocument();
+  expect(button).toBeEnabled();
+  fireEvent.click(button);
+  expect(screen.getByRole('dialog')).toBeVisible();
+  fireEvent.click(screen.getByText('Suggested swaps'));
+  await waitFor(() => expect(screen.queryByRole('dialog', { hidden:true })).toBeNull());
+  fireEvent.click(screen.getByText('Suggested swaps'));
+  expect(await screen.findByRole('button', { name: 'Swap players · Falcon and Bear' })).toBeEnabled();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+test('one confirmed swap updates both roster rows, the totals and suggestions and clears a stale selection', async () => {
+  let finish;
+  const request = jest.fn().mockResolvedValueOnce(swapBoard)
+    .mockResolvedValueOnce({ ...swapBoard, player: swapBoard.players[0] })
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await openSwap(request);
+  const roster = within(screen.getByRole('list', { name: 'Checked-in players' }));
+  fireEvent.click(roster.getByRole('button', { name: /^Falcon/ }));
+  await screen.findByRole('heading', { name: 'Falcon' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Swap players · Falcon and Bear' }));
+  expect(request).toHaveBeenCalledTimes(2);
+  const confirm = screen.getByRole('button', { name: 'Confirm swap' });
+  fireEvent.click(confirm);
+  fireEvent.click(confirm);
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(request.mock.calls[2][0]).toBe('/api/game-day-check-in');
+  expect(request.mock.calls[2][1].method).toBe('POST');
+  expect(request.mock.calls[2][1].body).toEqual({
+    action:'swapPlayers', date, rosterVersion:'swap-day', swapVersion:'swap-one', confirmed:true,
+    camoId:'FalconMember', camoRevision:1, solidId:'BearMember', solidRevision:7,
+  });
+  expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled();
+  expect(roster.getByRole('button', { name: /^Falcon/ })).toHaveTextContent('Camo');
+  await act(async () => { finish(swapped); });
+  expect(await screen.findByText('Falcon moved to Solid. Bear moved to Camo.')).toBeVisible();
+  expect(screen.queryByRole('heading', { name: 'Falcon' })).toBeNull();
+  expect(roster.getByRole('button', { name: /^Falcon/ })).toHaveTextContent('Solid');
+  expect(roster.getByRole('button', { name: /^Bear/ })).toHaveTextContent('Camo');
+  expect(screen.getByLabelText('Camo Objective Players playing this round')).toHaveTextContent('Objective Players 2');
+  expect(screen.getByLabelText('Solid Objective Players playing this round')).toHaveTextContent('Objective Players 1');
+  expect(screen.getByText(/already even or within one/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Swap players/ })).toBeNull();
+  expect(screen.getByRole('button', {name:'Refresh'})).toBeEnabled();
+  expect(roster.getByRole('button', {name:/^Bear/})).toBeEnabled();
+});
+
+test('a changed swap snapshot cancels a pending choice even when the same pair remains eligible', async () => {
+  const request = jest.fn().mockResolvedValueOnce(swapBoard)
+    .mockResolvedValueOnce({ ...swapBoard, swapVersion:'swap-new' });
+  fireEvent.click(await openSwap(request));
+  expect(screen.getByRole('dialog')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name:'Refresh' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(screen.getByRole('button', { name:'Swap players · Falcon and Bear' })).toBeEnabled();
+  expect(request.mock.calls.every(([,options]) => !options.body)).toBe(true);
+});
+
+test('a swap conflict uses the current full roster and never retries the old confirmation', async () => {
+  const failure = Object.assign(new Error('Another desk already changed these assignments.'), {status:409,data:swapped});
+  const request = jest.fn().mockResolvedValueOnce(swapBoard).mockRejectedValueOnce(failure);
+  fireEvent.click(await openSwap(request));
+  fireEvent.click(screen.getByRole('button', { name:'Confirm swap' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Another desk already changed these assignments.');
+  expect(screen.getByText(/already even or within one/)).toBeVisible();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+test('an interrupted swap refreshes the roster without issuing another swap', async () => {
+  const request = jest.fn().mockResolvedValueOnce(swapBoard)
+    .mockRejectedValueOnce(new Error('Network interrupted. Check the roster.')).mockResolvedValueOnce(swapped);
+  fireEvent.click(await openSwap(request));
+  fireEvent.click(screen.getByRole('button', { name:'Confirm swap' }));
+  expect(await screen.findByText(/already even or within one/)).toBeVisible();
+  expect(screen.getByRole('alert')).toHaveTextContent('Network interrupted');
+  expect(request.mock.calls.map(([,options]) => options.body?.action)).toEqual([undefined, 'swapPlayers', undefined]);
+});
+
+test('swaps remain read-only without the current swap version or during a locked round', async () => {
+  const request = jest.fn().mockResolvedValueOnce({ ...swapBoard, swapVersion:undefined })
+    .mockResolvedValueOnce({ ...swapBoard, swapLocked:true });
+  const button = await openSwap(request);
+  expect(button).toBeDisabled();
+  expect(screen.getByText('Refresh the roster to enable swaps.')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name:'Refresh' }));
+  expect(await screen.findByText(/Swaps are paused/)).toBeVisible();
+  expect(screen.getByRole('button', { name:'Swap players · Falcon and Bear' })).toBeDisabled();
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+test('a swap from another desk clears a selected player’s old assignment on refresh', async () => {
+  const request = jest.fn().mockResolvedValueOnce(swapBoard)
+    .mockResolvedValueOnce({ ...swapBoard, player: swapBoard.players[0] }).mockResolvedValueOnce(swapped);
+  await openSwap(request);
+  const roster = within(screen.getByRole('list', {name:'Checked-in players'}));
+  fireEvent.click(roster.getByRole('button', {name:/^Falcon/}));
+  await screen.findByRole('heading', {name:'Falcon'});
+  fireEvent.click(screen.getByRole('button', {name:'Refresh'}));
+  expect(await screen.findByText('This player’s assignment changed. Select them again from the roster.')).toBeVisible();
+  expect(screen.queryByRole('heading', {name:'Falcon'})).toBeNull();
+  expect(roster.getByRole('button', {name:/^Falcon/})).toHaveTextContent('Solid');
+});
+
+test('an incomplete swap response requires a roster refresh before either move is announced', async () => {
+  const request = jest.fn().mockResolvedValueOnce(swapBoard)
+    .mockResolvedValueOnce({ ...swapBoard, outcome:'swapped' }).mockResolvedValueOnce(swapBoard);
+  fireEvent.click(await openSwap(request));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm swap' }));
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+  expect(request.mock.calls.map(([,options]) => options.body?.action)).toEqual([undefined, 'swapPlayers', undefined]);
+  expect(screen.queryByText('Falcon moved to Solid. Bear moved to Camo.')).toBeNull();
+  expect(await screen.findByText(/Could not verify the swap/)).toBeVisible();
 });
