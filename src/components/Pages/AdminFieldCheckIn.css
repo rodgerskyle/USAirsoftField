@@ -337,6 +337,30 @@
   color: var(--admin-text);
   background: var(--admin-accent-soft);
 }
+.admin-checkin__package {
+  min-width: 0;
+  margin: .75rem 0;
+  padding: 0;
+  border: 0;
+}
+.admin-checkin__package legend { float: none; width: auto; font-size: 1rem; font-weight: 750; margin-bottom: .25rem; }
+.admin-checkin__package p, .admin-checkin__package small { display: block; font-size: .9rem; line-height: 1.4; margin: 0; }
+.admin-checkin__package div { display: flex; gap: .25rem; margin: .45rem 0; }
+.admin-checkin__package label { position: relative; flex: 1; margin: 0; }
+.admin-checkin__package input[type="radio"] {
+  position: absolute; margin: 0; inset: 0; height: 100%; opacity: 0; cursor: pointer;
+}
+.admin-checkin__package span {
+  display: grid; place-items: center; min-height: 46px;
+  border: 1px solid var(--admin-border-strong, #677d95); border-radius: .45rem;
+  background: var(--admin-surface, white); color: var(--admin-text, #172335); font-weight: 700;
+}
+.admin-checkin__package input:checked + span { background: #1b304c; color: white; border-color: #1b304c; }
+.admin-checkin__package input:focus-visible + span { outline: 3px solid var(--admin-accent, #185bac); outline-offset: 1px; }
+.admin-checkin__package input:disabled + span { opacity: .65; }
+@media (forced-colors: active) {
+  .admin-checkin__package input:checked + span { outline: 3px solid Highlight; outline-offset: -3px; }
+}
 .admin-checkin__rental-option {
   display: flex;
   align-items: center;

@@ -5,6 +5,10 @@ import CheckCircleOutline from '@mui/icons-material/CheckCircleOutline';
 import Refresh from '@mui/icons-material/Refresh';
 import WarningAmberOutlined from '@mui/icons-material/WarningAmberOutlined';
 import LatePartyGear from './LatePartyGear';
+import { v4 as uuid } from 'uuid';
+import PackageHandoff, { PackageLabel, reservePackage } from './PackageHandoff';
+import { standardItems } from './StandardPackage';
+import { hostedRentalsEnabled } from './rentalCardProvider';
 import { isCardCleanupStarted } from './utils/rentalHold';
 import RentalPickupChoice from './RentalPickupChoice';
 import BirthdayHoldBoard from './BirthdayHoldBoard';
@@ -106,6 +110,7 @@ export default function RentalPickupQueue({ firebase, uid, isAdmin, rentalForms,
         return () => {generation++;unsubscribe?.();};
     }, [firebase,date,uid,archiveRetry]);
 
+    const packageOptions = standardItems(rentalOptions);
     const queue = useMemo(() => armoryQueue(rentalForms,desk,archived),[rentalForms,desk,archived]);
     async function sync(card, admission, signal) {
         const {form} = card;
@@ -115,7 +120,32 @@ export default function RentalPickupQueue({ firebase, uid, isAdmin, rentalForms,
         if (!visitMatches(result, admission) || !result.handedOutAt) throw new Error('Pickup is saved. Refresh to confirm check-in.');
         return result;
     }
-    async function perform(card, numbers, operationId) {
+    async function quickPickup(player, details) {
+        const signal = actor.current.signal;
+        setActionError(''); setNotice('');
+        const recheck = async () => {
+            const fresh = await readDesk(signal);
+            const row = fresh.players.find(candidate => visitMatches(candidate,player));
+            if (fresh.date !== player.date || !row || row.rentalPackage !== 'standard' || row.groupId ||
+                row.groupEntryId || row.displayName !== player.displayName ||
+                fresh.issued.some(receipt => visitMatches(receipt,player))) {
+                throw new Error('This package request changed. Refresh pickups before handing out equipment.');
+            }
+        };
+        try {
+            const card = await reservePackage({...details, firebase,uid,player,recheck,signal});
+            if (signal.aborted) return;
+            const numbers = Object.fromEntries(card.person.rows.map((row,i)=>[row.unitKey,details.numbers[i]]));
+            await perform(card,numbers,uuid(),true);
+        } catch (failure) {
+            if (!signal.aborted) {
+                setActionError(failure.message || 'Check the rental before trying again.');
+                setRevision(value=>value+1);
+            }
+            throw failure;
+        }
+    }
+    async function perform(card, numbers, operationId, requirePackage = false) {
         if (inFlight.current.has(card.key)) return;
         inFlight.current.add(card.key);
         const signal = actor.current.signal;
@@ -131,6 +161,10 @@ export default function RentalPickupQueue({ firebase, uid, isAdmin, rentalForms,
                 if (signal.aborted) return;
                 const possible = armoryQueue(card.archived ? [] : [card.form], currentDesk, card.archived ? [card.form] : [])
                     .cards.find(item => item.key === card.key);
+                if (requirePackage && (possible?.pending?.rentalPackage !== 'standard' ||
+                    possible.pending.groupId || possible.pending.groupEntryId || possible.pending.displayName !== card.name)) {
+                    throw new Error('Package request changed. Review the saved reservation before handout.');
+                }
                 if (admission && !visitMatches(possible?.admission,admission)) {
                     throw new Error('This player’s signed check-in changed. Refresh the armory.');
                 }
@@ -240,14 +274,26 @@ export default function RentalPickupQueue({ firebase, uid, isAdmin, rentalForms,
             const party = openPartyFor(rentalForms, row);
             const path = row.groupId ? groupRentalLink(row.groupId, isAdmin) : checkInRentalLink(row.playerId, row.date, isAdmin);
             const draft = rentalForms.find(form => !form.complete && playerRentalMatch(form, row)) || (party && !party.complete && party);
+            const standard = row.rentalPackage === 'standard';
+            const quick = standard && !row.groupId && !row.groupEntryId && !draft && !hostedRentalsEnabled() &&
+                path && packageOptions.length === 3 && !rentalForms.some(form=>playerRentalMatch(form,row));
+            const note = draft ? rentalDraftProblem(draft) || 'Finish waiver review before pickup.' :
+                !standard && !row.requestedGear ? 'Rental requested' : null;
+            const description = [row.groupName, row.requestedGear, note].filter(Boolean).join(' · ');
             const canAssign = party?.complete && !isCardCleanupStarted(party);
             const selected = canAssign && visitMatches(assignment?.player, row) && assignment.formKey === party.key &&
                 assignment.instance === party.createRequestId && assignment.player.groupEntryId === row.groupEntryId;
             return <article className="rental-pickup__player" key={JSON.stringify([row.playerId, row.checkedInAt, party?.key, party?.createRequestId])}>
                 {!selected && <div className="armory-row"><div><h5>{row.displayName}</h5>
-                    <p className="rental-pickup__group">{[row.groupName, draft ? rentalDraftProblem(draft) || 'Finish waiver review before pickup.' : row.requestedGear || 'Rental requested'].filter(Boolean).join(' · ')}</p>
+                    {standard && <PackageLabel />}
+                    {description && <p className="rental-pickup__group">{description}</p>}
                 </div>
-                {canAssign ? <button type="button" className="btn btn-primary"
+                {quick ? <PackageHandoff player={row} items={packageOptions} rentalForms={rentalForms}
+                    key={JSON.stringify([row.displayName,packageOptions.map(item=>item.value)])}
+                    birthdayHolds={birthdayHolds} disabled={Boolean(catalogPending || holdsPending || holdsError || error)}
+                    onConfirm={details=>quickPickup(row,details)}
+                    fallback={<Link className="btn btn-link" to={path+'&pickup=arrived'}>Full rental form</Link>}/> :
+                canAssign ? <button type="button" className="btn btn-primary"
                     disabled={catalogPending || holdsPending || Boolean(holdsError)}
                     onClick={() => setAssignment({player:row, formKey:party.key, instance:party.createRequestId})}>Assign party gear</button> :
                     isCardCleanupStarted(party) ? <p>This party rental is closing. Review it at the rental desk.</p> :
@@ -284,18 +330,20 @@ export default function RentalPickupQueue({ firebase, uid, isAdmin, rentalForms,
             const link = backPath + '?' + params;
             // Do not retain typed numbers if a party member or an assigned item changes.
             const identity = JSON.stringify([card.key,card.name,form.participants?.[card.person.personKey]?.ref,
-                form.participants?.[card.person.personKey]?.groupEntryId,
+                form.participants?.[card.person.personKey]?.groupEntryId, card.admission?.checkedInAt, card.pending?.rentalPackage,
                 card.person.rows.map(row => [row.unitKey, row.id, row.value])]);
             return <ArmoryPlayer key={identity} card={card} onlyResult={onlyResult} formLink={link} formLabel={admission?.groupId ? 'Open party rental' : 'Open player rental'}
-                firebase={firebase} onIssue={perform} onSync={perform}/>;
+                packageOptions={packageOptions} firebase={firebase} onIssue={perform} onSync={perform}/>;
         })}
         {drafts.map(form => {
             const names = Object.values(form.participants || {}).map(player => player?.name)
                 .filter(name => name && name !== form.name && (!terms || name.toLowerCase().includes(terms)));
+            const hasPackage = queue.unassigned.some(row=>row.rentalPackage === 'standard' && playerRentalMatch(form,row));
             const params = new URLSearchParams({ view:'edit', form:String(form.key) });
             if (form.createRequestId) params.set('instance',form.createRequestId);
             return <article className="rental-pickup__player armory-row" key={form.key}>
                 <div><h5>{form.name || 'Unfinished rental'}</h5>
+                    {hasPackage && <PackageLabel />}
                     {names.length > 0 && <p className="rental-pickup__group">{names.slice(0,3).join(', ')}{names.length > 3 && ' + ' + (names.length - 3)}</p>}
                     <p className="rental-pickup__group">{rentalDraftProblem(form) || 'Finish waiver review before pickup.'}</p>
                 </div>

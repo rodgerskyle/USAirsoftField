@@ -10,6 +10,7 @@ import GroupRentalPicker from './GroupRentalPicker';
 import StaffWaiverPicker from '../StaffWaiverPicker';
 import { searchRentalWaivers } from './utils/rentalWaiverProof';
 import RenterGearChoices from './RenterGearChoices';
+import { packageContents, standardItems } from './StandardPackage';
 import { approveGearRequest, activateVerifiedRental, validReceiptReference, readRentalProofs, rentalFieldDay, rentalDraftProblem, rentalPickupProgress, pendingRentalMessage } from './utils/rentalActivation';
 import partialPickupMessage from './utils/partialPickupMessage';
 import { availableRentalUnits, heldCount, rentalInventoryCount } from './utils/rentalGear';
@@ -25,7 +26,7 @@ const INITIAL_STATE = {
     participants: [], rentalsError: null, createdIndex: '',
     rentalName: '', numParticipants: '',
     holdConfirmed: false,
-    submitting: false, checkInGroup: null, excludedEntries: [],
+    submitting: false, checkInGroup: null, excludedEntries: [], standardEntries: [],
     clearedInitialGroup: false, existingRental: null,
     receipt: '', manualName: '', source: 'waiver',
     custom: false, rentalQuantities: {}, oneEach: {},
@@ -47,7 +48,7 @@ export function nextHostedSlot(groups) {
 
 // Form keys are numeric on existing desks. Allocate a key and reserve the
 // inventory together so competing creates retry against the updated stock.
-async function saveRentalForm(firebase, form, reservations, player, proofReview, groupProof) {
+export async function saveRentalForm(firebase, form, reservations, player, proofReview, groupProof) {
     const rentalRef = firebase.rentals();
     let existing;
     let key;
@@ -122,7 +123,7 @@ async function saveRentalForm(firebase, form, reservations, player, proofReview,
     });
     const saved = result.committed && key !== undefined && result.snapshot.child('group/' + key).val();
     if (saved && saved.createRequestId === form.createRequestId) {
-        return { key, pendingMessage, active: rentalPickupProgress(saved).ready > 0, partialMessage: partialPickupMessage(saved) };
+        return { key, saved, pendingMessage, active: rentalPickupProgress(saved).ready > 0, partialMessage: partialPickupMessage(saved) };
     }
     if (existing) return { key: existing[0], duplicate: existing[1].createRequestId !== form.createRequestId,
         active: rentalPickupProgress(existing[1]).ready > 0, partialMessage: partialPickupMessage(existing[1]) };
@@ -163,6 +164,8 @@ class CreateRentalForm extends Component {
         this.setState({
             participants, excludedEntries, holdConfirmed: false, existingRental: null, checkInGroup: rentalGroupSource(group), rentalName: group.name,
             rentalRequests: Object.fromEntries(entries.map(entry => [entry.id, entry.rentalIntent])),
+            gearNotes: Object.fromEntries(entries.map(entry => [entry.id, entry.requestedGear])),
+            standardEntries: entries.filter(entry => entry.rentalPackage === 'standard').map(entry => entry.id),
             numParticipants: participants.length - excludedEntries.length, rentalsError: null,
         });
     };
@@ -216,10 +219,27 @@ class CreateRentalForm extends Component {
 
     renters = () => this.state.participants.filter(row => !this.state.excludedEntries.includes(row.groupEntryId));
 
+    requestsPackage = person => this.props.checkedInPlayer
+        ? this.props.checkedInPlayer.rentalPackage === 'standard'
+        : this.state.standardEntries.includes(person.groupEntryId);
+
+    // Follow the live inventory and included players until staff edit equipment.
+    // A zero quantity is an explicit edit, even if every box was unchecked.
+    untouchedGear = () => !Object.keys(this.state.rentalQuantities).length && !Object.keys(this.state.oneEach).length;
+
     // A checked option follows the roster until staff change the quantity. Do not
     // silently limit a party to the remaining stock if the roster grows.
     quantities = () => {
         const counts = { ...this.state.rentalQuantities };
+        if (this.props.canImportGroup && this.untouchedGear() && !this.props.catalogPending) {
+            const count = this.renters().filter(this.requestsPackage).length;
+            if (count) {
+                const items = standardItems(this.props.rentalOptions);
+                if (items.length && items.every(item => rentalPrice(item) !== null && this.availableUnits(item) >= count)) {
+                    for (const item of items) counts[item.value] = count;
+                }
+            }
+        }
         for (const [value, each] of Object.entries(this.state.oneEach)) {
             if (each) counts[value] = this.renters().length || 1;
         }
@@ -235,11 +255,12 @@ class CreateRentalForm extends Component {
     includedRenters = () => {
         const included = this.renters(), options = this.requestOptions();
         const solo = included.length === 1 && Number(this.state.numParticipants) === 1;
+        const preset = this.untouchedGear();
         return included.map(person => ({
             ...person,
             requestedItems: options.map(({ value, quantity }) => ({
                 value,
-                quantity: solo ? quantity : this.state.oneEach[value] ? 1 :
+                quantity: preset ? Number(this.requestsPackage(person)) : solo ? quantity : this.state.oneEach[value] ? 1 :
                     (person.requestedItems || []).find(item => item.value === value)?.quantity || 0,
             })).filter(item => item.quantity),
         }));
@@ -253,7 +274,7 @@ class CreateRentalForm extends Component {
                 const i = roster.indexOf(person);
                 return i < 0 ? person : i === index ? { ...person, requestedItems } : assigned[i];
             }),
-            oneEach: {}, rentalQuantities: this.quantities(), custom: true,
+            oneEach: {}, rentalQuantities: this.quantities(), custom: true, holdConfirmed: false,
         });
     };
 
@@ -326,6 +347,9 @@ class CreateRentalForm extends Component {
                 if (confirmed.groupId !== this.props.checkedInPlayer.groupId || confirmed.groupEntryId !== this.props.checkedInPlayer.groupEntryId) {
                     throw new RentalReservationError('The player’s group changed. Reopen their check-in before creating the rental.');
                 }
+                if (this.props.checkedInPlayer.rentalPackage === 'standard' && confirmed.rentalPackage !== 'standard') {
+                    throw new RentalReservationError('The package request changed. Reopen this player from rental pickup.');
+                }
             }
             const deskOptions = catalog;
             const available = reservations.flatMap(({value,itemIds})=>{
@@ -386,10 +410,10 @@ class CreateRentalForm extends Component {
 
     choose = (option, quantity, each = false) => {
         const { value } = option;
-        const assigned = this.includedRenters(), roster = this.renters();
+        const assigned = this.includedRenters(), roster = this.renters(), quantities = this.quantities();
         this.setState(state => ({
             holdConfirmed: false,
-            rentalQuantities: { ...state.rentalQuantities, [value]: quantity },
+            rentalQuantities: { ...quantities, [value]: quantity },
             oneEach: { ...state.oneEach, [value]: each },
             participants: state.participants.map(person => {
                 const i = roster.indexOf(person);
@@ -428,6 +452,7 @@ class CreateRentalForm extends Component {
                     onChange={event => this.setState({ participants: [{ ...participants[0], name: event.target.value }] })} />
             </label>
             {checkedInPlayer.groupName && <p>{checkedInPlayer.groupName}</p>}
+            {checkedInPlayer.requestedGear && <p>Requested gear · {checkedInPlayer.requestedGear}</p>}
         </section>;
         if (canImportGroup && checkInGroup) return <section aria-label="Imported check-in group">
             <strong>{checkInGroup.name} · {checkInGroup.date}</strong>
@@ -446,8 +471,10 @@ class CreateRentalForm extends Component {
                         <input className="form-control" aria-label={'Renter ' + (i + 1) + ' name'} value={p.name}
                             disabled={!selected} maxLength={120} autoComplete="off"
                             onChange={e => this.setParticipantName(p.groupEntryId, e.target.value)} />
-                        {intent === 'requested' && <small>Rental requested</small>}
+                        {this.requestsPackage(p) ? <small>Standard package requested</small> :
+                            intent === 'requested' && <small>Rental requested</small>}
                         {intent === 'bringing' && <small>Bringing own gear</small>}
+                        {this.state.gearNotes[p.groupEntryId] && <small>{this.state.gearNotes[p.groupEntryId]}</small>}
                     </div>
                 </div>;
             })}
@@ -495,7 +522,11 @@ class CreateRentalForm extends Component {
         const counts = this.quantities(), count = this.renters().length;
         const requests = this.requestOptions();
         const equal = requests.every(option => this.state.oneEach[option.value]);
+        const packaged = canImportGroup && this.renters().some(this.requestsPackage);
         return <>
+            {packaged && <p><strong>Standard package requested</strong> · {packageContents}.</p>}
+            {packaged && !catalogPending && this.untouchedGear() && !requests.length &&
+                <p role="status">The full package is unavailable. Review the inventory and choose gear manually.</p>}
             {future && <p role="status">This party has gear reserved. Create its rental form on {visit.date}.</p>}
             {!options.length && !catalogPending && <>
                 <p role="status">No rental equipment is listed.</p>

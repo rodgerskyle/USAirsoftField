@@ -147,3 +147,21 @@
   .rental-pickup .rental-pickup__header button:last-child { grid-area: 1 / 2; width: 46px; padding: 0; }
   .rental-pickup .rental-pickup__header button:nth-child(2):not(:last-child) { grid-column: 1 / -1; }
 }
+
+.rental-pickup .armory-package {
+  display: grid;
+  gap: .2rem;
+  margin-top: .45rem;
+  padding-left: .7rem;
+  border-left: .22rem solid var(--pickup-primary);
+  line-height: 1.35;
+}
+.rental-pickup .armory-package strong { color: var(--pickup-primary); }
+.rental-pickup .armory-package span { font-size: .95rem; }
+.rental-pickup .armory-package-actions, .rental-pickup .armory-hold-check {
+  display: flex; align-items: center; gap: .6rem; flex-wrap: wrap;
+}
+.rental-pickup .armory-hold-check { flex-wrap: nowrap; margin: .65rem 0; min-height: 44px; }
+.rental-pickup .armory-hold-check input { flex: none; width: 1.25rem; height: 1.25rem; }
+.rental-pickup .armory-quick { flex: 1 0 100%; min-width: 0; width: 100%; }
+.rental-pickup .armory-quick [role="alert"] { color: var(--pickup-attention); background: var(--pickup-attention-bg); padding: .6rem; }

@@ -8,9 +8,10 @@ import { v4 as uuid } from 'uuid';
 import { GearMovementTimes } from './GearMovementTimes';
 import { QuickGearDesk } from './QuickGearDesk';
 import { confirmInventoryChange } from './utils/confirmInventoryChange';
+import { PackageLabel } from './PackageHandoff';
 import { validGearTag } from './utils/rentalGear';
 
-export function ArmoryPlayer({ card, onlyResult, formLink, formLabel, onIssue, onSync, firebase }) {
+export function ArmoryPlayer({ card, onlyResult, formLink, formLabel, onIssue, onSync, firebase, packageOptions = [] }) {
     const {form, person, name, group, stage, pending, syncRequired, conflict, archived} = card;
     const [edits, setEdits] = useState({});
     const [working, setWorking] = useState(false);
@@ -23,6 +24,9 @@ export function ArmoryPlayer({ card, onlyResult, formLink, formLabel, onIssue, o
     const lock = useRef(false);
     const numbers = Object.fromEntries(person.rows.map(row => [row.unitKey, edits[row.unitKey] ?? row.number ?? '']));
     const complete = person.rows.length > 0 && person.rows.every(row => validGearTag(String(numbers[row.unitKey])));
+    const standard = pending?.rentalPackage === 'standard';
+    const differentGear = standard && (packageOptions.length !== 3 ||
+        packageOptions.some(option=>!person.rows.some(row=>row.value === option.value)));
     const paymentNeeded = stage === 'desk' && needsHoldReview(form);
     const cardSetup = paymentNeeded && usesHostedCard(form);
     const loss = person.rows.some(row => row.lostAt);
@@ -42,6 +46,8 @@ export function ArmoryPlayer({ card, onlyResult, formLink, formLabel, onIssue, o
             if (!complete) return;
             const items = person.rows.map(row => (row.label || 'Equipment') + ' #' + String(numbers[row.unitKey]).trim());
             if (!confirmInventoryChange('Confirm gear pickup for ' + name + '?', [
+                ...(differentGear ? ['The existing rental differs from the requested package. Hand out only these listed items?'] :
+                    standard ? ['Include 2 magazines and a loader with the vest.'] : []),
                 ...items, 'Record ' + items.length + (items.length === 1 ? ' reserved item' : ' reserved items') + ' as handed over.',
             ])) return;
         }
@@ -74,6 +80,10 @@ export function ArmoryPlayer({ card, onlyResult, formLink, formLabel, onIssue, o
         <div className="armory-row">
             <div>
                 <h5>{name}</h5>
+                {standard && <PackageLabel />}
+                {differentGear && <p className="rental-pickup__group" data-tone="attention">
+                    The existing rental differs from the package. Review the assigned items before handout.
+                </p>}
                 {context.length > 0 && <p className="rental-pickup__group">{context.join(' · ')}</p>}
             </div>
             <span className="rental-pickup__state" data-tone={ready ? 'ready' : 'pending'}>
