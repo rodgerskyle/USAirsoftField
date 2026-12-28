@@ -296,6 +296,16 @@
 .admin-checkin__player-select:hover { color: var(--usaw-accent, #2d5382); }
 .admin-checkin__row-actions { display: flex; flex-wrap: wrap; gap: .5rem; padding: .2rem .55rem .65rem; }
 .admin-checkin__row-actions .btn { padding: .45rem .8rem; font-size: .875rem; }
+.admin-checkin .admin-checkin__add-package { min-height: 44px; white-space: normal; }
+.admin-checkin__package-state {
+  align-self: center;
+  border-radius: .45rem;
+  background: #e0f3ea;
+  color: #134e38;
+  font-weight: 700;
+  font-size: .875rem;
+  padding: .45rem .7rem;
+}
 .admin-checkin__players strong, .admin-checkin__players small { display: block; overflow-wrap: anywhere; }
 .admin-checkin__players small { color: var(--usaw-muted, #48566a); }
 .admin-checkin .btn { min-height: 44px; }

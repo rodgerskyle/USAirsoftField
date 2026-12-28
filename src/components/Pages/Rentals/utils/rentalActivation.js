@@ -32,8 +32,14 @@ function hasGearSelection(person) {
     return hasAssignedGear(person) || rentalRows(person.requestedItems).length > 0;
 }
 
+// A cancellation is retained on the form. It is neither a new intake nor
+// a ready handout. Explicitly assigning fresh equipment makes it active again.
+function releasedOnly(form,person) {
+    return Boolean(form.complete && rentalRows(person.waitingReleases).length && !hasGearSelection(person));
+}
+
 export function intakeEntries(form, now = Date.now()) {
-    return Object.entries(form?.participants || {}).filter(([, person]) => person && (!form.complete || (
+    return Object.entries(form?.participants || {}).filter(([, person]) => person && !releasedOnly(form,person) && (!form.complete || (
         form.armoryVersion === 1 && !person.armoryIssuedAt &&
         (!currentRentalProof(person.waiverProof, now) || !hasAssignedGear(person))
     )));
@@ -45,7 +51,7 @@ export function needsRentalIntake(form, now = Date.now()) {
 }
 
 export function rentalPickupProgress(form, now = Date.now()) {
-    const total = rentalRows(form?.participants).length;
+    const total = rentalRows(form?.participants).filter(person=>!releasedOnly(form,person)).length;
     const pending = form?.complete && !needsHoldReview(form) ? intakeEntries(form, now).length : total;
     return { ready: total - pending, pending };
 }

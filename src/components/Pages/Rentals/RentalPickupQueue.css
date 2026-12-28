@@ -165,3 +165,17 @@
 .rental-pickup .armory-hold-check input { flex: none; width: 1.25rem; height: 1.25rem; }
 .rental-pickup .armory-quick { flex: 1 0 100%; min-width: 0; width: 100%; }
 .rental-pickup .armory-quick [role="alert"] { color: var(--pickup-attention); background: var(--pickup-attention-bg); padding: .6rem; }
+
+.rental-pickup .armory-draft-request {
+  display: flex;
+  flex: 1 1 100%;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.rental-pickup .armory-remove {
+  min-height: 44px;
+  margin-inline-start: auto;
+  font-weight: 600;
+}

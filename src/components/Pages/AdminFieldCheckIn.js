@@ -358,7 +358,7 @@ function GroupMembershipReview({ review, onClose }) {
   </dialog>;
 }
 
-function SelectedPlayer({ player, date, suggestion, projectedCounts, working, rentalRequested, onRentalChange, onAssessment, onPreference, onAssign, request, onWaiver, onRetry, onRename, onNext, onRound, onPause, rapid, nextStop, wristbandAction, children, needsConfirmation }) {
+function SelectedPlayer({ player, date, suggestion, projectedCounts, working, rentalRequested, onRentalChange, onAssessment, onPreference, onAssign, request, onWaiver, onRetry, onRename, onNext, onRound, onPause, rapid, nextStop, wristbandAction, packageAction, children, needsConfirmation }) {
   const { side, membershipStatus, experienceBand, assignedExperienceBand, canSetExperience, gamesLogged } = player;
   const heading = useRef(null);
   useEffect(() => { heading.current?.focus(); }, [player.playerId]);
@@ -448,6 +448,7 @@ function SelectedPlayer({ player, date, suggestion, projectedCounts, working, re
           </button>
           ))}
         </div>
+        {packageAction}
         {rentalLink && !working && <><a className="btn btn-outline-primary" href={rentalLink}>Open rental form</a>{' '}
           <a className="btn btn-outline-primary" href={checkInRentalLink(player.playerId, date, true, false, 'return')}>Swaps &amp; returns</a></>}
 
@@ -558,6 +559,24 @@ export default function AdminFieldCheckIn({ request }) {
   }, [refreshRoster, request]);
 
   useEffect(() => { bandDesk.current?.update(board); }, [board]);
+
+  // Armory changes don't advance roster revisions. Update a reopened player
+  // and the last rapid scan from a fresh full roster, never a compact lookup.
+  useEffect(() => {
+    const visit = selected || rapidPlayer;
+    if (working || !board?.fullRoster || !visit?.player.side || !visit.player.checkedInAt || visit.date !== board.date) return;
+    const row = board.players.find(player => player.playerId === visit.player.playerId);
+    if (row?.checkedInAt !== visit.player.checkedInAt) {
+      if (selected) setSelected(null);
+      else setRapidPlayer(null);
+      setStatus('This check-in changed. Look up the player again.');
+    } else if (visit.player.rentalStatus !== row.rentalStatus) {
+      if (selected) setSelected({ ...visit, nextStop: null, admittedAtAnotherDesk: false,
+        player: { ...visit.player, rentalStatus: row.rentalStatus } });
+      else setRapidPlayer({ ...visit, player: row });
+      setStatus('Rental status updated for ' + row.displayName + '.');
+    }
+  }, [board, selected, rapidPlayer, working]);
 
   useEffect(() => {
     if (working) return;
@@ -1113,12 +1132,60 @@ export default function AdminFieldCheckIn({ request }) {
     </button>;
   }
 
+  async function addRentalPackage(player, date, fromRoster) {
+    if (checkInLocked || operation.current || date !== board?.date) return;
+    const { playerId, checkedInAt, displayName } = player;
+    const sameVisit = row => row?.playerId === playerId && row.checkedInAt === checkedInAt;
+    const selectedHere = selected?.date === date && sameVisit(selected.player);
+    const rapidHere = rapidPlayer?.date === date && sameVisit(rapidPlayer.player);
+    let refresh = false;
+    await run(async signal => {
+      if (fromRoster) { setRosterError(''); setRosterNotice(''); }
+      try {
+        const data = await request(path, { method: 'POST', signal,
+          body: { action: 'addRentalPackage', date, playerId, checkedInAt } });
+        if (signal.aborted) return;
+        if (data?.date !== date || !sameVisit(data) || data.rentalPackage !== 'standard') {
+          throw new Error('Package unconfirmed. Check Rental Pick Up before trying again.');
+        }
+        const message = displayName + (data.alreadyRequested ? ' already has a package in Rental Pick Up.' : ' · Package sent to Rental Pick Up.');
+        const queued = row => sameVisit(row) ? { ...row, rentalStatus: 'standard' } : row;
+        setBoard(current => current?.date === date ? { ...current, players: current.players.map(queued) } : current);
+        if (selectedHere) setSelected(current => current && { ...current, admittedAtAnotherDesk: false,
+          nextStop: 'Rental Pick Up', player: queued(current.player) });
+        if (rapidHere) setRapidPlayer(current => current && { ...current, player: queued(current.player) });
+        if (selectedHere || rapidHere) setStatus(message);
+      } catch (failure) {
+        if (signal.aborted) return;
+        refresh = true;
+        if (fromRoster) setRosterNotice(failure.message || 'Package unconfirmed. Check Rental Pick Up.');
+        else throw failure;
+      }
+    });
+    if (refresh) void refreshRoster();
+  }
+
+  function packageAction(player, date, fromRoster = false) {
+    if (!player?.side || !player.checkedInAt || !date) return null;
+    if (player.rentalStatus === 'issued' || player.rentalStatus === 'standard') {
+      return <span role="status" className="admin-checkin__package-state">{player.rentalStatus === 'issued'
+        ? 'Gear picked up' : 'Package waiting at Rental Pick Up'}</span>;
+    }
+    if (!savedRentalLink(player, date)) return null;
+    return <button type="button" className="btn btn-outline-primary admin-checkin__add-package"
+      aria-label={fromRoster ? 'Add rental package for ' + player.displayName : undefined}
+      disabled={checkInLocked || date !== board?.date} onClick={() => addRentalPackage(player, date, fromRoster)}>
+      Add rental package
+    </button>;
+  }
+
   function rosterActions(player) {
     const editing = rosterEdit?.player.playerId === player.playerId;
     const disabled = checkInLocked || !board.rosterVersion;
     return <>
       <div className="admin-checkin__row-actions">
         {wristbandAction(player)}
+        {packageAction(player, board.date, true)}
         <button type="button" className="btn btn-outline-primary" disabled={disabled} onClick={event => openRound(player, event.currentTarget)}
           aria-label={`Round status and Battle Buddy for ${player.displayName}`}>Round &amp; buddy</button>
         {player.membershipStatus === 'guest' && <button className="btn btn-outline-primary" type="button" disabled={disabled}
@@ -1244,12 +1311,16 @@ export default function AdminFieldCheckIn({ request }) {
           </div>
           {status && <p className="admin-checkin__status" role="status">{selected?.admittedAtAnotherDesk ? selected.player.displayName + ' was checked in at another desk.' : status}</p>}
           {rapidPlayer && status && !selected && rapidPlayer.date === board?.date &&
-            rapidPlayer.rosterVersion === board?.rosterVersion && wristbandAction(rapidPlayer.player)}
+            rapidPlayer.rosterVersion === board?.rosterVersion && <div className="admin-checkin__buttons">
+              {wristbandAction(rapidPlayer.player)}
+              {packageAction(rapidPlayer.player, rapidPlayer.date)}
+            </div>}
           {error && <p className="alert alert-danger" role="alert">{error}</p>}
           {matches.length > 0 && <><PlayerRows players={matches} onSelect={input => lookup({ ...input, ...(arrival.current.rapid && { deskScan: true }) })} disabled={checkInLocked} />
             <button className="btn btn-outline-secondary" type="button" disabled={checkInLocked} onClick={nextPlayer}>Back to search</button></>}
           {selected && <SelectedPlayer needsConfirmation={needsConfirmation} player={visibleSelection} date={selected.date} rentalRequested={rentalRequested} onRentalChange={setRentalRequested} suggestion={recommendation} projectedCounts={recommendation && projectedTeamCounts(board, recommendation.side, 1)} working={checkInLocked} request={request} onRound={event => openRound(selected.player, event.currentTarget)}
             wristbandAction={wristbandAction(visibleSelection)}
+            packageAction={packageAction(visibleSelection, selected.date)}
             onPreference={preferredSide => setSelected(current => current && { ...current, preferredSide })}
             onPause={pauseVisit} rapid={arrival.current.rapid} nextStop={selected.nextStop} onWaiver={match => verifySelected(match.ref)} onRetry={() => verifySelected()} onAssessment={updateAssessment} onAssign={assign} onRename={renameWalkOn} onNext={nextPlayer}>
             {warning && <MembershipWarning warning={warning} onReview={reviewMember} disabled={checkInLocked} confirmed={!needsConfirmation}

@@ -701,6 +701,69 @@ test('browser Back from renewal rechecks the selected member before resuming', a
 const rosterGuest = { ...guest, playerId: 'guest:' + 'a'.repeat(64), side: 'solid', revision: 3 };
 const mixedRoster = { ...versionedRoster, players: [checkedInPlayer, rosterGuest] };
 
+const rentalGuest = { ...rosterGuest, checkedInAt: date + 'T19:00:00.000Z' };
+const rentalMember = { ...checkedInPlayer, checkedInAt: date + 'T19:30:00.000Z', waiverStatus: 'signed' };
+const packageRoster = { ...mixedRoster, players: [rentalGuest, rentalMember] };
+
+test('sends a missed walk-on package from the roster once and restores the button after removal at pickup', async () => {
+  let finish;
+  const request = jest.fn().mockResolvedValueOnce(packageRoster)
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce(packageRoster);
+  render(<AdminFieldCheckIn request={request} />);
+  const roster = within(await screen.findByRole('list', { name: 'Checked-in players' }));
+  const name = 'Add rental package for Field Guest';
+  const add = roster.getByRole('button', { name });
+  fireEvent.click(add);
+  expect(add).toBeDisabled();
+  fireEvent.click(add);
+  const { playerId, checkedInAt } = rentalGuest;
+  expect(request.mock.calls[1][1].body).toEqual({ action: 'addRentalPackage', playerId, date, checkedInAt });
+  await act(async () => finish({ date, playerId, checkedInAt, rentalPackage: 'standard', alreadyRequested: false }));
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(roster.getByText('Package waiting at Rental Pick Up')).toBeVisible();
+  expect(roster.queryByRole('button', { name })).toBeNull();
+  expect(screen.getByText('2 checked in')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  expect(await roster.findByRole('button', { name })).toBeEnabled();
+});
+
+test.each([false, true])('adds a member package after a saved check-in (rapid scan %s) and respects issued gear', async rapid => {
+  const { playerId, checkedInAt } = rentalMember;
+  const issued = { ...rentalMember, rentalStatus: 'issued' };
+  const request = jest.fn().mockResolvedValueOnce(packageRoster)
+    .mockResolvedValueOnce({ ...packageRoster, player: rentalMember })
+    .mockResolvedValueOnce({ date, playerId, checkedInAt, rentalPackage: 'standard', alreadyRequested: true })
+    .mockResolvedValueOnce({ ...packageRoster, players: [rentalGuest, issued] });
+  render(<AdminFieldCheckIn request={request} />);
+  const roster = within(await screen.findByRole('list', { name: 'Checked-in players' }));
+  if (rapid) act(() => StaffCardScanner.mock.calls.at(-1)[0].onScan({ playerId }));
+  else fireEvent.click(roster.getByRole('button', { name: /^Registered Member/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Add rental package' }));
+  expect(await screen.findByText(/already has a package in Rental Pick Up/)).toBeVisible();
+  expect(request.mock.calls[2][1].body).toEqual({ action: 'addRentalPackage', playerId, date, checkedInAt });
+  expect(screen.queryByRole('button', { name: 'Add rental package' })).toBeNull();
+  if (!rapid) expect(screen.getByRole('link', { name: 'Open rental form' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  expect(await roster.findByText('Gear picked up')).toBeVisible();
+  expect(screen.queryByText('Package waiting at Rental Pick Up')).toBeNull();
+  expect(roster.queryByRole('button', { name: 'Add rental package for Registered Member' })).toBeNull();
+});
+
+test('rejects a mismatched package confirmation and never offers a package without a current signed waiver', async () => {
+  const roster = { ...packageRoster, players: [rentalGuest, { ...rentalMember, waiverStatus: 'missing' }] };
+  const request = jest.fn().mockResolvedValueOnce(roster)
+    .mockResolvedValueOnce({ date, playerId: rentalGuest.playerId, checkedInAt: rentalMember.checkedInAt, rentalPackage: 'standard' })
+    .mockResolvedValueOnce(roster);
+  render(<AdminFieldCheckIn request={request} />);
+  const add = await screen.findByRole('button', { name: 'Add rental package for Field Guest' });
+  expect(screen.queryByRole('button', { name: 'Add rental package for Registered Member' })).toBeNull();
+  fireEvent.click(add);
+  expect(await screen.findByText(/Package unconfirmed/)).toBeVisible();
+  expect(screen.queryByText('Package waiting at Rental Pick Up')).toBeNull();
+  expect(request.mock.calls.map(([, options]) => options.body?.action)).toEqual([undefined, 'addRentalPackage', undefined]);
+});
+
 function rosterWithOnly(player, rosterVersion) {
   return { ...clearedRoster, rosterVersion, players: [player], counts: { camo: 0, solid: 0, [player.side]: 1, total: 1 } };
 }
