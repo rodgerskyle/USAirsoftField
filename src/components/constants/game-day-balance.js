@@ -40,6 +40,12 @@ function differenceAfterArrival(camo, solid, onTeam, incoming, size) {
   return solidGap - camoGap;
 }
 
+function isObjectivePlayer(player) {
+  return player.objectivePlayer === true && player.membershipStatus !== 'guest' &&
+    player.membershipStatus !== 'waiver-only' && player.kind !== 'guest' &&
+    !String(player.memberId || player.playerId || '').startsWith('guest:');
+}
+
 function balancePlacement(board, players) {
   const counts = board?.playingCounts ?? board?.counts;
   if (![counts?.camo, counts?.solid].every(validCount)) return null;
@@ -59,9 +65,7 @@ function balancePlacement(board, players) {
   const solidObjectives = balance?.solid?.objectivePlayers;
   if (camoObjectives !== solidObjectives &&
       [camoObjectives, solidObjectives].every(value => validCount(value) && value <= onTeam) &&
-      players.some(player => player.objectivePlayer === true && player.membershipStatus !== 'guest' &&
-        player.membershipStatus !== 'waiver-only' && player.kind !== 'guest' &&
-        !String(player.memberId || player.playerId || '').startsWith('guest:'))) {
+      players.some(isObjectivePlayer)) {
     return { side: camoObjectives < solidObjectives ? 'camo' : 'solid', reason: 'objectives' };
   }
 
@@ -127,4 +131,92 @@ export function recommendGroupPlacement(board, readyPlayers, groupRoster = []) {
 
 export function suggestedCheckInSide(board, player) {
   return recommendCheckInPlacement(board, player)?.side ?? null;
+}
+
+// A swap preview must use one complete staff snapshot. Check the player rows
+// against the totals so a compact search or stale roster cannot supply names.
+function swapRoster(board) {
+  const counts = board?.playingCounts ?? board?.counts;
+  const balance = board?.playingBalance ?? board?.balance;
+  if (!Array.isArray(board?.players) || !counts || !balance) return null;
+  if (board.counts?.total != null && board.players.length !== board.counts.total) return null;
+  const ids = new Set();
+  const paired = new Set(board.players.map(row => row?.buddyId).filter(Boolean));
+  const playing = { camo: 0, solid: 0 };
+  const before = { camo: {strength:0, objectivePlayers:0}, solid: {strength:0, objectivePlayers:0} };
+  const eligible = { camo: [], solid: [] };
+  for (const row of board.players) {
+    if (!row?.playerId || typeof row.playerId !== 'string' || ids.has(row.playerId) || !isSide(row.side)) return null;
+    ids.add(row.playerId);
+    if (row.sittingOut) continue;
+    // Match the stored score used for the team cards, including legacy nulls.
+    const strength = row.balanceScore ?? experienceScores.unrated;
+    if (!Number.isSafeInteger(strength) || strength <= 0) return null;
+    const objective = Number(isObjectivePlayer(row));
+    playing[row.side]++;
+    before[row.side].strength += strength;
+    before[row.side].objectivePlayers += objective;
+    if (typeof row.grouped !== 'boolean') return null;
+    if (row.grouped || row.groupEntryId || row.buddyId || paired.has(row.playerId) ||
+        typeof row.displayName !== 'string' || !row.displayName.trim()) continue;
+    eligible[row.side].push({player:row, strength, objective});
+  }
+  for (const side of ['camo', 'solid']) {
+    if (playing[side] !== counts[side] || before[side].strength !== balance[side]?.strength ||
+        before[side].objectivePlayers !== balance[side]?.objectivePlayers) return null;
+  }
+  return { before, eligible };
+}
+
+function rankSwaps(a, b) {
+  return a.objectiveGap - b.objectiveGap || a.strengthGap - b.strengthGap ||
+    a.camo.playerId.localeCompare(b.camo.playerId) || a.solid.playerId.localeCompare(b.solid.playerId);
+}
+
+// Alternatives are evaluated independently against the same original roster.
+// Never apply a move or change the order of the roster supplied by the desk.
+export function suggestTeamSwaps(board) {
+  const roster = swapRoster(board);
+  if (!roster) return { status:'unavailable', before:null, suggestions:[] };
+  const { before, eligible } = roster;
+  const { camo, solid } = before;
+  if (!camo.strength || !solid.strength) return { status:'empty', before, suggestions:[] };
+  const strengthGap = Math.abs(camo.strength - solid.strength);
+  const objectiveGap = Math.abs(camo.objectivePlayers - solid.objectivePlayers);
+  // Exchanging two integer scores changes either gap by an even number.
+  if (strengthGap <= 1 && objectiveGap <= 1) return { status:'balanced', before, suggestions:[] };
+
+  const total = camo.strength + solid.strength;
+  const best = [];
+  let improvesBoth = false;
+  for (const left of eligible.camo) {
+    for (const right of eligible.solid) {
+      const transfer = left.strength - right.strength;
+      const tags = left.objective - right.objective;
+      const nextStrength = Math.abs(camo.strength - solid.strength - 2 * transfer);
+      const nextObjectives = Math.abs(camo.objectivePlayers - solid.objectivePlayers - 2 * tags);
+      if (nextObjectives > objectiveGap || (nextObjectives === objectiveGap && nextStrength >= strengthGap)) continue;
+      // A 1% increase in the gap between the teams moves each strength
+      // share 0.5 percentage points farther from 50%. Compare before rounding.
+      if ((nextStrength - strengthGap) * 100 > total) continue;
+      const both = nextObjectives < objectiveGap && nextStrength < strengthGap;
+      if (both && !improvesBoth) {
+        improvesBoth = true;
+        best.length = 0;
+      }
+      if (improvesBoth && !both) continue;
+      const candidate = {
+        camo:left.player, solid:right.player, strengthGap:nextStrength, objectiveGap:nextObjectives,
+        after:{
+          camo:{ strength:camo.strength - transfer, objectivePlayers:camo.objectivePlayers - tags },
+          solid:{ strength:solid.strength + transfer, objectivePlayers:solid.objectivePlayers + tags },
+        },
+      };
+      if (best.length === 3 && rankSwaps(candidate, best[2]) >= 0) continue;
+      best.push(candidate);
+      best.sort(rankSwaps);
+      if (best.length > 3) best.pop();
+    }
+  }
+  return { status:best.length ? 'ready' : 'no-swap', before, suggestions:best };
 }

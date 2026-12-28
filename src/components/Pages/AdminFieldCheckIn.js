@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { flushSync } from 'react-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -8,7 +8,7 @@ import { isLegacyCardName, readScannedMemberCard, readScannedPlayerProfile } fro
 import DeskWaiting from './DeskWaiting';
 import { StaffCardScanner } from './StaffCardScanner';
 import { groupExperienceLabels } from '../constants/groupExperience';
-import { placementReasonLabels, projectedTeamCounts, recommendCheckInPlacement } from '../constants/game-day-balance';
+import { placementReasonLabels, projectedTeamCounts, recommendCheckInPlacement, suggestTeamSwaps } from '../constants/game-day-balance';
 import WaiverStatus from './WaiverStatus';
 import StaffWaiverPicker from './StaffWaiverPicker';
 import ObjectivePlayerTag, { objectiveCriteria } from './ObjectivePlayerTag';
@@ -64,13 +64,20 @@ function putResult(board, data) {
   const sameDay = date === board?.date;
   const rosterVersion = data.rosterVersion ?? (sameDay ? board.rosterVersion : undefined);
   const previousPlayers = sameDay && rosterVersion === board.rosterVersion ? board.players : [];
-  const current = sameDay && rosterVersion === board?.rosterVersion ? board : null;
-  return { date, counts, balance, classifications, rosterVersion, players: data.players ?? previousPlayers,
+  // Compact lookups may reuse the visible roster, but swap candidates and their
+  // active totals must come from the same full snapshot.
+  const fullRoster = Array.isArray(data.players) && data.players.length === counts?.total;
+  const current = !fullRoster && sameDay && rosterVersion === board?.rosterVersion ? board : null;
+  return { date, counts, balance, classifications, rosterVersion, fullRoster, players: data.players ?? previousPlayers,
     wristbands: data.wristbands,
     playingCounts: data.playingCounts || current?.playingCounts,
     playingBalance: data.playingBalance || current?.playingBalance,
     playingClassifications: data.playingClassifications || current?.playingClassifications,
   };
+}
+
+function invalidateSwapRoster(board) {
+  return board?.fullRoster ? { ...board, fullRoster: false } : board;
 }
 
 function assignmentMessage({ outcome, player }) {
@@ -90,7 +97,61 @@ const checkInSections = [
   ['admin-checkin-talent', 'Team balance'],
 ];
 
-function TeamTalent({ board }) {
+const swapMessages = {
+  empty: 'Both teams need players in the round to compare swaps.',
+  balanced: 'Strength totals and Objective Player counts are already even or within one.',
+  'no-swap': 'No eligible pair would improve team balance right now.',
+  unavailable: 'Refresh the check-in roster to compare swaps with complete, current player data.',
+};
+
+function SwapChange({ before, after }) {
+  return <td>{countFormat.format(before)} → <strong>{countFormat.format(after)}</strong></td>;
+}
+
+function SuggestedSwaps({ board, updating }) {
+  const [open, setOpen] = useState(false);
+  const preview = useMemo(() => open && !updating && board?.fullRoster ? suggestTeamSwaps(board) : null,
+    [open, updating, board]);
+
+  return (
+    <details className="admin-checkin__explanation admin-checkin__swaps" onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary>Suggested swaps</summary>
+      {open && <>
+        <p>Only active players without a group or Battle Buddy are eligible. Each swap keeps team sizes the same.</p>
+        {preview?.status === 'ready' ? <>
+          <p><strong>Choose just one pair.</strong> This preview doesn’t move anyone. After both moves, refresh the roster
+            and review the new suggestions.</p>
+          <p>Swaps favor improving both gaps. If no pair improves both, a better Objective Player split can move
+            strength up to 0.5 percentage points farther from 50/50.</p>
+          <ol aria-label="Ranked swap options">
+            {preview.suggestions.slice(0, 3).map(({ camo, solid, after }, index) => (
+              <li key={camo.playerId + ':' + solid.playerId}>
+                <h3>Option {index + 1}</h3>
+                <div>Camo · <strong>{camo.displayName}</strong> → Solid</div>
+                <div>Solid · <strong>{solid.displayName}</strong> → Camo</div>
+                <table>
+                  <caption><span className="visually-hidden">Option {index + 1}. </span>Before → after</caption>
+                  <thead><tr><th scope="col">Team</th><th scope="col">Strength (pts)</th><th scope="col">Objective Players</th></tr></thead>
+                  <tbody>
+                    {Object.entries(sides).map(([side, name]) => (
+                      <tr key={side}>
+                        <th scope="row">{name}</th>
+                        <SwapChange before={preview.before[side].strength} after={after[side].strength} />
+                        <SwapChange before={preview.before[side].objectivePlayers} after={after[side].objectivePlayers} />
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </li>
+            ))}
+          </ol>
+        </> : <p role="status">{updating ? 'Updating the roster…' : swapMessages[preview?.status] || swapMessages.unavailable}</p>}
+      </>}
+    </details>
+  );
+}
+
+function TeamTalent({ board, updating, rosterError }) {
   const counts = board?.playingCounts || board?.counts;
   const balance = board?.playingBalance ?? board?.balance;
   const tiers = board?.playingClassifications || board?.classifications;
@@ -136,6 +197,7 @@ function TeamTalent({ board }) {
           );
         })}
       </div>
+      <SuggestedSwaps board={rosterError ? null : board} updating={updating} />
       <details className="admin-checkin__explanation">
         <summary>How team balance works</summary>
         <p>
@@ -415,7 +477,10 @@ export default function AdminFieldCheckIn({ request }) {
         });
       }
     } catch (failure) {
-      if (!signal.aborted && sequence === generation.current) setRosterError(failure.message || 'Roster could not be loaded.');
+      if (!signal.aborted && sequence === generation.current) {
+        setBoard(invalidateSwapRoster);
+        setRosterError(failure.message || 'Roster could not be loaded.');
+      }
     } finally {
       if (refreshCall.current === call) {
         refreshCall.current = null;
@@ -562,6 +627,7 @@ export default function AdminFieldCheckIn({ request }) {
       }
       if (expectedGroupDate && data.date !== expectedGroupDate) throw new Error('The field day changed. Find the group again before checking in.');
       if (data.counts && data.balance) setBoard(current => putResult(current, data));
+      else if (data.player) setBoard(invalidateSwapRoster);
       if (data.player) {
         if (arrival.current.rapid && data.player.side) {
           resetLookup();
@@ -697,6 +763,7 @@ export default function AdminFieldCheckIn({ request }) {
 
   function applyAssignment(data, player, nextStop) {
     if (data.counts && data.players) setBoard(current => putResult(current, data));
+    else setBoard(invalidateSwapRoster);
     if (data.player) {
       setSelected({
         date: data.date,
@@ -926,6 +993,7 @@ export default function AdminFieldCheckIn({ request }) {
   }
 
   function roundSaved(data) {
+    setBoard(invalidateSwapRoster);
     const row = data.players?.find(player => player.playerId === selected?.player.playerId);
     if (row && selected.date === data.date) {
       setSelected({ ...selected, player: { ...selected.player, side: row.side, revision: row.revision, buddyName: row.buddyName, sittingOut: row.sittingOut } });
@@ -1160,7 +1228,7 @@ export default function AdminFieldCheckIn({ request }) {
         </section>
         </div>
       </div>
-      <TeamTalent board={board} />
+      <TeamTalent board={board} rosterError={rosterError} updating={working || groupWorking || (refreshing && !board?.fullRoster)} />
       <MemberWaiverSync request={request} />
     </div>
   );

@@ -939,3 +939,92 @@ test('team cards hide invalid Objective Player totals and totals above the activ
   expect(screen.getByLabelText('Camo Objective Players playing this round')).toHaveTextContent('Objective Players —');
   expect(screen.getByLabelText('Solid Objective Players playing this round')).toHaveTextContent('Objective Players —');
 });
+
+const swapPlayer = (displayName, side, balanceScore, extra) => ({
+  ...checkedInPlayer, playerId: displayName + 'Member', displayName, side, balanceScore, grouped: false, buddyId: null,
+  groupEntryId: null, objectivePlayer: side === 'camo', ...extra,
+});
+const swapBoard = {
+  date, rosterVersion: 'swap-day', counts: { camo: 4, solid: 3, total: 7 }, playingCounts: { camo: 3, solid: 3, total: 6 },
+  balance: { camo: { strength: 580, objectivePlayers: 4 }, solid: { strength: 310, objectivePlayers: 0 } },
+  playingBalance: { camo: { strength: 430, objectivePlayers: 3 }, solid: { strength: 310, objectivePlayers: 0 } },
+  players: [
+    swapPlayer('Falcon', 'camo', 155), swapPlayer('Robin', 'camo', 145), swapPlayer('Raven', 'camo', 130),
+    swapPlayer('Bear', 'solid', 95), swapPlayer('Wolf', 'solid', 105), swapPlayer('Fox', 'solid', 110),
+    swapPlayer('Eagle', 'camo', 150, { sittingOut: true }),
+  ],
+};
+
+test('staff can review three independent swaps and active team totals without moving any players', async () => {
+  const request = jest.fn().mockResolvedValueOnce(swapBoard);
+  render(<AdminFieldCheckIn request={request} />);
+  await screen.findByText('6 playing · 1 sitting out this round');
+  const toggle = screen.getByText('Suggested swaps');
+  const preview = within(toggle.closest('details'));
+  expect(preview.queryByText('Falcon')).toBeNull();
+  fireEvent.click(toggle);
+  const options = await preview.findAllByRole('listitem');
+  expect(options).toHaveLength(3);
+  expect(preview.getByText('Choose just one pair.')).toBeVisible();
+  expect(preview.getByText(/0.5 percentage points/)).toBeVisible();
+  expect(preview.queryByText('Eagle')).toBeNull();
+  expect(options[0]).toHaveTextContent('Camo · Falcon → Solid');
+  expect(options[0]).toHaveTextContent('Solid · Bear → Camo');
+  const first = within(options[0]);
+  expect(first.getAllByRole('columnheader').map(cell => cell.textContent)).toEqual(['Team', 'Strength (pts)', 'Objective Players']);
+  expect(first.getAllByRole('rowheader').map(cell => cell.textContent)).toEqual(['Camo', 'Solid']);
+  expect(first.getAllByRole('cell').map(cell => cell.textContent)).toEqual(['430 → 370', '3 → 2', '310 → 370', '0 → 1']);
+  expect(within(options[1]).getAllByRole('cell')[0]).toHaveTextContent(/^430 →/);
+  expect(preview.queryByRole('button')).toBeNull();
+  fireEvent.click(toggle);
+  await waitFor(() => expect(preview.queryByText('Option 1')).toBeNull());
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request.mock.calls[0][1].method).toBeUndefined();
+});
+
+test('swaps require fresh rows after a compact lookup or failed refresh even with an unchanged roster version', async () => {
+  const compact = { ...swapBoard, players: undefined, player: swapBoard.players[0] };
+  const grouped = { ...swapBoard, players: swapBoard.players.map(player => ({ ...player, grouped: true })) };
+  const request = jest.fn().mockResolvedValueOnce(swapBoard).mockResolvedValueOnce(compact)
+    .mockResolvedValueOnce(swapBoard).mockRejectedValueOnce(new Error('Roster failed')).mockResolvedValueOnce(grouped);
+  render(<AdminFieldCheckIn request={request} />);
+  await screen.findByText('7 checked in');
+  fireEvent.click(screen.getByText('Suggested swaps'));
+  await screen.findByText('Option 1');
+  const roster = screen.getByRole('list', { name: 'Checked-in players' });
+  fireEvent.click(within(roster).getByRole('button', { name: /^Falcon/ }));
+  expect(await screen.findByText(/Refresh the check-in roster to compare/)).toBeVisible();
+  expect(screen.queryByText('Option 1')).toBeNull();
+  expect(within(roster).getByText('Falcon')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  expect(await screen.findByText('Option 1')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  expect(await screen.findByText('Roster failed')).toBeVisible();
+  expect(screen.queryByText('Option 1')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  expect(await screen.findByText(/No eligible pair/)).toBeVisible();
+  expect(screen.queryByText('Option 1')).toBeNull();
+});
+
+test('swap guidance distinguishes an empty field, a partial roster and balanced teams', async () => {
+  const emptySide = { strength: 0, objectivePlayers: 0 };
+  const level = { strength: 125, objectivePlayers: 0 };
+  const balanced = {
+    ...initialRoster, balance: { camo: level, solid: level },
+    players: [swapPlayer('Robin', 'camo', 125, { objectivePlayer: false }), swapPlayer('Fox', 'solid', 125)],
+  };
+  const request = jest.fn()
+    .mockResolvedValueOnce({ ...clearedRoster, balance: { camo: emptySide, solid: emptySide } })
+    .mockResolvedValueOnce({ ...swapBoard, players: swapBoard.players.slice(0, 6) })
+    .mockResolvedValueOnce(balanced);
+  render(<AdminFieldCheckIn request={request} />);
+  await screen.findByText('0 checked in');
+  fireEvent.click(screen.getByText('Suggested swaps'));
+  expect(await screen.findByText(/Both teams need players/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  expect(await screen.findByText(/Refresh the check-in roster to compare/)).toBeVisible();
+  expect(screen.queryByText('Option 1')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  expect(await screen.findByText(/already even or within one/)).toBeVisible();
+  expect(screen.queryByText('Option 1')).toBeNull();
+});
