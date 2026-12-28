@@ -42,6 +42,23 @@ export function latePartyGearOptions(desk, form, player) {
     }));
 }
 
+// Reuse the original paid form only for its own released, re-requested
+// admission. Never attach a walk-on to a different form by display name.
+export function releasedPlayerForm(forms, player) {
+    if (!player?.playerId || player.groupId || player.groupEntryId || !player.checkedInAt) return null;
+    const matches = forms.filter(form => !form.returned && playerRentalMatch(form,player));
+    const form = matches[0];
+    if (matches.length !== 1 || !form.complete || form.armoryVersion !== 1 || form.checkInGroup) return null;
+    const link = form.playerCheckIn || form.walkOnCheckIn;
+    if (!link || link.playerId !== player.playerId || link.date !== player.date ||
+        (link.checkedInAt && link.checkedInAt !== player.checkedInAt)) return null;
+    const people = rentalRows(form.participants).filter(person=>isCheckInRenter(person,player));
+    const person = people[0];
+    return people.length === 1 && !person.armoryIssuedAt && !person.armoryIssueId &&
+        !rentalRows(person.rentals).length && !rentalRows(person.requestedItems).length &&
+        rentalRows(person.waitingReleases).length ? form : null;
+}
+
 function validateVisit(form, player) {
     if (!form?.complete || form.returned || isCardCleanupStarted(form)) throw new Error('This party rental is no longer open for pickup.');
     if (needsHoldReview(form)) throw new Error(paymentReviewMessage(form));
@@ -52,6 +69,7 @@ function validateVisit(form, player) {
         }
         return;
     }
+    if (releasedPlayerForm([form],player) && player.date === rentalFieldDay() && Number.isFinite(Date.parse(player.checkedInAt))) return;
     if (!player.playerId || !player.groupEntryId || !player.groupId ||
         form.checkInGroup?.id !== player.groupId || form.checkInGroup.date !== player.date ||
         player.date !== rentalFieldDay() || !Number.isFinite(Date.parse(player.checkedInAt))) {
@@ -134,9 +152,10 @@ export async function assignLatePartyRental({ firebase, uid, form, player, selec
     }
     const [, reviewed] = currentPlayer(form, player);
     const manual = manualSelection(player);
+    const linkedParty = !manual && Boolean(player.groupId);
     const guest = manual ? { isDigital: true, ref: player.waiverRef, waiverRef: player.waiverRef,
         waiverName: player.displayName.trim(), name: player.displayName.trim() } :
-        { groupId: player.groupId, groupEntryId: player.groupEntryId, date: player.date, name: player.displayName.trim(), ref: player.playerId };
+        { ...(linkedParty && {groupId:player.groupId,groupEntryId:player.groupEntryId}), date: player.date, name: player.displayName.trim(), ref: player.playerId };
     const [[proof], groupProof] = await Promise.all([
         verifyRentalWaivers(firebase, uid, [guest], { groupId: player.groupId, playDate: player.date }),
         readBirthdayGroupProof(firebase, form.checkInGroup, birthdayHolds),
@@ -150,11 +169,12 @@ export async function assignLatePartyRental({ firebase, uid, form, player, selec
         }
         validateVisit(current, player);
         const duplicate = Object.entries(desk.group).some(([key, other]) => key !== String(form.key) && other && !other.returned &&
-            ((!manual && (other.checkInGroup?.id === player.groupId || playerRentalMatch(other, player))) ||
+            ((!manual && ((linkedParty && other.checkInGroup?.id === player.groupId) || playerRentalMatch(other, player))) ||
                 rentalRows(other.participants).some(row => hasWaiver(row, proof.ref))));
         if (duplicate) throw new Error('Another open rental already covers this player or party. Review their rental before assigning gear.');
         const [key, person] = currentPlayer(current, player);
-        if ((reviewed && !person) || requests(reviewed) !== requests(person)) throw new Error('The player’s gear request changed. Review the current rental.');
+        if ((reviewed && !person) || requests(reviewed) !== requests(person) ||
+            JSON.stringify(reviewed?.waitingReleases) !== JSON.stringify(person?.waitingReleases)) throw new Error('The player’s gear request changed. Review the current rental.');
         if (!currentRentalProof(proof) || Object.entries(current.participants || {}).some(([otherKey, other]) =>
             otherKey !== key && hasWaiver(other, proof.ref))) throw new Error('Review the signed waiver for this player. Each renter needs their own waiver.');
 
@@ -164,7 +184,7 @@ export async function assignLatePartyRental({ firebase, uid, form, player, selec
             value: rentals.find(unit => sameType(unit.value, value)).value, quantity,
         }));
         const updated = approveGearRequest({ ...(person || guest),
-            ...(!manual && { groupId: player.groupId, groupEntryId: player.groupEntryId, date: player.date }),
+            ...(linkedParty && { groupId: player.groupId, groupEntryId: player.groupEntryId, date: player.date }),
             requestedItems, rentals, waiverProof: { ...proof, verifiedAt: Date.now() } });
         const participants = copy(current.participants || []);
         if (key !== undefined) participants[key] = updated;
