@@ -754,11 +754,19 @@ test('a changed check-in closes the old confirmation and requires staff to revie
 });
 
 test('staff round actions from a roster row refresh the playing headcounts while retaining both check-ins', async () => {
-  const player = { ...checkedInPlayer, side: 'camo', revision: 1 };
+  const player = { ...checkedInPlayer, objectivePlayer: true };
   const buddy = { ...guest, displayName: 'Walk-on teammate', side: 'solid', revision: 2 };
   const round = { id: 'round-example', title: 'Round example' };
-  const before = { ...versionedRoster, players: [player, buddy], playingCounts: { camo: 1, solid: 1, total: 2 } };
-  const after = { ...before, players: [{ ...player, sittingOut: true, revision: 2 }, buddy], playingCounts: { camo: 0, solid: 1, total: 1 } };
+  const balance = {
+    camo: { ...initialRoster.balance.camo, objectivePlayers: 1 },
+    solid: { ...initialRoster.balance.solid, objectivePlayers: 0 },
+  };
+  const before = { ...versionedRoster, players: [player, buddy], balance };
+  const after = {
+    ...before, players: [{ ...player, sittingOut: true, revision: 2 }, buddy], playingCounts: { camo: 0, solid: 1, total: 1 },
+    playingBalance: { ...balance, camo: { ...emptyStrength, objectivePlayers: 0 } },
+    playingClassifications: { ...before.classifications, camo: emptyTierCounts },
+  };
   const request = jest.fn().mockResolvedValueOnce(before)
     .mockResolvedValueOnce({ ...before, round })
     .mockResolvedValueOnce({ ...after, round })
@@ -766,8 +774,11 @@ test('staff round actions from a roster row refresh the playing headcounts while
   render(<AdminFieldCheckIn request={request} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Round status and Battle Buddy for ' + player.displayName }));
   expect(await screen.findByText(round.title)).toBeVisible();
+  expect(screen.getByLabelText('Camo Objective Players playing this round')).toHaveTextContent('Objective Players 1');
+  expect(screen.getByLabelText('Solid Objective Players playing this round')).toHaveTextContent('Objective Players 0');
   fireEvent.click(screen.getByRole('button', { name: 'Sit out this round' }));
   expect(await screen.findByText('1 playing · 1 sitting out this round')).toBeVisible();
+  expect(screen.getByLabelText('Camo Objective Players playing this round')).toHaveTextContent('Objective Players 0');
   expect(screen.getByText('2 checked in')).toBeVisible();
   expect(request.mock.calls[2][1].body).toEqual({ rosterVersion: 'initial', action: 'availability', date, gameId: round.id, playerId: player.playerId, revision: 1, sittingOut: true });
   expect(screen.getByRole('button', { name: 'Back in this round' })).toBeVisible();
@@ -887,4 +898,44 @@ test('objective play is tagged on each verified member row and the selected play
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
   await waitFor(() => expect(within(selected).queryByText('Objective Player')).not.toBeInTheDocument());
   expect(within(selected).getByText('Win rate').nextElementSibling).toHaveTextContent('37.5%');
+});
+
+test('team cards distinguish missing counts from zero and suggest the side with fewer active Objective Players', async () => {
+  const player = { ...checkedInPlayer, playerId: 'Wi23kdJBktOzimVScc29CA728S4k', side: null, objectivePlayer: true };
+  const roster = {
+    ...initialRoster,
+    classifications: { camo: initialRoster.classifications.camo, solid: initialRoster.classifications.camo },
+    playingBalance: {
+      camo: { ...initialRoster.balance.camo, objectivePlayers: 0 },
+      solid: { ...initialRoster.balance.camo, objectivePlayers: 1 },
+    },
+  };
+  const request = jest.fn().mockResolvedValueOnce(initialRoster).mockResolvedValueOnce({ ...roster, player });
+  render(<AdminFieldCheckIn request={request} />);
+  await screen.findByText('2 checked in');
+  const camo = within(screen.getByRole('heading', { name: 'Camo' }).closest('section'));
+  const solid = within(screen.getByRole('heading', { name: 'Solid' }).closest('section'));
+  expect(camo.getByRole('status')).toHaveTextContent('Objective Players —');
+  expect(solid.getByRole('status')).toHaveTextContent('Objective Players —');
+
+  fireEvent.change(screen.getByLabelText('Member name, ID or card link'), { target: { value: ']C0' + player.playerId } });
+  fireEvent.click(screen.getByRole('button', { name: 'Search members' }));
+  expect(await screen.findByText('Suggested side · Camo · balances Objective Players')).toBeVisible();
+  expect(camo.getByRole('status')).toHaveTextContent('Objective Players 0');
+  expect(solid.getByRole('status')).toHaveTextContent('Objective Players 1');
+  expect(screen.getByText('After check-in · Camo 2 · Solid 1')).toBeVisible();
+});
+
+test('team cards hide invalid Objective Player totals and totals above the active headcount', async () => {
+  const request = jest.fn().mockResolvedValue({
+    ...initialRoster, counts: { camo: 2, solid: 2, total: 4 }, playingCounts: initialRoster.counts,
+    playingBalance: {
+      camo: { ...initialRoster.balance.camo, objectivePlayers: 2 },
+      solid: { ...initialRoster.balance.solid, objectivePlayers: '1' },
+    },
+  });
+  render(<AdminFieldCheckIn request={request} />);
+  await screen.findByText('2 playing · 2 sitting out this round');
+  expect(screen.getByLabelText('Camo Objective Players playing this round')).toHaveTextContent('Objective Players —');
+  expect(screen.getByLabelText('Solid Objective Players playing this round')).toHaveTextContent('Objective Players —');
 });

@@ -660,9 +660,19 @@ test('the staff group preview tags only confirmed members from the current assig
   ];
   const request = jest.fn().mockResolvedValueOnce({ groups: [group], totalPages: 1 })
     .mockResolvedValueOnce({ group, today: group.date }).mockResolvedValueOnce(boardFor('first', positions));
-  const view = render(<StaffGroupLookup request={request} rosterVersion="roster-one" />);
+  const board = {
+    date: group.date, rosterVersion: 'roster-one', counts: { camo: 4, solid: 4, total: 8 },
+    balance: { camo: { objectivePlayers: 3 }, solid: { objectivePlayers: 1 } },
+  };
+  const view = render(<StaffGroupLookup request={request} board={board} rosterVersion="roster-one" />);
   fireEvent.click(screen.getByRole('button', { name: 'Show today’s groups' }));
   expect((await screen.findByText('Objective Player')).closest('li')).toHaveTextContent('Owner');
-  view.rerender(<StaffGroupLookup request={request} rosterVersion="roster-two" />);
+  fireEvent.click(screen.getByRole('checkbox', { name: /Here now · New Friend/ }));
+  expect(screen.queryByText(/Suggested side/)).toBeNull();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Here now · Owner/ }));
+  expect(screen.getByText('Suggested side · Solid · balances Objective Players')).toBeVisible();
+  expect(screen.getByText('After check-in · Camo 4 · Solid 6')).toBeVisible();
+  view.rerender(<StaffGroupLookup request={request} board={board} rosterVersion="roster-two" />);
   expect(screen.queryByText('Objective Player')).toBeNull();
+  expect(screen.queryByText(/Suggested side/)).toBeNull();
 });
