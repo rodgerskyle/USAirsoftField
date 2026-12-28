@@ -1590,6 +1590,8 @@ class EditSelectedForm extends Component {
         const player = this.props.checkedInPlayer;
         const equipment = this.props.equipmentByParticipant || armoryPeople(this.props.form).map(person => person.rows);
         const availableSummary = this.getAvailableItemsSummary();
+        const releases = rentalRows(this.props.form.participants).flatMap(person =>
+            rentalRows(person.waitingReleases).map(record => ({...record, name:person.name})));
         const displayed = (this.props.form.participants || []).map((participant, index) =>
             ({ participant, index, selected: isCheckInRenter(participant, player) }));
         if (player) displayed.sort((a, b) => Number(b.selected) - Number(a.selected));
@@ -1629,6 +1631,17 @@ class EditSelectedForm extends Component {
                     birthdayHolds={this.props.birthdayHolds} disabled={this.props.catalogPending}
                     checkedInPlayer={player} verifyCheckedInPlayer={this.props.verifyCheckedInPlayer}
                     onOpenPickup={this.props.onOpenPickup}/>}
+                {releases.length > 0 && <details className="rental-editor-unassigned">
+                    <summary>Released from Waiting ({releases.length})</summary>
+                    <ul>{releases.map(({at,items,name},index) => <li key={index}>
+                        <strong>{name}</strong>
+                        {Number.isFinite(at) && ' · ' + new Date(at).toLocaleString('en-US', {
+                            timeZone:'America/Los_Angeles', dateStyle:'short', timeStyle:'short',
+                        })}
+                        {' · '}{rentalRows(items).map(item => (item.label || item.value) +
+                            (item.number ? ' #' + item.number : '')).join(', ')}
+                    </li>)}</ul>
+                </details>}
                 {availableSummary.length > 0 && <p className="rental-editor-unassigned">
                     <strong>Still to assign</strong> · {availableSummary.map(item => item.label + ' × ' + item.count).join(' · ')}
                 </p>}

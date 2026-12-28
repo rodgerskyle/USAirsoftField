@@ -11,7 +11,7 @@ import { confirmInventoryChange } from './utils/confirmInventoryChange';
 import { PackageLabel } from './PackageHandoff';
 import { validGearTag } from './utils/rentalGear';
 
-export function ArmoryPlayer({ card, onlyResult, formLink, formLabel, onIssue, onSync, firebase, packageOptions = [] }) {
+export function ArmoryPlayer({ card, onlyResult, formLink, formLabel, onIssue, onSync, firebase, removeAction, packageOptions = [] }) {
     const {form, person, name, group, stage, pending, syncRequired, conflict, archived} = card;
     const [edits, setEdits] = useState({});
     const [working, setWorking] = useState(false);
@@ -92,6 +92,7 @@ export function ArmoryPlayer({ card, onlyResult, formLink, formLabel, onIssue, o
             {stage === 'waiting' && (!onlyResult || !entering) && <button type="button" disabled={working} aria-expanded={Boolean(entering)}
                 className={entering ? 'btn btn-outline-primary' : 'btn btn-primary'}
                 onClick={() => setPickupOpen(!entering)}>{entering ? 'Hide numbers' : 'Hand out gear'}</button>}
+            {stage === 'waiting' && !working && removeAction}
             {stage === 'desk' && formLink && <Link className="btn btn-primary" to={formLink}>{cardSetup ? 'Finish card setup' : paymentNeeded ? 'Confirm hold on rental form' : 'Verify waiver on rental form'}</Link>}
             {canService && <button type="button" className={serviceOpen ? 'btn btn-outline-primary' : 'btn btn-primary'} aria-expanded={serviceOpen}
                 onClick={() => setServiceOpen(!serviceOpen)}>{serviceOpen ? 'Hide gear controls' : 'Swap or return gear'}</button>}

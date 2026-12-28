@@ -8,6 +8,8 @@ import LatePartyGear from './LatePartyGear';
 import { v4 as uuid } from 'uuid';
 import PackageHandoff, { PackageLabel, reservePackage } from './PackageHandoff';
 import { standardItems } from './StandardPackage';
+import { sameVisit as visitMatches, sameRequest, waitingTarget, confirmWaitingRemoval, removeWaitingRental } from './WaitingRental';
+import { releasedPlayerForm } from './utils/latePartyRental';
 import { hostedRentalsEnabled } from './rentalCardProvider';
 import { isCardCleanupStarted } from './utils/rentalHold';
 import RentalPickupChoice from './RentalPickupChoice';
@@ -30,8 +32,6 @@ function openPartyFor(forms, arrival) {
         form.checkInGroup.date === arrival.date);
 }
 
-const visitMatches = (a, b) => a && b && a.date === b.date && a.playerId === b.playerId && a.checkedInAt === b.checkedInAt;
-
 export default function RentalPickupQueue({ firebase, uid, isAdmin, rentalForms, rentalOptions, birthdayHolds, holdsPending, holdsError, availabilityTime, catalogPending, initialFormKey, initialInstance, onClearFocus }) {
     const [desk, setDesk] = useState(null);
     const [archived, setArchived] = useState([]);
@@ -47,6 +47,9 @@ export default function RentalPickupQueue({ firebase, uid, isAdmin, rentalForms,
     const [revision, setRevision] = useState(0);
     const [archiveRetry, setArchiveRetry] = useState(0);
     const inFlight = useRef(new Set());
+    const [removing, setRemoving] = useState('');
+    const latestForms = useRef(rentalForms);
+    latestForms.current = rentalForms;
     const backPath = isAdmin ? '/admin/rentalform' : '/dashboard/rentalform';
     const date = desk?.date || armoryFieldDay();
     const routes = armoryQueries(rentalForms, date).join('\n');
@@ -60,7 +63,7 @@ export default function RentalPickupQueue({ firebase, uid, isAdmin, rentalForms,
             reading = true;
             try {
                 const next = await readDesk(controller.signal);
-                if (!controller.signal.aborted) { setDesk(next); setError(''); }
+                if (!controller.signal.aborted && !inFlight.current.size) { setDesk(next); setError(''); }
             } catch (failure) {
                 if (!controller.signal.aborted) setError(failure.message || 'Could not refresh the armory.');
             } finally { reading = false; }
@@ -112,6 +115,37 @@ export default function RentalPickupQueue({ firebase, uid, isAdmin, rentalForms,
 
     const packageOptions = standardItems(rentalOptions);
     const queue = useMemo(() => armoryQueue(rentalForms,desk,archived),[rentalForms,desk,archived]);
+    async function remove(target) {
+        if (inFlight.current.size || !confirmWaitingRemoval(target)) return;
+        const signal = actor.current.signal;
+        inFlight.current.add('remove');
+        setRemoving(target.name);
+        setActionError(''); setNotice('');
+        try {
+            await removeWaitingRental(target,{firebase,uid,signal,readDesk,currentForms:()=>latestForms.current});
+            if (signal.aborted) return;
+            if (target.pending) setDesk(previous => previous && ({...previous,
+                players:previous.players.filter(row=>!sameRequest(row,target.pending))}));
+            setNotice(target.name + ' removed from Waiting.' +
+                (target.units.length ? ' Unissued gear released. Rental form kept.' : '') +
+                (target.admission ? ' Check-in unchanged.' : ''));
+        } catch (failure) {
+            if (!signal.aborted) setActionError(failure.message || 'Could not remove this rental. Refresh Waiting.');
+        } finally {
+            inFlight.current.delete('remove');
+            if (!signal.aborted) { setRemoving(''); setRevision(value=>value+1); }
+        }
+    }
+    function removeButton(row, card) {
+        const target = waitingTarget(rentalForms,row,card);
+        if (!target) return null;
+        return <button type="button" className="btn btn-outline-danger armory-remove"
+            aria-label={'Remove ' + target.name + ' from Waiting'}
+            disabled={!desk || Boolean(error || removing || (target.form && (holdsPending || holdsError)))}
+            onClick={()=>remove(target)}>
+            {removing === target.name ? 'Removing…' : 'Remove from Waiting'}
+        </button>;
+    }
     async function sync(card, admission, signal) {
         const {form} = card;
         const {playerId, date, checkedInAt} = admission;
@@ -121,6 +155,10 @@ export default function RentalPickupQueue({ firebase, uid, isAdmin, rentalForms,
         return result;
     }
     async function quickPickup(player, details) {
+        if (inFlight.current.has('remove')) return;
+        const key = 'assign:' + player.playerId;
+        if (inFlight.current.has(key)) return;
+        inFlight.current.add(key);
         const signal = actor.current.signal;
         setActionError(''); setNotice('');
         const recheck = async () => {
@@ -143,9 +181,12 @@ export default function RentalPickupQueue({ firebase, uid, isAdmin, rentalForms,
                 setRevision(value=>value+1);
             }
             throw failure;
+        } finally {
+            inFlight.current.delete(key);
         }
     }
     async function perform(card, numbers, operationId, requirePackage = false) {
+        if (inFlight.current.has('remove')) throw new Error('Finish the removal before issuing gear.');
         if (inFlight.current.has(card.key)) return;
         inFlight.current.add(card.key);
         const signal = actor.current.signal;
@@ -161,6 +202,9 @@ export default function RentalPickupQueue({ firebase, uid, isAdmin, rentalForms,
                 if (signal.aborted) return;
                 const possible = armoryQueue(card.archived ? [] : [card.form], currentDesk, card.archived ? [card.form] : [])
                     .cards.find(item => item.key === card.key);
+                if (!physicalSaved && card.pending && !sameRequest(card.pending,possible?.pending)) {
+                    throw new Error('The waiting request changed. Refresh pickups before issuing equipment.');
+                }
                 if (requirePackage && (possible?.pending?.rentalPackage !== 'standard' ||
                     possible.pending.groupId || possible.pending.groupEntryId || possible.pending.displayName !== card.name)) {
                     throw new Error('Package request changed. Review the saved reservation before handout.');
@@ -234,7 +278,7 @@ export default function RentalPickupQueue({ firebase, uid, isAdmin, rentalForms,
     const clearable = returns.filter(({card, markers}) => markers.length && !clearedCards.has(card) && matchesArmorySearch(card, terms));
     const focusedParty = focus && rentalForms.find(form => form.complete && !form.returned && matchesFocus(form));
     const unassigned = (focus || stage === 'waiting' || searching) ? queue.unassigned.filter(row =>
-        (!focus || (focusedParty && openPartyFor(rentalForms, row) === focusedParty)) &&
+        (!focus || (focusedParty && (openPartyFor(rentalForms, row) || releasedPlayerForm(rentalForms,row)) === focusedParty)) &&
         !desk.issued.some(receipt => visitMatches(receipt, row)) &&
         (!terms || [row.displayName,row.groupName].join(' ').toLowerCase().includes(terms)) &&
         !drafts.some(form => playerRentalMatch(form, row))) : [];
@@ -271,7 +315,7 @@ export default function RentalPickupQueue({ firebase, uid, isAdmin, rentalForms,
                 holdsError={holdsError} availabilityTime={availabilityTime} />
         </details>}
         {unassigned.map(row => {
-            const party = openPartyFor(rentalForms, row);
+            const party = openPartyFor(rentalForms, row) || releasedPlayerForm(rentalForms,row);
             const path = row.groupId ? groupRentalLink(row.groupId, isAdmin) : checkInRentalLink(row.playerId, row.date, isAdmin);
             const draft = rentalForms.find(form => !form.complete && playerRentalMatch(form, row)) || (party && !party.complete && party);
             const standard = row.rentalPackage === 'standard';
@@ -290,18 +334,19 @@ export default function RentalPickupQueue({ firebase, uid, isAdmin, rentalForms,
                 </div>
                 {quick ? <PackageHandoff player={row} items={packageOptions} rentalForms={rentalForms}
                     key={JSON.stringify([row.displayName,packageOptions.map(item=>item.value)])}
-                    birthdayHolds={birthdayHolds} disabled={Boolean(catalogPending || holdsPending || holdsError || error)}
+                    birthdayHolds={birthdayHolds} disabled={Boolean(removing || catalogPending || holdsPending || holdsError || error)}
                     onConfirm={details=>quickPickup(row,details)}
                     fallback={<Link className="btn btn-link" to={path+'&pickup=arrived'}>Full rental form</Link>}/> :
                 canAssign ? <button type="button" className="btn btn-primary"
-                    disabled={catalogPending || holdsPending || Boolean(holdsError)}
-                    onClick={() => setAssignment({player:row, formKey:party.key, instance:party.createRequestId})}>Assign party gear</button> :
+                    disabled={Boolean(removing || catalogPending || holdsPending || holdsError)}
+                    onClick={() => setAssignment({player:row, formKey:party.key, instance:party.createRequestId})}>{party.checkInGroup ? 'Assign party gear' : 'Assign gear'}</button> :
                     isCardCleanupStarted(party) ? <p>This party rental is closing. Review it at the rental desk.</p> :
                     path ? <Link className="btn btn-primary" to={path+'&pickup=arrived'}>{draft ? 'Finish rental setup' : 'Assign gear'}</Link> :
                         <p>Look up this player in check-in to assign gear.</p>}
+                {removeButton(row)}
                 </div>}
                 {selected && <LatePartyGear firebase={firebase} uid={uid} form={party} player={row} rentalForms={rentalForms}
-                    rentalOptions={rentalOptions} birthdayHolds={birthdayHolds} disabled={catalogPending || holdsPending || Boolean(holdsError)}
+                    rentalOptions={rentalOptions} birthdayHolds={birthdayHolds} disabled={Boolean(removing || catalogPending || holdsPending || holdsError)}
                     onCancel={() => setAssignment(null)} onVerifyAdmission={async () => {
                         const latest = await readDesk(actor.current.signal);
                         const player = latest.players.find(candidate => visitMatches(candidate, row) &&
@@ -333,7 +378,7 @@ export default function RentalPickupQueue({ firebase, uid, isAdmin, rentalForms,
                 form.participants?.[card.person.personKey]?.groupEntryId, card.admission?.checkedInAt, card.pending?.rentalPackage,
                 card.person.rows.map(row => [row.unitKey, row.id, row.value])]);
             return <ArmoryPlayer key={identity} card={card} onlyResult={onlyResult} formLink={link} formLabel={admission?.groupId ? 'Open party rental' : 'Open player rental'}
-                packageOptions={packageOptions} firebase={firebase} onIssue={perform} onSync={perform}/>;
+                removeAction={removeButton(card.pending,card)} packageOptions={packageOptions} firebase={firebase} onIssue={perform} onSync={perform}/>;
         })}
         {drafts.map(form => {
             const names = Object.values(form.participants || {}).map(player => player?.name)
@@ -348,6 +393,8 @@ export default function RentalPickupQueue({ firebase, uid, isAdmin, rentalForms,
                     <p className="rental-pickup__group">{rentalDraftProblem(form) || 'Finish waiver review before pickup.'}</p>
                 </div>
                 <Link className="btn btn-primary" to={backPath + '?' + params}>Finish rental setup</Link>
+                {queue.unassigned.filter(row=>playerRentalMatch(form,row)).map(row=>
+                    <div key={row.playerId} className="armory-draft-request">{row.displayName} {removeButton(row)}</div>)}
             </article>;
         })}
         {!desk && !error && <p role="status">Checking today’s rental admissions…</p>}
