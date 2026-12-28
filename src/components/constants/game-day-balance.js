@@ -7,6 +7,7 @@ export const placementReasonLabels = {
   buddy: 'keeps Battle Buddies together',
   preference: 'honors the requested side',
   headcount: 'closer team sizes',
+  objectives: 'balances Objective Players',
   tierA: 'spreads A Tier players',
   topTiers: 'spreads A and B Tier players',
   experience: 'spreads players with limited experience',
@@ -51,8 +52,20 @@ function balancePlacement(board, players) {
   const onTeam = counts.camo; // Equal projected headcount gaps imply equal starting teams.
   if (!onTeam) return preferredSide ? { side: preferredSide, reason: 'preference' } : null;
 
-  const votes = [];
   const balance = board.playingBalance ?? board.balance;
+  // An intact group adds the same block of Objective Players to either side.
+  // Sending a positive block to the side with fewer always minimizes the gap.
+  const camoObjectives = balance?.camo?.objectivePlayers;
+  const solidObjectives = balance?.solid?.objectivePlayers;
+  if (camoObjectives !== solidObjectives &&
+      [camoObjectives, solidObjectives].every(value => validCount(value) && value <= onTeam) &&
+      players.some(player => player.objectivePlayer === true && player.membershipStatus !== 'guest' &&
+        player.membershipStatus !== 'waiver-only' && player.kind !== 'guest' &&
+        !String(player.memberId || player.playerId || '').startsWith('guest:'))) {
+    return { side: camoObjectives < solidObjectives ? 'camo' : 'solid', reason: 'objectives' };
+  }
+
+  const votes = [];
   const camoStrength = balance?.camo?.strength, solidStrength = balance?.solid?.strength;
   if ([camoStrength, solidStrength].every(value => Number.isFinite(value) && value >= 0)) {
     const incoming = players.reduce((sum, player) => sum + playerStrength(player), 0);
