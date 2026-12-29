@@ -412,8 +412,8 @@ test('offers the daytime Countdown Heist and a read-only TV preview from the eve
   openCheckIn(admin, { path: '/admin/field/operations' });
   const preview = await screen.findByRole('link', { name: 'Preview Heist TV' });
   expect(preview).toHaveAttribute('href', 'https://app.usairsoftfield.com/operation-series-tv.html?demo=1&event=countdown-heist');
-  expect(screen.getByText('Dec 31 · 9 AM – 3 PM')).toBeVisible();
-  expect(screen.getByRole('link', { name: /Event poster · HK Army Hi-Capa raffle/ })).toHaveAttribute('href', 'https://app.usairsoftfield.com/assets/series/heist-poster.png');
+  expect(screen.getByText('Fri, Jan 1, 2027 · 9 AM – 3 PM')).toBeVisible();
+  expect(screen.getByRole('link', { name: /Event poster · Sponsored by HK Army/ })).toHaveAttribute('href', '/assets/series/heist-jan1-2027.jpg');
   // This jsdom predates browser UUID support used to identify a new draft.
   const prior = Object.getOwnPropertyDescriptor(window, 'crypto');
   Object.defineProperty(window, 'crypto', { configurable: true, value: { randomUUID: () => 'ed4a779c-772e-48bb-b4d6-fcbc73e8fafe' } });
@@ -423,14 +423,52 @@ test('offers the daytime Countdown Heist and a read-only TV preview from the eve
     if (prior) Object.defineProperty(window, 'crypto', prior);
     else delete window.crypto;
   }
-  expect(screen.getByDisplayValue('2026-12-31')).toBeVisible();
+  expect(screen.getByDisplayValue('2027-01-01')).toBeVisible();
+  const jobs = [
+    ['Secure the Routes', 'skirmesh-gridlock', /steady lights/],
+    ['Crack the Vault', 'skirmesh-shield-down', /10:00 left, freeze relays/],
+    ['The Counter-Heist', 'skirmesh-vault-shift', /Unique Loot/],
+    ['Split the Score', 'skirmesh-dead-drop', /Packet 24 counts as three/],
+    ['Player’s Choice Job', 'skirmesh-ghost-run', /C to D or D to C/],
+  ];
+  const rows = document.querySelectorAll('[data-round]');
+  expect(rows).toHaveLength(6);
+  jobs.forEach(([title, modeId, briefing], index) => {
+    const row = rows[index];
+    expect(row.querySelector('[name="roundTitle"]')).toHaveValue(title);
+    expect(row.querySelector('[name="minutes"]')).toHaveValue(25);
+    expect(row.querySelector('[name="modeId"]')).toHaveValue(modeId);
+    expect(row.querySelector('[name="briefing"]').value).toMatch(briefing);
+    expect(row.querySelector('[data-layout]')).toBeVisible();
+  });
   expect(screen.getByDisplayValue('The Last Getaway')).toBeVisible();
-  expect(screen.getByDisplayValue(/Banked bags are safe and worth \$10,000 each.*\$20,000 per bag/)).toBeVisible();
+  expect(rows[5].querySelector('[name="minutes"]')).toHaveAttribute('readonly');
+  expect(rows[5].querySelector('[name="modeId"]')).toHaveValue('');
+  expect(rows[5].querySelector('[data-layout]')).not.toBeVisible();
+  expect(rows[5].querySelector('[name="briefing"]').value).toMatch(/\$10,000.*5:00 left.*\$20,000 per bag.*No win bonus/);
   expect(document.querySelectorAll('[name="points"]')).toHaveLength(0);
   expect(screen.getByText(/one random job gets the .*Golden Jackpot/i)).toBeVisible();
   expect(document.body.textContent).toContain('$25,000');
   expect(document.body.textContent).toContain('$12,500');
   expect(fetch).toHaveBeenCalledTimes(2);
+
+  const id = 'ed4a779c-772e-48bb-b4d6-fcbc73e8fafe';
+  fetch.mockImplementationOnce((url, options) => {
+    const plan = JSON.parse(options.body);
+    const saved = { ...plan, status: 'planned', revision: 1, jackpotJob: 3 };
+    return Promise.resolve(reply({ serverNow: new Date().toISOString(), changedId: id, events: [saved] }));
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Save event' }));
+  await screen.findByText('Skirmesh · Ghost Run');
+  const plan = JSON.parse(fetch.mock.calls[2][1].body);
+  expect(plan).toMatchObject({ action: 'create', id, date: '2027-01-01', format: 'heist' });
+  expect(plan).not.toHaveProperty('jackpotJob');
+  expect(plan.rounds).toMatchObject([
+    ...jobs.map(([title, modeId]) => ({ title, modeId, minutes: 25, points: 0 })),
+    { title: 'The Last Getaway', minutes: 15, points: 0 },
+  ]);
+  expect(plan.rounds[5]).not.toHaveProperty('modeId');
+  expect(plan.rounds[5]).not.toHaveProperty('briefingMap');
 });
 
 test('the staff website submits slip owners to the shared service and retains cash during the TV blackout', async () => {
