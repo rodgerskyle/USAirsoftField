@@ -35,16 +35,24 @@ const escapeText = text => String(text??'').replace(/[&<>"']/g,c=>({'&':'&amp;',
 const e = escapeText;
 const blankRound = (title='',briefing='',points=1) => ({title,minutes:25,briefing,points});
 const emptyPlan = () => ({title:'',date:'',notes:'',rounds:[blankRound()]});
+const heistDate = '2027-01-01';
+const heistJob = (title,modeId,briefing) => ({...blankRound(title,briefing,0),modeId});
 const templates = {
-  heist:()=>({format:'heist',title:'The Countdown Heist',date:'2026-12-31',
-    notes:'9 AM – 3 PM in Anderson, CA. HK Army raffle prize – Hostile Boogie Man Hi-Capa airsoft pistol. Camo Crew vs. Solid Crew. '+cashRules,
+  heist:()=>({format:'heist',title:'The Countdown Heist',date:heistDate,
+    notes:'9 AM – 3 PM Pacific in Anderson, CA. HK Army raffle prize – Hostile Boogie Man Hi-Capa airsoft pistol. Camo is yellow. Solid is blue. A = Blue Conex 1, B = Blue Conex 2, C = Field 1, D = Field 2. Secure one safe per crew. Eight numbered cash packs per round. Hide the one gold bar only in the secret round picked by the desk. It pays $5,000 once at a crew bank before the horn, never double at extraction. Carry one item, drop on a hit. Skirmesh scores do not convert to cash. '+cashRules,
     rounds:[
-      blankRound('Secure the Routes','Hold a majority of the routes at the horn.',0),
-      blankRound('Crack the Vault','Attackers must extract the designated cases. Defenders protect the vault.',0),
-      blankRound('The Counter-Heist','Swap attackers and defenders. Use the same vault, cases and time limit.',0),
-      blankRound('Split the Score','Send packets and one case worth three packets down different routes. Case values count only inside this job.',0),
-      blankRound('Player’s Choice Job','Let players vote between shipment interception and extraction. Brief both crews on the winning choice.',0),
-      {...blankRound('The Last Getaway','Carry one visible bag at a time. Drop it when hit. Either crew can recover it. Banked bags are safe and worth $10,000 each. Special extractions open in the final 5 minutes and pay $20,000 per bag. Banks stay open. Unbanked loot scores zero at the horn.',0),minutes:15},
+      heistJob('Secure the Routes','skirmesh-gridlock',
+        'Capture and hold both Blue Conexes and Field 1 and 2. All four are equal. Help teammates finish captures. Only steady lights earn hold points. Highest Skirmesh control score at 25 minutes wins. Equal scores draw. Hand numbered cash to your bank ref.'),
+      heistJob('Crack the Vault','skirmesh-shield-down',
+        'Hold A, B and C. At 10:00 left, freeze relays. The crew with more steady relays attacks. Break ties by control score. If still tied, draw. Attackers may engage only the linked target at D on the ref call. Confirmed break before the horn wins. Otherwise defenders win. Safes are never targets.'),
+      heistJob('The Counter-Heist','skirmesh-vault-shift',
+        'Capture either Blue Conex to take one RAID bundle while your color is steady. Scan at your crew rack and leave it there. C is Camo, D is Solid. Either crew can steal from the open racks. Only a confirmed deposit moves credit. Drop carried loot if hit. Highest Unique Loot score wins. Ties draw. The safes stay protected.'),
+      heistJob('Split the Score','skirmesh-dead-drop',
+        'Four caches contain six tagged packets each. Carry one to your crew’s Blue Conex. A is Camo, B is Solid. Scan and hand it to the ref. Set it down on a hit. Each accepted delivery counts once. Packet 24 counts as three only in the referee tally. The higher tally wins. Ties draw. If all 24 arrive early, hunt hidden cash until the horn.'),
+      heistJob('Player’s Choice Job','skirmesh-ghost-run',
+        'Players vote on direction before setup. Both crews run the winning route, C to D or D to C. A tie goes C to D. Use the same band at entry, both different Blue Conexes in either order and exit. Finish within 20 minutes and before the horn. Hits do not reset the clock. Re-enter for another attempt. The crew with more confirmed finishes wins. Equal totals draw.'),
+      {...blankRound('The Last Getaway',
+        'Four bags start at neutral sites. Take one visible bag. Set it down on a hit. Either crew can recover it. A handoff at your bank pays $10,000 all game. With 5:00 left, two more bags appear, one per Blue Conex, and the special extraction opens for $20,000 per bag. One handoff per ID. Slips and any gold bar go to your bank only. Unbanked bags score zero. No win bonus. The crew with the most total event cash wins.',0),minutes:15},
     ]}),
   cold:()=>({title:'Operation Cold Start',date:'',notes:'Track time advantages in the round notes. Confirm the overall winner after the finale.',
     rounds:[blankRound('Bottle Domination'),blankRound('Power Struggle','The winning team gets a 15-second advantage in the finale. A draw gives neither team an advantage.'),
@@ -92,9 +100,9 @@ const previewLink='<a class="ops-btn" href="'+e(heistDemo)+'" target="_blank" re
 const heistButton=()=>button('template','Countdown Heist','ops-gold','data-value="heist"');
 function heistBanner(useTemplate) {
   return '<section class="ops-heist" aria-label="The Countdown Heist"><img src="'+heistLogo+'" alt="The Countdown Heist">'+
-    '<div><strong>'+(useTemplate?'Dec 31 · 9 AM – 3 PM':'9 AM – 3 PM · Six jobs')+'</strong>'+
+    '<div><strong>'+(useTemplate?eventDate({date:heistDate})+' · 9 AM – 3 PM':'9 AM – 3 PM · Five Skirmesh jobs + cash finale')+'</strong>'+
     '<small>Preview with sample scores. The live TV stays unchanged.</small><br>'+
-    '<a class="ops-prize-link" href="https://app.usairsoftfield.com/assets/series/heist-poster.png" target="_blank" rel="noopener noreferrer">Event poster · HK Army Hi-Capa raffle</a></div>'+
+    '<a class="ops-prize-link" href="/assets/series/heist-jan1-2027.jpg" target="_blank" rel="noopener noreferrer">Event poster · Sponsored by HK Army</a></div>'+
     group(useTemplate?heistButton():'',previewLink)+'</section>';
 }
 function scoreStrip(totals,series=false) {
