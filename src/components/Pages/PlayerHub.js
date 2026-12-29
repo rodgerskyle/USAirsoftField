@@ -6,6 +6,7 @@ import { boardRefreshLimit, scheduleBoardRefresh } from './skirmesh-board-refres
 import PlayerHubAccount from './PlayerHubAccount';
 import { SkirmeshGameDay } from './PlayerSkirmeshStats';
 import PlayerHubInstall from './PlayerHubInstall';
+import LiveSkirmesh from './LiveSkirmesh';
 import './PlayerHub.css';
 
 const STORAGE_KEY = 'usaw-player-hub-v1';
@@ -506,12 +507,14 @@ export default function PlayerHub() {
           <p className="ph-hero-copy">Your player account, your squad, and your next game day.</p>
           <div className="ph-actions">
             <button className="ph-button ph-button-primary" type="button" onClick={() => focusTool('my-game-day')}>My Game Day <Icon name="arrow" size={18} /></button>
+            <button className="ph-button ph-button-secondary" type="button" onClick={() => focusTool('usaw-live-game')}>Live Skirmesh map</button>
             <Link className="ph-button ph-button-secondary" to="/missions">My missions</Link>
             <button className="ph-button ph-button-secondary" type="button" onClick={() => focusTool('player-loadouts')}>Pack your kit <Icon name="arrow" size={18} /></button>
           </div>
         </div><PlayerHubInstall /></div>
       </header>
       <div className="ph-wrap ph-content" id="my-game-day" tabIndex={-1}>
+        <LiveSkirmesh />
         <PlayerHubAccount />
         <SkirmeshLeaderboard />
         <section aria-labelledby="player-field-links">

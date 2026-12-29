@@ -4,6 +4,7 @@ import fullMap from '../../assets/MapHigherRes.png';
 import previewMap from '../../assets/MapLowerRes.png';
 import { fieldLandmarks, subscribeFieldMap } from './skirmesh-layouts';
 import { boundaries } from './skirmesh-boundaries';
+import LiveSkirmesh from './LiveSkirmesh';
 import './map.css';
 
 const zoomLevels = [100, 150, 200, 300, 400];
@@ -89,6 +90,7 @@ export default function Map() {
                     <p>Get familiar with the US Airsoft World layout before game day.</p>
                 </header>
 
+                <LiveSkirmesh />
                 <section className="field-map-viewer" aria-labelledby="field-map-title">
                     <div className="field-map-toolbar">
                         <h2 id="field-map-title">Explore the field</h2>

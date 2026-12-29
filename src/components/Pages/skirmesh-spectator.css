@@ -1,0 +1,109 @@
+.usaw-watch {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 15px;
+  background: linear-gradient(110deg, #0a1b2d 4%, #142f4c 100%);
+  color: #fff;
+  font-size: 1rem;
+  line-height: 1.4;
+  text-align: left;
+  scroll-margin-top: 6rem;
+  box-shadow: 0 3px 10px #091b3112;
+}
+#lg-spectator:not(:empty), .field-map-shell .usaw-watch { margin-bottom: 1.25rem; }
+.usaw-watch [hidden] { display: none !important; }
+.usaw-watch .uw-row, .usaw-watch .uw-bar, .usaw-watch .uw-actions, .usaw-watch .uw-teams {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+.usaw-watch .uw-row { padding: 1.1rem 1.35rem; }
+.usaw-watch .uw-mark { width: 2.8rem; flex-shrink: 0; }
+.usaw-watch .uw-copy { flex: 1 1 15rem; min-width: 0; }
+.usaw-watch .uw-heading {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  color: #adc9e7;
+  font-size: .8125rem;
+  font-weight: 750;
+  letter-spacing: .105em;
+  text-transform: uppercase;
+}
+.usaw-watch .uw-heading b {
+  padding: .12rem .48rem;
+  margin-left: .25rem;
+  border-radius: 4px;
+  background: #96efc8;
+  color: #10352d;
+  font-size: .75rem;
+  letter-spacing: .07em;
+}
+.usaw-watch[data-state="Paused"] .uw-heading b { color: #482c00; background: #ffd687; }
+.usaw-watch .uw-copy h2 {
+  margin: .2rem 0;
+  color: #fff;
+  font-family: inherit;
+  font-size: clamp(1.25rem, 2.2vw, 1.6rem);
+  font-weight: 750;
+  line-height: 1.2;
+  letter-spacing: -.025em;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+.usaw-watch .uw-meta { font-size: .875rem; color: #c6d7ec; margin: .3rem 0 0; }
+.usaw-watch .uw-teams { gap: .9rem 1.4rem; max-width: 100%; }
+.usaw-watch .uw-teams div {
+  border-left: 4px solid;
+  padding: 0 .4rem 0 .7rem;
+  font-size: .9375rem;
+  color: #d2dfee;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.usaw-watch .uw-teams strong { display: block; color: white; font-size: 1.125rem; }
+.usaw-watch .uw-actions { gap: .5rem; }
+.usaw-watch .uw-actions button {
+  min-height: 44px;
+  border: 1px solid #829ab5;
+  background: transparent;
+  color: #fff;
+  border-radius: 9px;
+  padding: .6rem .95rem;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  text-transform: none;
+}
+.usaw-watch .uw-actions .uw-map { background: #c7253c; border-color: #ee5266; }
+.usaw-watch .uw-actions button:hover { background: #315173; }
+.usaw-watch .uw-actions .uw-map:hover { background: #ac152a; }
+.usaw-watch .uw-actions button:disabled { color: #c6d7ec; cursor: progress; }
+.usaw-watch :focus-visible { outline: 3px solid #ffd25a; outline-offset: 3px; }
+.usaw-watch .uw-bar {
+  background: #081626;
+  justify-content: space-between;
+  gap: .25rem 1rem;
+  padding: .25rem 1.25rem;
+  font-size: .9375rem;
+}
+.usaw-watch .uw-bar a { color: #bfdbfd; padding: .7rem 0; text-decoration: underline; }
+.usaw-watch .uw-screen { background: #081626; }
+.usaw-watch iframe {
+  display: block;
+  width: 100%;
+  height: clamp(480px, 76vh, 860px);
+  border: 0;
+  pointer-events: none;
+}
+@media (max-width: 700px) {
+  .usaw-watch .uw-row { padding: 1rem; gap: .85rem; }
+  .usaw-watch .uw-copy { flex-basis: 100%; }
+  .usaw-watch .uw-mark { display: none; }
+  .usaw-watch .uw-teams, .usaw-watch .uw-actions { flex-basis: 100%; }
+  .usaw-watch .uw-actions button, .usaw-watch .uw-teams div { flex-grow: 1; }
+  .usaw-watch .uw-bar { padding-inline: 1rem; font-size: .875rem; }
+  .usaw-watch iframe { height: clamp(480px, 68vh, 660px); }
+}
