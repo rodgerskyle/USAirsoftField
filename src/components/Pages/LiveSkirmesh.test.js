@@ -194,7 +194,10 @@ test('narrated replay uses the chosen match, clears old events on seek, and stop
   window.AudioContext = class {
     constructor() { this.currentTime = 0; this.close = close; }
     async resume() {}
-    async decodeAudioData() { return {duration:23.45}; }
+    async decodeAudioData(bytes) {
+      if (Array.from(new Uint8Array(bytes)).join(',') !== '73,68,51,255') throw Error('Wrong audio bytes');
+      return {duration:23.45};
+    }
     createBufferSource() { return {start:startCue,stop,disconnect(){},connect(){}}; }
   };
   try {
@@ -219,8 +222,9 @@ test('narrated replay uses the chosen match, clears old events on seek, and stop
     expect(document.querySelector('.uw-pins button').title).toContain('East Blue Conex');
     fireEvent.input(seek,{target:{value:'0'}});
     expect(document.querySelector('.uw-pins button')).toBeNull();
-    global.fetch.mockResolvedValueOnce({ok:true,arrayBuffer:async () => new ArrayBuffer(1)});
+    global.fetch.mockResolvedValueOnce(reply('SUQz/w=='));
     await act(async () => click('Audio off'));
+    expect(fetch).toHaveBeenLastCalledWith('/assets/usaw-skirmesh-calls.json',expect.objectContaining({credentials:'omit'}));
     expect(startCue).toHaveBeenCalledWith(0,0,1.55);
     click('Play');
     expect(screen.getByRole('button',{name:'Pause'})).toBeVisible();

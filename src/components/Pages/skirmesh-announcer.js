@@ -61,8 +61,13 @@ export function replayAnnouncer(button,url,notice) {
       await audio.resume();
       if (!buffer) {
         const result = await fetch(url,{credentials:'omit',signal:request.signal});
-        if (!result.ok) throw Error('Audio unavailable');
-        buffer = await audio.decodeAudioData(await result.arrayBuffer());
+        if (!result.ok || /text\/html/i.test(result.headers?.get('content-type'))) throw Error('Audio unavailable');
+        // The website CDN serves the app shell for MP3 paths. Decode the
+        // same-origin build wrapper just as the Barracks TV mixer does.
+        const bytes = url.endsWith('.json')
+          ? Uint8Array.from(window.atob(await result.json()),ch => ch.charCodeAt(0)).buffer
+          : await result.arrayBuffer();
+        buffer = await audio.decodeAudioData(bytes);
         if (buffer.duration < 23.05) throw Error('Incomplete audio');
       }
       if (disposed || document.hidden || request.signal.aborted) return;
