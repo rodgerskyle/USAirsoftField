@@ -19,16 +19,19 @@ import { mountHolidayTV } from './holiday-tv.js';
 import { holidayThemes } from './holiday-themes.js';
 import { mountHivefallTV } from './hivefall-display';
 import { mountHiveSectorsTV } from './hive-sectors-display';
+import { mountSkirmeshTV } from './skirmesh-tv';
 import './FieldRounds.css';
 import './holiday-tv.css';
+import './skirmesh-tv.css';
 
 const companionOrigin = 'https://app.usairsoftfield.com';
 
-function soundScene({ briefingActive, hivefallActive, sectorsActive, roundMap, nextMap, eventTV }) {
+function soundScene({ briefingActive, hivefallActive, sectorsActive, roundMap, nextMap, skirmeshActive, eventTV }) {
     if (briefingActive) return 'briefing';
     if (hivefallActive) return 'victory';
     if (sectorsActive) return 'hive';
     if (roundMap || nextMap) return 'briefing';
+    if (skirmeshActive) return 'skirmesh';
     return eventTV ? 'hive' : 'lobby';
 }
 
@@ -63,20 +66,24 @@ export default function BarracksTV(props) {
     return <LiveBarracksTV key={eventTV ? 'hivefall' : 'regular'} {...props} eventTV={eventTV} />;
 }
 
-function LiveBarracksTV({ request = requestPublicFieldTool, eventTV }) {
+function LiveBarracksTV({ request = requestPublicFieldTool, eventTV, skirmesh = request === requestPublicFieldTool }) {
     const dark = useAppearance()?.theme === 'dark';
     const { board, error, now, refresh } = useLiveFieldBoard(request);
     const display = useRef(null);
     const winners = useRef(null);
     const sectorHost = useRef(null);
     const sectorReceiver = useRef(null);
+    const skirmeshHost = useRef(null);
+    const skirmeshReceiver = useRef(null);
     const soundHost = useRef(null);
     const sound = useRef(null);
     const holiday = useRef(null);
     const holidayId = board?.holidayTV?.id || 'standard';
     const layers = useRef({ briefingActive: false, hivefallActive: false, eventTV });
-    const [{ briefingActive, hivefallActive, sectorsActive = false, roundMap, nextMap }, setLayers] = useState(layers.current);
-    const holidayHidden = briefingActive || sectorsActive || hivefallActive || roundMap || nextMap;
+    const [{ briefingActive, hivefallActive, sectorsActive = false, skirmeshActive = false, roundMap, nextMap },
+        setLayers] = useState(layers.current);
+    const staffDisplay = Boolean(briefingActive || sectorsActive || hivefallActive || roundMap || nextMap);
+    const holidayHidden = staffDisplay || skirmeshActive;
     const holidayVisible = !eventTV && !holidayHidden && holidayThemes.some(t => t.id === holidayId);
     const logo = dark || holidayVisible ? shield : wordmark;
     const [fullscreen, setFullscreen] = useState(false);
@@ -96,6 +103,10 @@ function LiveBarracksTV({ request = requestPublicFieldTool, eventTV }) {
     const clock = board?.barracksClock;
     const showClock = runningBarracksClock(clock, displayTime);
     const safetyBrief = clock?.kind === 'safetyBrief';
+    // An injected schedule provider stays separate from the production USAW feed unless it opts in.
+    const followSkirmesh = skirmesh && !eventTV;
+    // Give the safety countdown's 2.4 second horn time to finish before switching audio.
+    const coverSkirmesh = staffDisplay || (safetyBrief && now < Date.parse(clock.endsAt) + 3000);
 
     useEffect(() => fitBarracksScreen(display.current), [request]);
 
@@ -128,6 +139,22 @@ function LiveBarracksTV({ request = requestPublicFieldTool, eventTV }) {
     useEffect(() => {
         holiday.current?.update(holidayId);
     }, [holidayId]);
+
+    // Keep one viewer through board refreshes so the interactive map and its audio survive clock ticks.
+    useEffect(() => {
+        if (!followSkirmesh) return;
+        const viewer = mountSkirmeshTV(skirmeshHost.current, companionOrigin + '/api/skirmesh/live',
+            skirmeshActive => updateLayers({ skirmeshActive }));
+        skirmeshReceiver.current = viewer;
+        return () => {
+            skirmeshReceiver.current = null;
+            viewer.destroy();
+        };
+    }, [followSkirmesh, updateLayers]);
+
+    useEffect(() => {
+        skirmeshReceiver.current?.setCovered(coverSkirmesh);
+    }, [coverSkirmesh, followSkirmesh]);
 
     useEffect(() => {
         const onCue = name => sound.current?.cue(name);
@@ -192,14 +219,15 @@ function LiveBarracksTV({ request = requestPublicFieldTool, eventTV }) {
                 <div className="field-barracks-controls">
                     <Link to="/leaderboard">Leaderboard</Link>
                     <button type="button" onClick={toggleFullscreen}>{fullscreen ? 'Exit full screen' : 'Full screen'}</button>
-                    <div className="field-barracks-sound" ref={soundHost} />
+                    <div className="field-barracks-sound" ref={soundHost} hidden={skirmeshActive} />
                 </div>
             </header>
             {fullscreenError && <p className="field-barracks-notice" role="status">{fullscreenError}</p>}
             <div ref={winners} hidden />
             {!eventTV && <div ref={sectorHost} hidden />}
             <RoundBriefingDisplay request={request} onActiveChange={onBriefingChange} />
-            <div hidden={briefingActive || sectorsActive || hivefallActive} className="tv-frame-board">
+            {followSkirmesh && <section ref={skirmeshHost} className="uw-tv" aria-label="USAW live Skirmesh game" />}
+            <div hidden={briefingActive || sectorsActive || hivefallActive || skirmeshActive} className="tv-frame-board">
             <div className="tv-frame-content">
             {error && <div className="field-barracks-notice" role="alert">
                 <span>{board ? 'Live updates interrupted. Showing the last field update.' : 'The field board is temporarily unavailable.'}</span>
@@ -270,7 +298,7 @@ function LiveBarracksTV({ request = requestPublicFieldTool, eventTV }) {
             </div>
             </div>
             <BarracksPatchCelebrations board={board} now={now} request={request} sound={sound}
-                offline={Boolean(error)} quiet={soundScene(layers.current) === 'briefing'} covered={hivefallActive}
+                offline={Boolean(error)} quiet={soundScene(layers.current) === 'briefing'} covered={hivefallActive || skirmeshActive}
                 timers={[
                     showClock && clock.endsAt,
                     showTimer && (current ? round.endsAt : round.startsAt),

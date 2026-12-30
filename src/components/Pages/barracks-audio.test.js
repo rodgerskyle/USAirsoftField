@@ -145,14 +145,16 @@ test('timer and animation cues share the same mixer; the horn takes priority wit
   expect(nativePlay).not.toHaveBeenCalled();
 });
 
-test('briefing cancels the horn and pending alerts; neither unmuting nor returning replays them', async () => {
+test.each(['briefing', 'skirmesh'])('%s cancels music, the horn and pending alerts without replaying old alerts', async scene => {
   const button = host.querySelector('button');
   button.click();
   await flush();
   await mixer.cue('airhorn');
   const pending = mixer.cue('patch');
-  mixer.setScene('briefing');
+  mixer.setScene(scene);
   await pending;
+  expect(host.textContent).toContain(scene === 'skirmesh' ? 'Paused for Skirmesh' : 'Paused for briefing');
+  expect(sources[0].stop).toHaveBeenCalled();
   expect(sources[1].stop).toHaveBeenCalled();
   await mixer.cue('round-solid');
   expect(sources).toHaveLength(2);

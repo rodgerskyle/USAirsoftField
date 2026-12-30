@@ -1,41 +1,13 @@
+import { mountActionReplay } from './skirmesh-replay.js';
+import { gameFrame, hasReplay, label, readStatus, usaw } from './skirmesh-viewer.js';
 // Shared by the USAW website and Field Companion. The server selects the
 // field and current game. Never read either from a page URL or a saved link.
 const clock = new Intl.DateTimeFormat('en-US', {
   timeZone:'America/Los_Angeles', hour:'numeric', minute:'2-digit',
 });
-const label = value => typeof value === 'string' && value.trim();
-const validField = value => value === undefined || value === 530 || value === '530';
-const usaw = row => validField(row.fieldId) && validField(row.fieldID) &&
-  (validField(row.field) || (row.field?.id != null && validField(row.field.id)));
-
-function currentGame(data) {
-  if (!data || !usaw(data) || data.sync?.stale !== false ||
-      !Number.isFinite(Date.parse(data.sync.asOf))) throw Error('Unavailable game status');
-  const game = data.game;
-  if (data.live === false && game === null) return null;
-  if (data.live !== true || !game || !usaw(game) || !Number.isSafeInteger(game.id) || game.id < 1 ||
-      !label(game.name) || typeof game.isPaused !== 'boolean' || !Number.isFinite(Date.parse(game.startTime)) ||
-      !Array.isArray(game.teams) || !game.teams.every(team => label(team?.name) &&
-        Number.isSafeInteger(team.players) && team.players >= 0 && /^#[a-f\d]{6}$/i.test(team.color))) {
-    throw Error('Unavailable game');
-  }
-  return game;
-}
-
-function showMap(game,link,screen) {
-  // Public match-specific viewer. Inert keeps Skirmesh's all-fields navigation
-  // out of the embedded experience. Only the dedicated external link is active.
-  const url = 'https://play.skirmesh.net/public/live-games?gameid=' + game.id +
-    '&layout=map&rosters=false&feed=false';
-  const frame = document.createElement('iframe');
-  frame.title = 'USAW · ' + game.name + ' map and scores';
-  frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
-  frame.setAttribute('credentialless', '');
-  frame.setAttribute('inert','');
-  frame.tabIndex = -1;
-  frame.setAttribute('referrerpolicy','no-referrer');
-  frame.src = url;
-  link.href = url;
+function showMap(game,link,screen,replay = false) {
+  const frame = gameFrame(game,replay);
+  link.href = frame.src;
   screen.replaceChildren(frame);
 }
 
@@ -67,7 +39,7 @@ function element(tag, cls, text) {
   return el;
 }
 
-function mountPast(section, endpoint, beforeOpen) {
+function mountPast(section, endpoint, beforeOpen, mapImage, audioUrl) {
   const toggle = section.querySelector('.uw-past');
   const body = section.querySelector('.uw-archive');
   const status = body.querySelector('[role=status]');
@@ -83,18 +55,32 @@ function mountPast(section, endpoint, beforeOpen) {
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
   const screen = element('div','uw-screen');
+  const sources = element('div','uw-sources');
+  const official = element('button','uw-official','Skirmesh');
+  const narrated = element('button','uw-narrated','USAW audio replay');
+  official.type = narrated.type = 'button';
+  const note = element('span','uw-help');
+  sources.append(official,narrated,note);
   bar.append(title,link);
-  viewer.append(bar,screen);
+  viewer.append(bar,sources,screen);
+  let release;
+  function clearTrack() {
+    release?.();
+    release = null;
+    screen.replaceChildren();
+    screen.classList.remove('uw-action-screen');
+  }
 
   function clearFinal() {
     if (selected) {
       selected.setAttribute('aria-expanded','false');
-      selected.textContent = 'Map & scores';
+      selected.textContent = selected.dataset.button;
       selected.setAttribute('aria-label',selected.dataset.showLabel);
       selected = null;
     }
+    clearTrack();
     viewer.remove();
-    screen.replaceChildren();
+    official.onclick = narrated.onclick = null;
     link.removeAttribute('href');
   }
 
@@ -108,7 +94,24 @@ function mountPast(section, endpoint, beforeOpen) {
     button.setAttribute('aria-label','Hide results for ' + game.name + ' game ' + game.id);
     title.textContent = game.name + ' · Final';
     item.append(viewer);
-    showMap(game,link,screen);
+    function source(audio) {
+      clearTrack();
+      official.setAttribute('aria-pressed',String(!audio));
+      narrated.setAttribute('aria-pressed',String(audio));
+      if (audio) {
+        note.textContent = 'Turn on audio for USAW callouts, then press Play.';
+        screen.classList.add('uw-action-screen');
+        release = mountActionReplay(screen,game,endpoint,mapImage,audioUrl);
+      } else {
+        note.textContent = hasReplay(game)
+          ? 'Press Play or drag the timeline. Scroll down inside the replay for the map. Select Events for the full log.'
+          : 'Final map and scores. Find more modes in the USAW archive.';
+        showMap(game,link,screen,true);
+      }
+    }
+    official.onclick = () => { if (release) source(false); };
+    narrated.onclick = () => { if (!release) source(true); };
+    source(false);
     item.scrollIntoView?.({block:'start'});
   }
 
@@ -129,10 +132,12 @@ function mountPast(section, endpoint, beforeOpen) {
         label.style.borderLeftColor = team.color;
         sides.append(label);
       }
-      const button = element('button','uw-result-button','Map & scores');
+      const action = hasReplay(game) ? 'Watch replay' : 'Map & scores';
+      const button = element('button','uw-result-button',action);
+      button.dataset.button = action;
       button.type = 'button';
       button.setAttribute('aria-expanded','false');
-      button.dataset.showLabel = 'Map & scores for ' + game.name + ' game ' + game.id;
+      button.dataset.showLabel = action + ' for ' + game.name + ' game ' + game.id;
       button.setAttribute('aria-label',button.dataset.showLabel);
       button.onclick = () => showFinal(game,button,item);
       row.append(info,sides,button);
@@ -227,7 +232,7 @@ const panel = `<section class="usaw-watch" aria-label="Live Skirmesh at USAW">
     </div>
   </div>
   <div class="uw-view" hidden>
-    <div class="uw-bar"><span>Map &amp; scores · View only</span><a target="_blank" rel="noopener noreferrer">Open on Skirmesh</a></div>
+    <div class="uw-bar"><span>Tap Announcements in the map for live audio.</span><a target="_blank" rel="noopener noreferrer">Open on Skirmesh</a></div>
     <div class="uw-screen"></div>
   </div>
   <div class="uw-archive" hidden>
@@ -243,7 +248,7 @@ const panel = `<section class="usaw-watch" aria-label="Live Skirmesh at USAW">
   </div>
 </section>`;
 
-export function mountSpectator(root, endpoint, initialView = '') {
+export function mountSpectator(root, endpoint, initialView = '', mapImage = '/assets/field-map.jpg', audioUrl = '/skirmesh-calls.mp3') {
   root.innerHTML = panel;
   const find = selector => root.querySelector(selector);
   const section = find('.usaw-watch'), title = find('h2'), state = find('.uw-heading b');
@@ -255,7 +260,7 @@ export function mountSpectator(root, endpoint, initialView = '') {
   const past = mountPast(section,endpoint,() => {
     openOnArrival = false;
     closeMap();
-  });
+  },mapImage,audioUrl);
 
   function closeMap() {
     screen.replaceChildren();
@@ -320,14 +325,9 @@ export function mountSpectator(root, endpoint, initialView = '') {
       if (!response.ok) throw Error('Unavailable');
       const data = await response.json();
       if (disposed || reading !== controller) return;
-      const next = currentGame(data);
-      // Compare server times when available, so a phone with an incorrect
-      // local clock still ages out the snapshot at the shared cache boundary.
-      const stamp = Date.parse(data.sync.asOf);
-      const serverTime = Date.parse(data.serverNow ?? response.headers?.get('date'));
-      const age = (Number.isFinite(serverTime) ? serverTime : Date.now()) - stamp;
-      if (controller.signal.aborted || age < -60000 || age > 95000) throw Error('Expired');
-      due = Date.now() + Math.max(3000, 91000 - Math.max(0,age));
+      if (controller.signal.aborted) throw Error('Timeout');
+      const {game:next,stamp,delay} = readStatus(data,response);
+      due = Date.now() + delay;
       display(next, stamp);
       if (openOnArrival) {
         openOnArrival = false;
