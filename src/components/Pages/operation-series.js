@@ -378,6 +378,14 @@ function updateTotal(form) {
   });
   form.querySelector('[data-total]').textContent=unit(rounds.length,'round')+' · '+rounds.reduce((a,r)=>a+(r.minutes||0),0)+' min';
 }
+function championChoice(item,winner) {
+  if(isHeist(item)||!['camo','solid'].includes(winner))return '';
+  const nonPublic=/\b(?:private|practice|test|testing|playtest|rehearsal|demo|training|scrimmage|mock|staff only|non operation)\b/i;
+  const enabled=item.championBanner ?? !nonPublic.test(item.title.replace(/[\W\d_]+/g,' '));
+  return '<label class="ops-champion-choice"><input type="checkbox" data-champion-banner'+(enabled?' checked':'')+'>'+
+    '<span>Show '+sides[winner]+'’s victory on Barracks TV'+
+    '<small>Starting with Cold Start, the public banner shows the event name, date and winning team between games until the next operation has a winner.</small></span></label>';
+}
 function confirmCopy(item,action,index,value) {
   const round=item?.rounds[index];
   const subject=item?item.title+' · '+eventDate(item):'';
@@ -586,6 +594,7 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
     const choice=draw?'<label>Player records<select data-draw-credit><option value="">Choose a result</option>'+
       '<option value="both_win">Both teams win</option><option value="both_loss">Both teams lose</option></select></label>':'';
     dialog.innerHTML='<h3>'+e(title)+'</h3><p>'+e(text)+'</p>'+choice+
+      (action==='finish'?championChoice(target,value):'')+
       (action==='stash'?stashFields(target,index):'')+
       (action==='loot'?lootFields(target.rounds[index].loot):'')+(ok?'':resultOptions(index,true))+
       group(button('dismiss','Go back'),ok?button('confirm',ok,'ops-primary'):'');
@@ -750,13 +759,15 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
     const decision=dialog.querySelector('[data-draw-credit]');
     if(decision&&!decision.value)return;
     const drawCredit=decision?.value;
+    const banner=dialog.querySelector('[data-champion-banner]');
+    const publication=banner?{championBanner:banner.checked}:{};
     dismiss();
     if(action==='remove')adjust(action,index);
     else if(action==='discard'){clearDraft();message('');draw();void sync();}
     else if(action==='template')openPlan(templates[value]());
     else if(action==='broadcast')void sync({action,id:target.id,revision:target.revision,mode:value});
     else if(action==='result'||action==='change')write(action==='change'?'correct':'result',{index,result:value,...(drawCredit?{drawCredit}:{})});
-    else if(action==='finish')write(action,{winner:value});
+    else if(action==='finish')write(action,{winner:value,...publication});
     else write(action);
   }
   function input() {

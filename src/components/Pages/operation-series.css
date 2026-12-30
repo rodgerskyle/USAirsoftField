@@ -133,6 +133,11 @@
 .ops-series .ops-map-review .ops-actions {position:sticky;bottom:0;background:var(--ops-surface);padding-block:.5rem;z-index:1;}
 .ops-series .ops-review::backdrop {background:#04162bb8;}
 .ops-series .ops-review .ops-actions {justify-content:flex-end;}
+.ops-series .ops-review .ops-champion-choice {grid-template-columns:auto 1fr;align-items:start;gap:.7rem;padding:.85rem;
+  background:var(--ops-faint);border:1px solid var(--ops-border);border-radius:9px;cursor:pointer;}
+.ops-series .ops-champion-choice input[type=checkbox] {appearance:auto;accent-color:var(--ops-accent);cursor:pointer;
+  width:1.3rem;height:1.3rem;min-height:0;padding:0;}
+.ops-series .ops-champion-choice small {margin-top:.25rem;}
 .ops-series .ops-heist,.ops-series .ops-loot {
   display:flex;align-items:center;flex-wrap:wrap;gap:1rem;min-width:0;
   padding:1rem 1.15rem;background:linear-gradient(112deg,#081424,#162c47);color:#fff;

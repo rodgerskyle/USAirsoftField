@@ -448,3 +448,95 @@
     .hf-reign-streaks i:nth-child(4) { left:83%;top:97%;animation-delay:1s }
     .hf-reign-streaks i:nth-child(5) { left:94%;top:50%;animation-delay:1.86s }
 }
+/* Operation Series champions */
+.hf-reign .hf-reign-event {
+    max-width:100%;
+    overflow-wrap:anywhere;
+    white-space:normal;
+    text-wrap:balance;
+    line-height:1.06;
+}
+.hf-reign .hf-reign-event::before { flex:none }
+.hf-reign .hf-reign-event[data-length=medium] { font-size:calc(2.04 * var(--unit)) }
+.hf-reign .hf-reign-event[data-length=long] { font-size:calc(1.8 * var(--unit)) }
+.hf-reign .hf-reign-event[data-length=extra] { font-size:calc(1.5 * var(--unit));letter-spacing:.02em }
+.hf-reign .hf-reign-date img { object-fit:contain }
+.hf-reign-preview a { white-space:nowrap }
+.hf-reign-preview > span { flex:1 }
+.hf-reign[data-team=camo] {
+    border-color:#ffcf5a;
+    background:#231302;
+    box-shadow:0 0 4vh #ffb42430,0 1.2vh 2vh #0009;
+}
+.hf-reign[data-team=camo] .hf-reign-field {
+    background:
+        linear-gradient(103deg,#100b05fa 4%,#211506ee 39%,#44270c77 70%,#1b0c01a6),
+        linear-gradient(0deg,#140c07 0%,#cc8c2591 50%,#180a04ba 100%),
+        url("https://app.usairsoftfield.com/assets/hivefall/arena.webp") center 45% / cover;
+}
+.hf-reign[data-team=camo] .hf-reign-rays {
+    background:radial-gradient(ellipse at 74% 44%,#ffcb6294 2%,#e7841038 36%,transparent 64%),
+        linear-gradient(116deg,transparent 52%,#efad235c 52% 54%,transparent 54% 55%,#ffc4415e 55% 55.5%,#ca6e1547 55.5% 61%,transparent 61%),
+        repeating-linear-gradient(0deg,#ffde920e 0 1px,transparent 1px 4px);
+}
+.hf-reign[data-team=camo]::after {
+    background:linear-gradient(105deg,transparent 6%,#fff0ac 21%,#d2831d 32%,transparent 48%) left top / 72% .38vh no-repeat,
+        linear-gradient(105deg,transparent,#fff9a2 51%,#ffa81d 77%,transparent) right bottom / 76% .38vh no-repeat;
+    box-shadow:inset 0 0 4vh #ffa32c38;
+}
+.hf-reign[data-team=camo] .hf-reign-hex {
+    background:linear-gradient(123deg,#c15a05,#fff4a3 28%,#f3af00 50%,#a84202 65%,#ffea86 80%,#ff9d14);
+}
+.hf-reign[data-team=camo] .hf-reign-hex::before { background:#201206 }
+.hf-reign[data-team=camo] .hf-reign-hex::after {
+    background:radial-gradient(ellipse at center,#fff1a2,#f5a011 44%,#a75b06 65%,#251709 80%);
+}
+.hf-reign[data-team=camo] .hf-reign-wolf i {
+    top:33.8%;left:37.3%;
+    background:#fff6be;
+    box-shadow:0 0 1vh #fff5c9,0 0 3vh 1vh #ffc635;
+}
+.hf-reign[data-team=camo] .hf-reign-wolf i:last-child { left:62.7% }
+.hf-reign[data-team=camo] .hf-reign-streaks i::before { background:linear-gradient(90deg,transparent,#ffbf30 80%,#fff) }
+.hf-reign[data-team=camo] .hf-reign-event { color:#ffdf8b }
+.hf-reign[data-team=camo] .hf-reign-date time { color:#fbd481 }
+.hf-reign[data-team=camo] .hf-reign-event::before {
+    background:linear-gradient(90deg,#ff9016 0 25%,transparent 25% 37.5%,#ffc32d 37.5% 62.5%,transparent 62.5% 75%,#ffe391 75%);
+}
+.hf-reign[data-team=camo] .hf-reign-team span { background:#ffcc28;color:#1a1003;text-shadow:none }
+.hf-reign[data-team=camo] .hf-reign-team strong {
+    color:#fffdf4;
+    text-shadow:0 .45vh #e7a12b,0 .9vh #8f4700,0 1.7vh 2.5vh #190c02;
+}
+.hf-reign[data-theme=cold-start] .hf-reign-field {
+    background:
+        linear-gradient(103deg,#020919f5 4%,#03132de8 35%,#07245454 61%,#03112c99),
+        url("https://app.usairsoftfield.com/assets/series/red-city-tower.webp") center center / cover;
+}
+.hf-reign[data-theme=cold-start][data-team=camo] .hf-reign-field {
+    background:
+        linear-gradient(103deg,#0f0b08fc 3%,#221402db 38%,#ac570731 59%,#28160299),
+        url("https://app.usairsoftfield.com/assets/series/red-city-tower.webp") center center / cover;
+}
+.hf-reign[data-theme=cold-start] .hf-reign-event::before {
+    width:1.3em;
+    height:1.3em;
+    transform:none;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cpath d='M24 5V23M13 11a17 17 0 1 0 22 0' stroke='white' stroke-width='5' stroke-linecap='round' fill='none'/%3E%3C/svg%3E") center / contain no-repeat;
+    filter:drop-shadow(0 0 .32em currentColor);
+}
+.hf-reign[data-theme=cold-start] .hf-reign-event { font-size:calc(2.15 * var(--unit));letter-spacing:.025em }
+@media (orientation:portrait) {
+    .hf-reign .hf-reign-event { max-width:80vw;justify-content:center;text-align:center }
+    .hf-reign .hf-reign-copy { max-width:100% }
+    .hf-reign-preview { gap:1.2vw }
+    .hf-reign-tv .hf-reign-preview a, .hf-reign-tv .hf-reign-preview button { padding:.7em .6em }
+    .hf-reign-tv .hf-reign-preview > span { white-space:normal }
+}
+@media (prefers-reduced-motion:no-preference) {
+    @keyframes ops-energize {
+        0%,23% { opacity:.35 }
+        13%,100% { opacity:1 }
+    }
+    .hf-reign[data-theme=cold-start] .hf-reign-event::before { animation:ops-energize 1.25s .45s ease-in-out both }
+}
