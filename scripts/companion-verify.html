@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Waiver verification | US Airsoft World</title>
+  <style>
+    body { margin: 0; padding: 12px 0; background: #fff; color: #102641; font: 500 15px/1.4 system-ui, sans-serif; text-align: center; }
+    p { margin: 0 8px 12px; }
+    #badge { display: flex; justify-content: center; }
+  </style>
+</head>
+<body>
+  <p role="status" id="status">Open your waiver in USAW Field Companion.</p>
+  <div id="badge"></div>
+  <script>
+    (() => {
+      if (window.parent === window) return;
+      const parents = ['https://app.usairsoftfield.com', 'https://localhost', 'capacitor://localhost'];
+      const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+      const sitekey = '%SITE_KEY%';
+      const status = document.getElementById('status');
+
+      // Each frame handles one verification. Only the parent receives the result.
+      function receive({ source, origin, data }) {
+        if (source !== window.parent || !parents.includes(origin) || !data ||
+            data.type !== 'usaw-waiver-request' || typeof data.id !== 'string' || !uuid.test(data.id)) return;
+        window.removeEventListener('message', receive);
+        status.textContent = 'Verifying your waiver…';
+        let finished = false;
+        const timer = setTimeout(() => finish(null), 90000);
+        function finish(value) {
+          if (finished) return;
+          finished = true;
+          clearTimeout(timer);
+          const token = typeof value === 'string' && value.trim() && value.length <= 8192 ? value : null;
+          status.textContent = token ? 'Verification complete.' : 'Verification failed. Please try again.';
+          source.postMessage({ type: 'usaw-waiver-result', id: data.id, token }, origin);
+        }
+        if (!sitekey) return finish(null);
+        window.waiverApiReady = () => {
+          if (finished) return;
+          try {
+            const widget = window.grecaptcha.render('badge', {
+              sitekey, size: 'invisible', badge: 'inline', callback: finish,
+              'expired-callback': () => finish(null),
+              'error-callback': () => finish(null)
+            });
+            window.grecaptcha.execute(widget);
+          } catch {
+            finish(null);
+          }
+        };
+        const script = document.createElement('script');
+        script.src = 'https://www.google.com/recaptcha/api.js?onload=waiverApiReady&render=explicit';
+        script.async = true;
+        script.onerror = () => finish(null);
+        document.head.appendChild(script);
+      }
+
+      window.addEventListener('message', receive);
+      for (const origin of parents) {
+        // Browsers without Capacitor reject its custom scheme as a target origin.
+        try {
+          window.parent.postMessage({ type: 'usaw-waiver-ready' }, origin);
+        } catch (error) {
+          if (error.name !== 'SyntaxError' || origin !== 'capacitor://localhost') throw error;
+        }
+      }
+    })();
+  </script>
+</body>
+</html>
