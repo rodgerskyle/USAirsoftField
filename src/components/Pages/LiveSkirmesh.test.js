@@ -108,3 +108,78 @@ test('refreshes while visible, never duplicates a pending read and aborts on unm
     expect(disconnect).toHaveBeenCalled();
   } finally { window.IntersectionObserver = oldObserver; }
 });
+
+const recent = games => ({games, serverNow:'2026-12-29T01:30:00Z', sync:{stale:false,asOf:'2026-12-29T01:29:00Z'}});
+const finished = (id, hour=20) => ({id, name:'Gridlock', teams:game.teams,
+  startTime:'2026-12-21T'+hour+':00:00Z', endTime:'2026-12-21T'+hour+':25:00Z'});
+test('finished maps are on demand, newest first, separate from the live refresh and cleared on close',async () => {
+  await start(snapshot(null));
+  expect(fetch).toHaveBeenCalledTimes(1);
+  const rows = [finished(71,11),finished(82,12),finished(83,13),finished(84,14),finished(85,15),
+    {...finished(86,16),url:'https://other.invalid',privateNotes:'Personal detail'}];
+  global.fetch.mockResolvedValueOnce(reply(recent(rows)));
+  await act(async () => click('Past games'));
+  expect(fetch).toHaveBeenLastCalledWith('https://app.usairsoftfield.com/api/skirmesh/recent',
+    expect.objectContaining({headers:{Accept:'application/json'},credentials:'omit',redirect:'error',cache:'no-store'}));
+  expect(screen.getAllByRole('listitem')).toHaveLength(5);
+  expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('Dec 21, 2026 · 8:00 AM PT · 25 min');
+  expect(screen.queryByText('Personal detail')).toBeNull();
+  expect(map()).toBeNull();
+  click('Show more games');
+  expect(screen.getAllByRole('listitem')).toHaveLength(6);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  click('Map & scores for Gridlock game 86');
+  expect(map().src).toBe('https://play.skirmesh.net/public/live-games?gameid=86&layout=map&rosters=false&feed=false');
+  expect(map()).toHaveAttribute('inert');
+  expect(screen.getByText('USAW archive on Skirmesh')).toHaveAttribute('href','https://play.skirmesh.net/public/past-games?field=530');
+  const frame=map();
+  global.fetch.mockResolvedValueOnce(reply(snapshot(null)));
+  await act(async () => click('Refresh'));
+  expect(map()).toBe(frame);
+  click('Map & scores for Gridlock game 71');
+  expect(map().src).toContain('gameid=71&');
+  expect(document.querySelectorAll('iframe')).toHaveLength(1);
+  click('Hide past games');
+  expect(map()).toBeNull();
+  expect(document.querySelector('a[href]')).toBeNull();
+});
+
+test('past games exclude mismatches, future, private, malformed and duplicate results', async () => {
+  await start(snapshot(game));
+  click('Watch live map');
+  const row=finished(90);
+  global.fetch.mockResolvedValueOnce(reply(recent([
+    {...row,id:1,fieldId:42},{...row,id:2,private:true},{...row,id:3,endTime:'2027-01-05T21:12:00Z'},
+    {...row,id:'1&field=20'},{...row,id:4,startTime:'invalid'},row,row,
+  ])));
+  await act(async () => click('Past games'));
+  expect(map()).toBeNull();
+  expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  click('Map & scores for Gridlock game 90');
+  expect(map().src).toContain('gameid=90&');
+  click('Watch live map');
+  expect(map().src).toContain('gameid=182863&');
+  expect(screen.queryByRole('list')).toBeNull();
+});
+
+test('failed, empty or closed past requests never leave a previous game displayed', async () => {
+  await start(snapshot(null));
+  global.fetch.mockResolvedValueOnce(reply({...recent([finished(91)]),field:{id:12}}))
+    .mockResolvedValueOnce(reply(recent([])));
+  await act(async () => click('Past games'));
+  expect(screen.getByText('Past games are temporarily unavailable.')).toBeVisible();
+  expect(document.querySelector('a[href]')).toBeNull();
+  await act(async () => click('Try again'));
+  expect(screen.getByText('No finished USAW games available yet.')).toBeVisible();
+  let end, signal;
+  global.fetch.mockImplementationOnce((url,options) => {
+    signal = options.signal;
+    return new Promise(done => {end=done;});
+  });
+  click('Refresh results');
+  click('Hide past games');
+  expect(signal.aborted).toBe(true);
+  await act(async () => end(reply(recent([finished(71)]))));
+  expect(screen.queryByRole('listitem')).toBeNull();
+  expect(document.querySelector('a[href]')).toBeNull();
+});

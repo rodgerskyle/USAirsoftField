@@ -22,6 +22,191 @@ function currentGame(data) {
   return game;
 }
 
+function showMap(game,link,screen) {
+  // Public match-specific viewer. Inert keeps Skirmesh's all-fields navigation
+  // out of the embedded experience. Only the dedicated external link is active.
+  const url = 'https://play.skirmesh.net/public/live-games?gameid=' + game.id +
+    '&layout=map&rosters=false&feed=false';
+  const frame = document.createElement('iframe');
+  frame.title = 'USAW · ' + game.name + ' map and scores';
+  frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+  frame.setAttribute('credentialless', '');
+  frame.setAttribute('inert','');
+  frame.tabIndex = -1;
+  frame.setAttribute('referrerpolicy','no-referrer');
+  frame.src = url;
+  link.href = url;
+  screen.replaceChildren(frame);
+}
+
+const dateAtField = new Intl.DateTimeFormat('en-US', {
+  timeZone:'America/Los_Angeles', month:'short', day:'numeric', year:'numeric',
+});
+
+function finishedGames(data) {
+  const now = Date.parse(data?.serverNow);
+  if (!data || !usaw(data) || data.sync?.stale !== false || !Number.isFinite(now) ||
+      !Array.isArray(data.games) || data.games.length > 20) throw Error('Unavailable games');
+  const ids = new Set();
+  return data.games.filter(row => {
+    const start = Date.parse(row?.startTime), end = Date.parse(row?.endTime);
+    if (!row || !usaw(row) || !Number.isSafeInteger(row.id) || row.id < 1 || ids.has(row.id) ||
+        row.private || row.isPrivate || row.isPublic === false || row.live || !label(row.name) ||
+        (row.visibility !== undefined && String(row.visibility).toLowerCase() !== 'public') ||
+        !(start <= end && end <= now) || !Array.isArray(row.teams) ||
+        !row.teams.every(t => label(t?.name) && /^#[a-f\d]{6}$/i.test(t.color))) return false;
+    ids.add(row.id);
+    return true;
+  }).sort((a,b) => Date.parse(b.endTime) - Date.parse(a.endTime) || b.id - a.id);
+}
+
+function element(tag, cls, text) {
+  const el = document.createElement(tag);
+  el.className = cls;
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+
+function mountPast(section, endpoint, beforeOpen) {
+  const toggle = section.querySelector('.uw-past');
+  const body = section.querySelector('.uw-archive');
+  const status = body.querySelector('[role=status]');
+  const list = body.querySelector('ol');
+  const more = body.querySelector('.uw-more');
+  const refresh = body.querySelector('.uw-reload');
+  const archive = body.querySelector('.uw-all');
+  let reading, games = [], shown = 0, selected;
+  const viewer = element('div','uw-final');
+  const bar = element('div','uw-bar');
+  const title = element('strong','uw-final-title');
+  const link = element('a','uw-external','Open on Skirmesh');
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  const screen = element('div','uw-screen');
+  bar.append(title,link);
+  viewer.append(bar,screen);
+
+  function clearFinal() {
+    if (selected) {
+      selected.setAttribute('aria-expanded','false');
+      selected.textContent = 'Map & scores';
+      selected.setAttribute('aria-label',selected.dataset.showLabel);
+      selected = null;
+    }
+    viewer.remove();
+    screen.replaceChildren();
+    link.removeAttribute('href');
+  }
+
+  function showFinal(game, button, item) {
+    const closing = selected === button;
+    clearFinal();
+    if (closing) return;
+    selected = button;
+    button.setAttribute('aria-expanded','true');
+    button.textContent = 'Hide results';
+    button.setAttribute('aria-label','Hide results for ' + game.name + ' game ' + game.id);
+    title.textContent = game.name + ' · Final';
+    item.append(viewer);
+    showMap(game,link,screen);
+    item.scrollIntoView?.({block:'start'});
+  }
+
+  function showMore() {
+    const rows = games.slice(shown,shown+5);
+    for (const game of rows) {
+      const item = element('li','uw-result');
+      const row = element('div','uw-result-row');
+      const info = element('div','uw-when');
+      const start = Date.parse(game.startTime);
+      const minutes = Math.round((Date.parse(game.endTime) - start) / 60000);
+      const duration = minutes > 0 ? minutes + ' min' : 'Under 1 min';
+      info.append(element('strong','uw-game-name',game.name),
+        element('span','uw-time',dateAtField.format(start) + ' · ' + clock.format(start) + ' PT · ' + duration));
+      const sides = element('div','uw-sides');
+      for (const team of game.teams) {
+        const label = element('span','uw-side',team.name);
+        label.style.borderLeftColor = team.color;
+        sides.append(label);
+      }
+      const button = element('button','uw-result-button','Map & scores');
+      button.type = 'button';
+      button.setAttribute('aria-expanded','false');
+      button.dataset.showLabel = 'Map & scores for ' + game.name + ' game ' + game.id;
+      button.setAttribute('aria-label',button.dataset.showLabel);
+      button.onclick = () => showFinal(game,button,item);
+      row.append(info,sides,button);
+      item.append(row);
+      list.append(item);
+    }
+    shown += rows.length;
+    more.hidden = shown >= games.length;
+    more.textContent = 'Show more games';
+    status.textContent = games.length === 1 ? '1 recent USAW game'
+      : games.length ? shown + ' of ' + games.length + ' recent USAW games'
+      : 'No finished USAW games available yet.';
+  }
+
+  async function load() {
+    if (reading) return;
+    const controller = reading = new AbortController();
+    const timeout = setTimeout(() => controller.abort(),14000);
+    clearFinal();
+    list.replaceChildren();
+    games = [];
+    shown = 0;
+    archive.removeAttribute('href');
+    archive.hidden = more.hidden = true;
+    refresh.disabled = true;
+    status.textContent = 'Loading past USAW games…';
+    try {
+      const response = await fetch(new URL('recent',endpoint).href,{credentials:'omit',redirect:'error',
+        cache:'no-store',headers:{Accept:'application/json'},signal:controller.signal});
+      if (!response.ok) throw Error('Unavailable');
+      const data = await response.json();
+      if (reading !== controller) return;
+      if (controller.signal.aborted) throw Error('Timeout');
+      games = finishedGames(data);
+      showMore();
+      refresh.textContent = 'Refresh results';
+      archive.hidden = false;
+      archive.href = 'https://play.skirmesh.net/public/past-games?field=530';
+    } catch {
+      if (reading !== controller) return;
+      status.textContent = 'Past games are temporarily unavailable.';
+      refresh.textContent = 'Try again';
+    } finally {
+      clearTimeout(timeout);
+      if (reading === controller) {
+        reading = null;
+        refresh.disabled = false;
+      }
+    }
+  }
+
+  function close() {
+    reading?.abort();
+    reading = null;
+    clearFinal();
+    list.replaceChildren();
+    archive.removeAttribute('href');
+    body.hidden = true;
+    toggle.setAttribute('aria-expanded','false');
+    toggle.textContent = 'Past games';
+  }
+  function open() {
+    beforeOpen();
+    body.hidden = false;
+    toggle.setAttribute('aria-expanded','true');
+    toggle.textContent = 'Hide past games';
+    void load();
+  }
+  toggle.onclick = () => body.hidden ? open() : close();
+  refresh.onclick = load;
+  more.onclick = showMore;
+  return {open,close};
+}
+
 const panel = `<section class="usaw-watch" aria-label="Live Skirmesh at USAW">
   <div class="uw-row">
     <svg class="uw-mark" viewBox="0 0 52 52" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" aria-hidden="true">
@@ -37,6 +222,7 @@ const panel = `<section class="usaw-watch" aria-label="Live Skirmesh at USAW">
     <div class="uw-teams" hidden aria-label="Registered players"></div>
     <div class="uw-actions">
       <button type="button" class="uw-map" hidden aria-expanded="false">Watch live map</button>
+      <button type="button" class="uw-past" aria-expanded="false">Past games</button>
       <button type="button" class="uw-check">Check for a game</button>
     </div>
   </div>
@@ -44,15 +230,32 @@ const panel = `<section class="usaw-watch" aria-label="Live Skirmesh at USAW">
     <div class="uw-bar"><span>Map &amp; scores · View only</span><a target="_blank" rel="noopener noreferrer">Open on Skirmesh</a></div>
     <div class="uw-screen"></div>
   </div>
+  <div class="uw-archive" hidden>
+    <div class="uw-archive-head">
+      <div><h3>Past games</h3><p role="status"></p></div>
+      <button type="button" class="uw-reload">Refresh results</button>
+    </div>
+    <ol aria-label="Finished USAW games"></ol>
+    <div class="uw-footer">
+      <button type="button" class="uw-more" hidden>Show more games</button>
+      <a class="uw-all" hidden target="_blank" rel="noopener noreferrer">USAW archive on Skirmesh</a>
+    </div>
+  </div>
 </section>`;
 
-export function mountSpectator(root, endpoint) {
+export function mountSpectator(root, endpoint, initialView = '') {
   root.innerHTML = panel;
   const find = selector => root.querySelector(selector);
   const section = find('.usaw-watch'), title = find('h2'), state = find('.uw-heading b');
   const teams = find('.uw-teams'), meta = find('.uw-meta'), watch = find('.uw-map');
   const check = find('.uw-check'), view = find('.uw-view'), link = find('.uw-bar a'), screen = find('.uw-screen');
   let game, reading, timer, observer, disposed = false, visible = false, due = 0;
+
+  let openOnArrival = initialView === 'skirmesh';
+  const past = mountPast(section,endpoint,() => {
+    openOnArrival = false;
+    closeMap();
+  });
 
   function closeMap() {
     screen.replaceChildren();
@@ -65,23 +268,11 @@ export function mountSpectator(root, endpoint) {
   function toggleMap() {
     if (!view.hidden) return closeMap();
     if (!game || Date.now() >= due) return refresh();
-    // Public match-specific viewer. Inert keeps Skirmesh's all-fields navigation
-    // out of the embedded experience. Only the dedicated external link is active.
-    const url = 'https://play.skirmesh.net/public/live-games?gameid=' + game.id +
-      '&layout=map&rosters=false&feed=false';
-    const frame = document.createElement('iframe');
-    frame.title = 'USAW · ' + game.name + ' map and scores';
-    frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
-    frame.setAttribute('credentialless', '');
-    frame.setAttribute('inert','');
-    frame.tabIndex = -1;
-    frame.setAttribute('referrerpolicy','no-referrer');
-    frame.src = url;
-    link.href = url;
+    past.close();
+    showMap(game,link,screen);
     view.hidden = false;
     watch.setAttribute('aria-expanded','true');
     watch.textContent = 'Hide map';
-    screen.replaceChildren(frame);
   }
 
   function display(next, stamp) {
@@ -138,6 +329,10 @@ export function mountSpectator(root, endpoint) {
       if (controller.signal.aborted || age < -60000 || age > 95000) throw Error('Expired');
       due = Date.now() + Math.max(3000, 91000 - Math.max(0,age));
       display(next, stamp);
+      if (openOnArrival) {
+        openOnArrival = false;
+        if (next) toggleMap();
+      }
     } catch {
       if (disposed || reading !== controller) return;
       due = Date.now() + 90000;
@@ -175,8 +370,20 @@ export function mountSpectator(root, endpoint) {
     });
     observer.observe(section);
   }
+  if (initialView === 'past') past.open();
+  if (initialView === 'past' || initialView === 'skirmesh') {
+    section.tabIndex = -1;
+    visible = true;
+    schedule();
+    window.requestAnimationFrame?.(() => {
+      if (disposed) return;
+      section.focus({preventScroll:true});
+      section.scrollIntoView?.({block:'start'});
+    });
+  }
   return () => {
     disposed = true;
+    past.close();
     observer?.disconnect();
     document.removeEventListener('visibilitychange', resume);
     window.removeEventListener('pagehide', pause);
