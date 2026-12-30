@@ -208,3 +208,87 @@ test('a failed award fetch leaves the home page and live TV timer available', as
     expect(screen.queryByText(/Internal service details|Redwood/)).toBeNull();
     expect(screen.getByRole('timer', { name: 'Time until next round' })).toHaveTextContent('04:53');
 });
+
+test('the dedicated preview replays without touching the live board or staff controls', async () => {
+    await mount(<BarracksTV request={request} />, '/barracks-tv?preview=hivefall');
+    const before = screen.getByText('Operation Hivefall');
+    expect(before).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Barracks TV' })).toHaveAttribute('href', '/barracks-tv');
+    await act(async () => { screen.getByRole('button', { name: 'Replay' }).click(); });
+    expect(screen.getByText('Operation Hivefall')).not.toBe(before);
+    expect(request).not.toHaveBeenCalled();
+    expect(global.fetch).not.toHaveBeenCalled();
+});
+
+const tribute = () => screen.queryByRole('region', { name: 'Operation Hivefall champions' });
+
+test('a break rotates the monthly award and one silent Solid tribute, with six seconds of board in between', async () => {
+    schedule.hivefallDefending = true;
+    await mount(<BarracksTV request={request} />);
+    await advance(6);
+    expectWinner();
+    expect(tribute()).toBeNull();
+    await advance(12);
+    expect(screen.queryByText(winner.displayName)).toBeNull();
+    await advance(5);
+    expect(tribute()).toBeNull();
+    await advance(1);
+    expect(tribute()).toBeVisible();
+    expect(tribute()).toHaveTextContent(/Team Solid.*Champions.*December 12, 2026/);
+    expect(tribute()).toHaveTextContent(/Next up · Extraction.*04:36/);
+    expect(tribute().querySelector('audio, video')).toBeNull();
+    expect(tribute().querySelector('img[src$="/solid-wolf.webp"]')).toBeTruthy();
+    expect(screen.getByAltText('Hivefall Victor patch')).toBeVisible();
+    expect(screen.queryByText(winner.displayName)).toBeNull();
+    await advance(11);
+    expect(tribute()).toBeVisible();
+    await advance(1);
+    expect(tribute()).toBeNull();
+    await advance(27);
+    expect(tribute()).toBeNull();
+    expect(screen.queryByText(winner.displayName)).toBeNull();
+});
+
+test('an MVP break retains the ballot and timer while Cold Start retirement takes effect on the next read', async () => {
+    schedule.hivefallDefending = true;
+    schedule.mvpPoll = { id: 'mvp-1', roundTitle: 'Capture', startsAt: stamp(0), closesAt: stamp(300) };
+    await mount(<BarracksTV request={request} />);
+    await advance(38);
+    expect(tribute()).toBeVisible();
+    expect(tribute().querySelector('a[href="/live-polls#round-mvp"] img')).toBeVisible();
+    schedule.hivefallDefending = false;
+    await refresh();
+    expect(tribute()).toBeNull();
+    expect(screen.getByRole('link', { name: 'Scan or tap to vote' })).toBeVisible();
+    await advance(20);
+    expect(tribute()).toBeNull();
+});
+
+test.each([false, undefined, 'true'])('only an affirmative Series result allows a tribute (%j)', async flag => {
+    schedule.hivefallDefending = flag;
+    await mount(<BarracksTV request={request} />);
+    await advance(7);
+    expectWinner();
+    await advance(18);
+    expect(tribute()).toBeNull();
+});
+
+test.each(['live', 'briefing', 'staff', 'vote', 'offline', 'clock', 'patch', 'map'])(
+    'the tribute works independently of the award and immediately yields to %s', async interruption => {
+        schedule.hivefallDefending = true;
+        showcase.winner = null;
+        await mount(<BarracksTV request={request} skirmesh />);
+        await advance(7);
+        expect(tribute()).toBeVisible();
+        if (interruption === 'live') schedule.games = [{ ...next, startsAt: stamp(7), status: 'live' }];
+        if (interruption === 'briefing') schedule.barracksClock = { kind: 'safetyBrief', endsAt: stamp(120) };
+        if (interruption === 'staff') hivefall = { revision: 1, team: 'solid', active: true, showId: 'staff-show' };
+        if (interruption === 'vote') schedule.poll = { title: 'Round vote', startsAt: stamp(7), closesAt: stamp(140), options: [] };
+        if (interruption === 'offline') offline = true;
+        if (interruption === 'clock') schedule.barracksClock = { kind: 'break', endsAt: stamp(30) };
+        if (interruption === 'patch') schedule.victories = [{ id: 'result-2', team: 'camo', recordedAt: stamp(7) }];
+        if (interruption === 'map') skirmesh = { fieldId: 530, id: 182863, name: 'Gridlock', startTime: stamp(7),
+            isPaused: false, teams: [{ name: 'Solid', players: 7, color: '#0044ff' }] };
+        await refresh();
+        expect(tribute()).toBeNull();
+    });

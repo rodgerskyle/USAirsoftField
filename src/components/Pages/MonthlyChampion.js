@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { requestPublicFieldTool } from '../constants/fieldStaffApi';
 import { formatRoundCountdown, isOpenVote, runningBarracksClock } from './FieldRoundsShared';
 import { useMonthlyBreak } from './monthly-break';
+import { HivefallBanner } from './HivefallBanner';
 import mvpBallotQr from '../../assets/round-mvp-ballot-qr.png';
 import './MonthlyChampion.css';
 
@@ -114,19 +115,21 @@ export function HomeChampion() {
 
 export function TVChampion({ request, board, now, current, upcoming, blocked }) {
     const winner = useMonthlyAward(request)?.winner;
-    const show = useMonthlyBreak({ board, now, current, upcoming, blocked: blocked || !winner });
-    if (!show || !winner || current || blocked) return null;
+    const spot = useMonthlyBreak({ board, now, current, upcoming, blocked, hasWinner: Boolean(winner) });
+    const hivefall = spot === 'hivefall';
+    if (!board || !spot || current || blocked || (hivefall ? board.hivefallDefending !== true : !winner)) return null;
     const next = upcoming[0];
     const clock = board.barracksClock;
     const timed = runningBarracksClock(clock, now);
     const remaining = Date.parse(timed ? clock.endsAt : next?.startsAt) - now;
     const timerLabel = timed ? (clock.kind === 'lunch' ? 'Lunch' : 'Break') : 'Starts in';
-    return <section className="motm-tv" aria-label="Player of the Month">
-        <div className="motm-card">
+    return <section className={hivefall ? 'motm-tv hf-reign-tv' : 'motm-tv'}
+        aria-label={hivefall ? 'Operation Hivefall champions' : 'Player of the Month'}>
+        {hivefall ? <HivefallBanner /> : <div className="motm-card">
             <Eagle />
             <Titles winner={winner} />
             <Parking />
-        </div>
+        </div>}
         <div className="motm-tv-next">
             <span>{next ? 'Next up · ' + next.title : 'US Airsoft World'}</span>
             <strong>{remaining > 0 ? timerLabel + ' · ' + formatRoundCountdown(remaining) : 'Awaiting staff start'}</strong>
