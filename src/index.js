@@ -27,23 +27,91 @@ const fieldTheme = createTheme({
   },
 });
 
-//const root = createRoot(document.getElementById("root"));
-render(
-  <React.StrictMode>
-    <FirebaseContext.Provider value={new Firebase()}>
-      <HelmetProvider>
-        <AppearanceProvider>
-          <ThemeProvider theme={fieldTheme}>
-            <App />
-          </ThemeProvider>
-        </AppearanceProvider>
-      </HelmetProvider>
-    </FirebaseContext.Provider>
-  </React.StrictMode>,
-  document.getElementById("root")
-);
+// Some hosts rewrite nested HTML requests to the SPA entry point. Keep
+// verification separate from the authenticated site and all member routes.
+if (window.location.pathname === '/companion-verify/index.html' ||
+    window.location.pathname === '/companion-verify/') {
+  showWaiverVerification();
+} else {
+  render(
+    <React.StrictMode>
+      <FirebaseContext.Provider value={new Firebase()}>
+        <HelmetProvider>
+          <AppearanceProvider>
+            <ThemeProvider theme={fieldTheme}>
+              <App />
+            </ThemeProvider>
+          </AppearanceProvider>
+        </HelmetProvider>
+      </FirebaseContext.Provider>
+    </React.StrictMode>,
+    document.getElementById("root")
+  );
+  serviceWorker.unregister();
+}
 
-// If you want your app to work offline and load faster, you can change
-// unregister() to register() below. Note this comes with some pitfalls.
-// Learn more about service workers: https://bit.ly/CRA-PWA
-serviceWorker.unregister();
+function showWaiverVerification() {
+  document.title = 'Waiver verification | US Airsoft World';
+  const sitekey = (process.env.REACT_APP_RECAPTCHA_V3_SITE_KEY || '').trim();
+  const root = document.getElementById('root');
+  const status = document.createElement('p');
+  status.id = 'status';
+  status.setAttribute('role', 'status');
+  status.textContent = sitekey ? 'Open your waiver in USAW Field Companion.' : 'Verification unavailable.';
+  const badge = document.createElement('div');
+  badge.id = 'badge';
+  root.style.cssText = 'background:white;color:#102641;padding:16px 0;text-align:center;min-height:100vh';
+  badge.style.cssText = 'display:flex;justify-content:center';
+  root.replaceChildren(status, badge);
+  if (window.parent === window) return;
+
+  const parents = ['https://app.usairsoftfield.com', 'https://localhost', 'capacitor://localhost'];
+  const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+
+  // Each frame handles one verification. Only the parent receives the result.
+  function receive({ source, origin, data }) {
+    if (source !== window.parent || !parents.includes(origin) || !data ||
+        data.type !== 'usaw-waiver-request' || typeof data.id !== 'string' || !uuid.test(data.id)) return;
+    window.removeEventListener('message', receive);
+    status.textContent = 'Verifying your waiver…';
+    let finished = false;
+    const timer = setTimeout(() => finish(null), 90000);
+    function finish(value) {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      const token = typeof value === 'string' && value.trim() && value.length <= 8192 ? value : null;
+      status.textContent = token ? 'Verification complete.' : 'Verification failed. Please try again.';
+      source.postMessage({ type: 'usaw-waiver-result', id: data.id, token }, origin);
+    }
+    if (!sitekey) return finish(null);
+    window.waiverApiReady = () => {
+      if (finished) return;
+      try {
+        const widget = window.grecaptcha.render('badge', {
+          sitekey, size: 'invisible', badge: 'inline', callback: finish,
+          'expired-callback': () => finish(null),
+          'error-callback': () => finish(null)
+        });
+        window.grecaptcha.execute(widget);
+      } catch {
+        finish(null);
+      }
+    };
+    const script = document.createElement('script');
+    script.src = 'https://www.google.com/recaptcha/api.js?onload=waiverApiReady&render=explicit';
+    script.async = true;
+    script.onerror = () => finish(null);
+    document.head.appendChild(script);
+  }
+
+  window.addEventListener('message', receive);
+  for (const origin of parents) {
+    // Browsers without Capacitor reject its custom scheme as a target origin.
+    try {
+      window.parent.postMessage({ type: 'usaw-waiver-ready' }, origin);
+    } catch (error) {
+      if (error.name !== 'SyntaxError' || origin !== 'capacitor://localhost') throw error;
+    }
+  }
+}
