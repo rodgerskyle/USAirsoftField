@@ -328,6 +328,29 @@ test('the live event desk changes phases without fetching or updating the game d
   expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual({ id: live.id, revision: 3, action: 'briefing', index: 0 });
 });
 
+test.each([true, false])('the public winner banner choice is saved with the event result, publish=%s', async publish => {
+  mountOperationSeries.mockImplementation(jest.requireActual('./operation-series').mountOperationSeries);
+  const serverNow = new Date().toISOString();
+  const round = { title: 'Finale', minutes: 25, points: 1, result: 'solid', briefing: '' };
+  const live = { id: 'event-1', date: '2027-01-16', title: 'Operation Cold Start', status: 'live', revision: 3, rounds: [round] };
+  const finished = { ...live, revision: 4, status: 'finished', winner: 'solid', championBanner: publish };
+  fetch.mockResolvedValueOnce(reply({ isStaff: true, expiresAt: expiry() }))
+    .mockResolvedValueOnce(reply({ serverNow, events: [live] }))
+    .mockResolvedValueOnce(reply({ serverNow, changedId: live.id, events: [finished] }));
+  openCheckIn(admin, { path: '/admin/field/operations?view=rounds' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Solid wins' }));
+  const banner = screen.getByRole('checkbox', { name: /Show Solid’s victory on Barracks TV/ });
+  expect(banner).toBeChecked();
+  if (!publish) fireEvent.click(banner);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('button', { name: 'Finish event' }));
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+  expect(fetch.mock.calls[2][0]).toBe('https://app.usairsoftfield.com/api/operation-series');
+  expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual({
+    id: live.id, revision: 3, action: 'finish', winner: 'solid', championBanner: publish,
+  });
+});
+
 test('event round controls offer opt-in Skirmesh review and cancel report reads on tab changes', async () => {
   mountOperationSeries.mockImplementation(jest.requireActual('./operation-series').mountOperationSeries);
   const endpoint = 'https://app.usairsoftfield.com/api/skirmesh/games';

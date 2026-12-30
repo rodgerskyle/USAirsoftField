@@ -292,3 +292,73 @@ test.each(['live', 'briefing', 'staff', 'vote', 'offline', 'clock', 'patch', 'ma
         await refresh();
         expect(tribute()).toBeNull();
     });
+
+const coldStart = { title: 'Operation Cold Start', date: '2027-01-16', team: 'camo', theme: 'cold-start' };
+
+test.each(['camo', 'solid'])('the %s Cold Start example switches sides without a broadcast or field request', async team => {
+    await mount(<BarracksTV request={request} />, '/barracks-tv?preview=cold-start&team=' + team);
+    const alternate = team === 'camo' ? 'Solid' : 'Camo';
+    expect(screen.getByText('Example only')).toBeVisible();
+    expect(screen.getByText('Operation Cold Start')).toBeVisible();
+    expect(document.querySelector('.hf-reign').dataset.team).toBe(team);
+    await act(async () => { screen.getByRole('link', { name: 'Show ' + alternate }).click(); });
+    expect(screen.getByText(alternate)).toBeVisible();
+    expect(document.querySelector('.hf-reign').dataset.team).toBe(alternate.toLowerCase());
+    expect(request).not.toHaveBeenCalled();
+    expect(global.fetch).not.toHaveBeenCalled();
+});
+
+test('the current winner replaces Hivefall in place without losing MVP voting or resetting the 12 seconds', async () => {
+    schedule.hivefallDefending = true;
+    schedule.mvpPoll = { id: 'mvp-2', roundTitle: 'Capture', startsAt: stamp(0), closesAt: stamp(300) };
+    await mount(<BarracksTV request={request} />);
+    await advance(21);
+    expectWinner();
+    await advance(17);
+    expect(tribute()).toBeVisible();
+    schedule.operationChampion = coldStart;
+    await refresh();
+    const card = screen.getByRole('region', { name: 'Operation Cold Start champions' });
+    expect(tribute()).toBeNull();
+    expect(card).toHaveTextContent(/Team Camo.*Champions.*January 16, 2027/);
+    expect(card.querySelector('[data-team="camo"][data-theme="cold-start"] img[src$="/camo-grizzly.webp"]')).toBeVisible();
+    expect(card.querySelector('.motm-vote img')).toBeVisible();
+    await advance(4);
+    schedule.operationChampion = { ...coldStart, team: 'solid' };
+    await refresh();
+    expect(card).toHaveTextContent('Team Solid');
+    expect(card.querySelector('img[src$="/solid-wolf.webp"]')).toBeVisible();
+    expect(card.querySelector('img[src$="/camo-grizzly.webp"]')).toBeNull();
+    await advance(8);
+    expect(screen.queryByText(coldStart.title)).toBeNull();
+    await advance(30);
+    expect(screen.queryByText(coldStart.title)).toBeNull();
+});
+
+test('future winners get the correct operation name and art without waiting for custom artwork', async () => {
+    showcase.winner = null;
+    const title = 'Operation <em>Night Shift</em> & the Final Crossing';
+    schedule.operationChampion = { title, date: '2027-02-13', team: 'solid', theme: 'series',
+        mascot: 'https://example.invalid/untrusted' };
+    await mount(<BarracksTV request={request} />);
+    await advance(7);
+    const label = screen.getByText(title);
+    expect(label).toHaveAttribute('data-length', 'extra');
+    expect(label.querySelector('em')).toBeNull();
+    expect(screen.getByText('February 13, 2027')).toBeVisible();
+    expect(document.querySelector('img[src$="/solid-wolf.webp"]')).toBeVisible();
+    expect(document.querySelector('img[src*="example.invalid"]')).toBeNull();
+    expect(screen.getByAltText('US Airsoft World shield')).toBeVisible();
+    expect(screen.queryByAltText('Hivefall Victor patch')).toBeNull();
+});
+
+test.each([{ team: 'draw' }, { title: '' }, { title: 'X'.repeat(81) }, { date: '2027-02-30' }, { theme: 'private' }])(
+    'a malformed series result suppresses even a stale Hivefall flag (%j)', async overrides => {
+        schedule.hivefallDefending = true;
+        schedule.operationChampion = { ...coldStart, ...overrides };
+        showcase.winner = null;
+        await mount(<BarracksTV request={request} />);
+        await advance(8);
+        expect(document.querySelector('.hf-reign')).toBeNull();
+        expect(screen.getByRole('timer', { name: 'Time until next round' })).toBeVisible();
+    });

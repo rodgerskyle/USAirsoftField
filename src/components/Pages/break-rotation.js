@@ -1,3 +1,5 @@
+import { operationChampion } from './operation-champion';
+
 // Shared with Field Companion. Use the public board clock, never an independent playback timer.
 const settleMs = 6000;
 const spotlightMs = 12000;
@@ -52,9 +54,9 @@ export function breakSpot(gap, { board, now, current, upcoming, blocked, hasWinn
         return null;
     }
 
-    // Use only the latest positive signal. Losing the result or receiving Cold Start's
-    // winner stops the tribute even if its 12 seconds have not elapsed.
-    const defending = board.hivefallDefending === true;
+    // Keep one operation slot per break. A corrected result changes the artwork
+    // in place without restarting the clock or displacing monthly honors.
+    const defending = Boolean(operationChampion(board));
     if (gap.until != null) {
         const eligible = gap.showing === 'monthly' ? hasWinner : defending;
         if (now < gap.until && eligible) return gap.showing;
@@ -64,7 +66,7 @@ export function breakSpot(gap, { board, now, current, upcoming, blocked, hasWinn
         gap.showing = null;
     }
     const next = hasWinner && !gap.shown.has('monthly') ? 'monthly'
-        : defending && !gap.shown.has('hivefall') ? 'hivefall' : null;
+        : defending && !gap.shown.has('operation') ? 'operation' : null;
     if (!next) return null;
     if (gap.ready == null) gap.ready = now + (ballot ? 20000 : settleMs);
     if (now < gap.ready || deadline - now < countdownMs + spotlightMs ||
