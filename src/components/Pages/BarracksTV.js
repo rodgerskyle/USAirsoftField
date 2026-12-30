@@ -14,6 +14,7 @@ import { RoundBriefingDisplay } from './RoundBriefing';
 import BarracksEffectsPreview from './BarracksEffectsPreview';
 import BarracksPatchCelebrations from './BarracksPatchCelebrations';
 import { TVChampion } from './MonthlyChampion';
+import { HivefallPreview } from './HivefallBanner';
 import { fitBarracksScreen } from './barracks-tv-frame';
 import { mountBarracksAudio } from './barracks-audio';
 import { mountHolidayTV } from './holiday-tv.js';
@@ -59,6 +60,7 @@ function VotingDisplay({ poll, now }) {
 
 export default function BarracksTV(props) {
     const [params] = useSearchParams();
+    if (params.get('preview') === 'hivefall') return <HivefallPreview />;
     if (params.get('preview') === 'effects') {
         return <BarracksEffectsPreview />;
     }
