@@ -389,7 +389,7 @@ test('uses a read-only public board and displays live round and both respawns in
     expect(screen.getByRole('timer', { name: 'Round time remaining' })).toHaveTextContent('25:00');
     expect(screen.queryByRole('button', { name: 'End round' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /on map/i })).not.toBeInTheDocument();
-    expect(request.mock.calls.map(([path]) => path).sort()).toEqual(['/api/hivefall', '/api/hivefall/sectors', LIVE_ROUNDS_PATH, briefingPath]);
+    expect(request.mock.calls.map(([path]) => path).sort()).toEqual(['/api/hivefall', '/api/hivefall/sectors', LIVE_ROUNDS_PATH, briefingPath, '/api/player-of-month/showcase']);
     expect(request).toHaveBeenCalledWith(LIVE_ROUNDS_PATH, { signal: expect.anything() });
 });
 
@@ -494,7 +494,7 @@ test('opens the selected public map pin and labels it with the round location', 
     fireEvent.click(screen.getByRole('button', { name: 'Show Briefing on map' }));
     expect(solid).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByRole('img', { name: /highlighting Briefing/ })).toBeInTheDocument();
-    expect(request.mock.calls.map(([path]) => path).sort()).toEqual(['/api/hivefall', '/api/hivefall/sectors', LIVE_ROUNDS_PATH, briefingPath]);
+    expect(request.mock.calls.map(([path]) => path).sort()).toEqual(['/api/hivefall', '/api/hivefall/sectors', LIVE_ROUNDS_PATH, briefingPath, '/api/player-of-month/showcase']);
 });
 
 test('the staff device can prepare and present a round while a separate TV follows the marks and zoom', async () => {

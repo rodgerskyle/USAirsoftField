@@ -13,6 +13,7 @@ import {
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import BackgroundVideo from '../constants/backgroundvideo';
 import useFieldResources from '../constants/useFieldResources';
+import { HomeChampion } from './MonthlyChampion';
 import './home.css';
 
 const VISIT_LINKS = [
@@ -85,6 +86,8 @@ const Home = () => {
         </div>
         <BackgroundVideo />
       </section>
+
+      <HomeChampion />
 
       <section className="field-home__wrap field-home__section" aria-labelledby="field-home-visit">
         <div className="field-home__section-heading">

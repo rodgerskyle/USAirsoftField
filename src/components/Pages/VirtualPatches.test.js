@@ -665,7 +665,7 @@ test.each([false, true])('keeps USAW game stats and pending Skirmesh stats toget
     path: account ? '/account' : `/profilelookup/${playerId}`, authUser: account ? user : null,
   });
   const card = within(screen.getByRole('region', { name: 'Skirmesh stats' }));
-  expect(await card.findByText(/once a USAW Skirmesh game result is verified/)).toBeVisible();
+  expect(await card.findByText('Public USAW field totals aren’t available yet.')).toBeVisible();
   expect(within(screen.getByText('Points').parentElement).getByText('44')).toBeVisible();
   expect(card.queryByText('44')).not.toBeInTheDocument();
   expect(Boolean(card.queryByRole('button', { name: 'Link my Skirmesh account' }))).toBe(account);
@@ -677,7 +677,7 @@ test.each([['the player', user, true], ['another member', { ...user, uid: 'anoth
       path: `/profilelookup/${playerId}`, authUser: viewer,
     });
     const card = within(screen.getByRole('region', { name: 'Skirmesh stats' }));
-    await card.findByText(/once a USAW Skirmesh game result is verified/);
+    await card.findByText('Public USAW field totals aren’t available yet.');
     expect(Boolean(card.queryByRole('button', { name: 'Link my Skirmesh account' }))).toBe(isOwner);
   },
 );

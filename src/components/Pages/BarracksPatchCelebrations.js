@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LIVE_ROUNDS_PATH } from './FieldRoundsShared';
 
 import { createBarracksEvents } from './barracks-events';
@@ -6,9 +6,12 @@ import BarracksVictory from './BarracksVictory';
 
 const pollMs = 3000;
 
-export default function BarracksPatchCelebrations({ board, now, timers, quiet, covered, offline, sound, request }) {
+export default function BarracksPatchCelebrations({ board, now, timers, quiet, covered, offline, sound, request, onActiveChange }) {
     const events = useRef(null);
     const [award, setAward] = useState(null);
+    useLayoutEffect(() => {
+        onActiveChange?.(Boolean(award));
+    }, [award, onActiveChange]);
     const baseline = useRef(null);
     const cursorReady = Number.isSafeInteger(board?.celebrationCursor) && board.celebrationCursor >= 0;
     if (cursorReady && baseline.current == null) baseline.current = board.celebrationCursor;
