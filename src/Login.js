@@ -140,7 +140,7 @@ class SignInFormBase extends Component {
           <title>US Airsoft Field: Login</title>
         </Helmet>
         <Form className="login-form" onSubmit={this.onSubmit}>
-          <Form.Group>
+          <Form.Group controlId="login-email">
             <Form.Label className="form-label-login">Email:</Form.Label>
             <Form.Control
               name="email"
@@ -151,8 +151,11 @@ class SignInFormBase extends Component {
               placeholder="Email Address"
             />
           </Form.Group>
-          <Form.Group>
-            <Form.Label className="form-label-login">Password:</Form.Label>
+          <Form.Group controlId="login-password">
+            <div className="d-flex align-items-center justify-content-between my-2">
+              <Form.Label className="mb-0">Password:</Form.Label>
+              <PasswordForgetLink email={email} />
+            </div>
             <Form.Control
               name="password"
               value={password}
@@ -162,12 +165,10 @@ class SignInFormBase extends Component {
               placeholder="Enter Password"
             />
           </Form.Group>
-          <Button disabled={isInvalid} type="submit" block>
+          <Button disabled={isInvalid} type="submit" className="w-100 mt-3">
             Sign In
           </Button>
-          <PasswordForgetLink />
-          {error && <p>{error.message}</p>}
-          <p className="text-align-center">{this.state.error}</p>
+          {error && <p className="text-align-center" role="alert">{error}</p>}
         </Form>
         <Container>
           <Row className="align-items-center justify-content-center">
