@@ -17,3 +17,8 @@ for (const name of names) {
   const audio = fs.readFileSync(path.join(source, `usaw-${name}.mp3`));
   fs.writeFileSync(path.join(out, `usaw-${name}.json`), JSON.stringify(audio.toString('base64')));
 }
+
+// Use the same wrapper for the spectator callouts. Keep the master recording
+// in one place alongside the player, outside the public MP3 rewrite.
+const calls = fs.readFileSync(path.join(__dirname, '..', 'src', 'components', 'Pages', 'skirmesh-calls.mp3'));
+fs.writeFileSync(path.join(out, 'usaw-skirmesh-calls.json'), JSON.stringify(calls.toString('base64')));
