@@ -310,6 +310,7 @@
 .field-barracks-header h1 { margin: 0; font-size: clamp(1.65rem, 4vw, 3rem); }
 .field-barracks-controls { display: flex; flex-wrap: wrap; gap: .45rem; margin-inline-start: auto; }
 .field-barracks-sound { display: flex; flex-wrap: wrap; align-items: center; gap: .45em; }
+.field-barracks-sound[hidden] { display: none; }
 .field-barracks-sound input { width: 6em; accent-color: var(--barracks-red); cursor: pointer; }
 .field-barracks-sound [role='status'] { color: var(--barracks-text); background: var(--barracks-panel); padding: .2em .45em; border-radius: .4rem; }
 .field-barracks-sound [role='status']:empty { display: none; }

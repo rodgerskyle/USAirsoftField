@@ -36,7 +36,9 @@ test('a guest sees USAW team counts and opens only the server-selected game',asy
   const link = 'https://play.skirmesh.net/public/live-games?gameid=182863&layout=map&rosters=false&feed=false';
   expect(map().src).toBe(link);
   expect(map()).toHaveAttribute('sandbox','allow-scripts allow-same-origin');
-  expect(map()).toHaveAttribute('inert');
+  expect(map()).not.toHaveAttribute('inert');
+  expect(map()).toHaveAttribute('allow',expect.stringContaining('autoplay'));
+  expect(map()).toHaveAttribute('allowfullscreen');
   expect(map()).toHaveAttribute('referrerpolicy','no-referrer');
   expect(screen.getByRole('link').href).toBe(link);
   click('Hide map');
@@ -128,16 +130,18 @@ test('finished maps are on demand, newest first, separate from the live refresh 
   click('Show more games');
   expect(screen.getAllByRole('listitem')).toHaveLength(6);
   expect(fetch).toHaveBeenCalledTimes(2);
-  click('Map & scores for Gridlock game 86');
-  expect(map().src).toBe('https://play.skirmesh.net/public/live-games?gameid=86&layout=map&rosters=false&feed=false');
-  expect(map()).toHaveAttribute('inert');
+  click('Watch replay for Gridlock game 86');
+  expect(map().src).toBe('https://play.skirmesh.net/public/past-games?field=530&gameMode=8205&gameID=86');
+  expect(map()).not.toHaveAttribute('inert');
+  expect(map()).toHaveAttribute('allow',expect.stringContaining('autoplay'));
+  expect(map()).toHaveAttribute('allowfullscreen');
   expect(screen.getByText('USAW archive on Skirmesh')).toHaveAttribute('href','https://play.skirmesh.net/public/past-games?field=530');
   const frame=map();
   global.fetch.mockResolvedValueOnce(reply(snapshot(null)));
   await act(async () => click('Refresh'));
   expect(map()).toBe(frame);
-  click('Map & scores for Gridlock game 71');
-  expect(map().src).toContain('gameid=71&');
+  click('Watch replay for Gridlock game 71');
+  expect(map().src).toContain('gameID=71');
   expect(document.querySelectorAll('iframe')).toHaveLength(1);
   click('Hide past games');
   expect(map()).toBeNull();
@@ -155,8 +159,8 @@ test('past games exclude mismatches, future, private, malformed and duplicate re
   await act(async () => click('Past games'));
   expect(map()).toBeNull();
   expect(screen.getAllByRole('listitem')).toHaveLength(1);
-  click('Map & scores for Gridlock game 90');
-  expect(map().src).toContain('gameid=90&');
+  click('Watch replay for Gridlock game 90');
+  expect(map().src).toContain('gameID=90');
   click('Watch live map');
   expect(map().src).toContain('gameid=182863&');
   expect(screen.queryByRole('list')).toBeNull();
@@ -182,4 +186,68 @@ test('failed, empty or closed past requests never leave a previous game displaye
   await act(async () => end(reply(recent([finished(71)]))));
   expect(screen.queryByRole('listitem')).toBeNull();
   expect(document.querySelector('a[href]')).toBeNull();
+});
+
+test('narrated replay uses the chosen match, clears old events on seek, and stops every cue when closed', async () => {
+  const previousContext = window.AudioContext;
+  const startCue = jest.fn(), stop = jest.fn(), close = jest.fn(async () => {});
+  window.AudioContext = class {
+    constructor() { this.currentTime = 0; this.close = close; }
+    async resume() {}
+    async decodeAudioData() { return {duration:23.45}; }
+    createBufferSource() { return {start:startCue,stop,disconnect(){},connect(){}}; }
+  };
+  try {
+    await start(snapshot(null));
+    global.fetch.mockResolvedValueOnce(reply(recent([finished(93)])));
+    await act(async () => click('Past games'));
+    click('Watch replay for Gridlock game 93');
+    global.fetch.mockResolvedValueOnce(reply({id:93,events:[
+      {ms:1000,team:'Camo',action:'CAPTURE COMPLETE',location:'Wash Room'},
+      {ms:88000,team:'Solid',action:'TASK COMPLETE',location:'East Blue Conex'},
+    ]}));
+    await act(async () => click('USAW audio replay'));
+    expect(map()).toBeNull();
+    expect(fetch).toHaveBeenLastCalledWith('https://app.usairsoftfield.com/api/skirmesh/replay?id=93',
+      expect.objectContaining({credentials:'omit',redirect:'error',cache:'no-store'}));
+    const seek = screen.getByRole('slider',{name:'Match position'});
+    expect(seek.max).toBe('1500000');
+    click('Next action');
+    expect(seek.value).toBe('1000');
+    expect(document.querySelector('.uw-pins button').title).toContain('Wash Room');
+    fireEvent.input(seek,{target:{value:'88000'}});
+    expect(document.querySelector('.uw-pins button').title).toContain('East Blue Conex');
+    fireEvent.input(seek,{target:{value:'0'}});
+    expect(document.querySelector('.uw-pins button')).toBeNull();
+    global.fetch.mockResolvedValueOnce({ok:true,arrayBuffer:async () => new ArrayBuffer(1)});
+    await act(async () => click('Audio off'));
+    expect(startCue).toHaveBeenCalledWith(0,0,1.55);
+    click('Play');
+    expect(screen.getByRole('button',{name:'Pause'})).toBeVisible();
+    click('Skirmesh');
+    expect(stop).toHaveBeenCalled();
+    expect(close).toHaveBeenCalled();
+    expect(map().src).toContain('field=530&gameMode=8205&gameID=93');
+    expect(screen.queryByRole('slider')).toBeNull();
+  } finally {
+    window.AudioContext = previousContext;
+  }
+});
+
+test('an unknown mode retains the final scoreboard, and late replay responses cannot reopen it',async () => {
+  await start(snapshot(null));
+  global.fetch.mockResolvedValueOnce(reply(recent([{...finished(421),name:'New mode',gameMode:1234}])));
+  await act(async () => click('Past games'));
+  click('Map & scores for New mode game 421');
+  expect(map().src).toContain('/public/live-games?gameid=421&');
+  let finish,signal;
+  global.fetch.mockImplementationOnce((url,options) => {
+    signal=options.signal;
+    return new Promise(resolve=>{finish=resolve;});
+  });
+  click('USAW audio replay');
+  click('Hide past games');
+  expect(signal.aborted).toBe(true);
+  await act(async () => finish(reply({id:421,events:[]})));
+  expect(document.querySelector('iframe,.uw-action-screen')).toBeNull();
 });

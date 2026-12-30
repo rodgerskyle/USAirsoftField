@@ -1,0 +1,13 @@
+.uw-tv[hidden], .uw-tv [hidden] { display:none !important; }
+.uw-tv:not([hidden]) { width:100%; min-width:0; display:flex; flex-direction:column; color:#f5f8ff; background:#091626; }
+.tv-frame > .uw-tv.uw-tv-live:not([hidden]) { flex:1 1 0; min-height:0; }
+.uw-tv .uw-tv-strip { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; padding:.28rem 1rem; gap:.3rem .8rem; font-size:clamp(.9rem,1.05vw,1.25rem); }
+.uw-tv .uw-tv-strip strong { overflow-wrap:anywhere; color:#96efc8; }
+.uw-tv .uw-tv-strip span { color:#c3d5ec; }
+.uw-tv .uw-tv-strip button { background:#152f4d; color:#fff; border:1px solid #819ab6; border-radius:.45rem; padding:.42rem .9rem; font:inherit; font-weight:700; min-height:40px; cursor:pointer; }
+.uw-tv .uw-tv-strip button:focus-visible { outline:3px solid #ffd25a; }
+.uw-tv iframe { display:block; flex:1 1 0; min-height:0; width:100%; height:100%; border:0; pointer-events:auto; }
+@media (max-width:759px), (orientation:portrait) {
+  .uw-tv.uw-tv-live iframe { flex:none; height:78vh; min-height:480px; }
+  .uw-tv .uw-tv-strip span { order:1; width:100%; }
+}

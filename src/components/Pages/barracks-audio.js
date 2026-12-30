@@ -68,9 +68,10 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
   const offsets = new Map();
   const abort = new AbortController();
 
+  const pausedForMap = () => scene === 'briefing' || scene === 'skirmesh';
   function audible() {
     return enabled && !destroyed && !away && document.visibilityState !== 'hidden' &&
-      scene !== 'briefing' && (Boolean(stream) || context?.state === 'running');
+      !pausedForMap() && (Boolean(stream) || context?.state === 'running');
   }
 
   function needsResume() {
@@ -82,7 +83,8 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
     else if (needsResume()) button.textContent = 'Resume sound';
     else button.textContent = enabled ? 'Mute sound' : 'Enable sound';
     volume.hidden = !enabled;
-    status.textContent = enabled && scene === 'briefing' ? 'Paused for briefing' :
+    status.textContent = enabled && scene === 'skirmesh' ? 'Paused for Skirmesh' :
+      enabled && scene === 'briefing' ? 'Paused for briefing' :
       retry ? issue : !audible() ? '' : !started ? 'Loading sound…' :
       stream && nativeCue ? 'Playing ' + cueLabel(nativeCue) :
       (scene === 'lobby' ? 'Playing ' + (lobbyTrack() === themes.lobby ? 'Rally Point' : holiday.track) : 'Playing Sector Rush') +
@@ -274,7 +276,7 @@ export function mountBarracksAudio(host, hostname = window.location.hostname) {
     const name = audible() ? song() : null;
     if (track !== name) { started = false; track = name; }
     controls();
-    const fade = !enabled ? .1 : scene === 'briefing' ? .62 : .8;
+    const fade = !enabled ? .1 : pausedForMap() ? .62 : .8;
     const hidden = away || document.visibilityState === 'hidden' || needsResume();
     if (stream) {
       stream.sync(name, volume.value / 100, hidden ? 0 : fade);
