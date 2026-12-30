@@ -13,6 +13,7 @@ import { RoundMapViewer, roundPinLocation } from './FieldRoundMap';
 import { RoundBriefingDisplay } from './RoundBriefing';
 import BarracksEffectsPreview from './BarracksEffectsPreview';
 import BarracksPatchCelebrations from './BarracksPatchCelebrations';
+import { TVChampion } from './MonthlyChampion';
 import { fitBarracksScreen } from './barracks-tv-frame';
 import { mountBarracksAudio } from './barracks-audio';
 import { mountHolidayTV } from './holiday-tv.js';
@@ -88,6 +89,7 @@ function LiveBarracksTV({ request = requestPublicFieldTool, eventTV, skirmesh = 
     const logo = dark || holidayVisible ? shield : wordmark;
     const [fullscreen, setFullscreen] = useState(false);
     const [fullscreenError, setFullscreenError] = useState('');
+    const [celebrating, setCelebrating] = useState(false);
     const displayTime = error && board ? Date.parse(board.serverNow) : now;
     const { current, upcoming } = liveRounds(board?.games, displayTime);
     const reminder = board?.skirmeshReminder;
@@ -297,7 +299,10 @@ function LiveBarracksTV({ request = requestPublicFieldTool, eventTV, skirmesh = 
             {board && <p className="field-barracks-update">Last field update · {formatFieldTime(board.serverNow)} Pacific</p>}
             </div>
             </div>
-            <BarracksPatchCelebrations board={board} now={now} request={request} sound={sound}
+            {!eventTV && <TVChampion request={request} board={board} now={now} current={current} upcoming={upcoming}
+                blocked={Boolean(error || fullscreenError || staffDisplay || skirmeshActive || registration ||
+                    celebrating || (mvp && Date.parse(mvp.closesAt) - now <= 60000) || isOpenVote(poll, now))} />}
+            <BarracksPatchCelebrations board={board} now={now} request={request} sound={sound} onActiveChange={setCelebrating}
                 offline={Boolean(error)} quiet={soundScene(layers.current) === 'briefing'} covered={hivefallActive || skirmeshActive}
                 timers={[
                     showClock && clock.endsAt,

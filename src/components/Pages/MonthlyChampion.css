@@ -1,0 +1,229 @@
+/* The same gold eagle and blue/red field colors on the site and both TVs. */
+.motm-home, .motm-tv {
+    --motm-gold: #ffde91;
+    --motm-line: rgba(255,215,130,.38);
+    --motm-display: var(--usaw-font-display, var(--fc-display, "Arial Black", sans-serif));
+    --motm-dark: #071326;
+}
+.motm-card {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    align-items: center;
+    overflow: hidden;
+    color: #fff;
+    border-radius: 22px;
+    border: 1px solid #bf903d;
+    background:
+        radial-gradient(ellipse at 12% 90%, #ad752766, transparent 31%),
+        linear-gradient(115deg, transparent 84%, #f4274733 84% 85%, transparent 85% 87%, #e922442b 87%),
+        linear-gradient(115deg,#133f80 0%,#071325 34%,#091529 64%,#351b2b 100%);
+    box-shadow: inset 0 0 0 4px #040c1977, 0 12px 25px -16px #061220bf;
+}
+.motm-card::before, .motm-card::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    z-index: -1;
+}
+.motm-card::before {
+    inset: 0;
+    background:
+        linear-gradient(116deg,transparent 7%,#4886ee44 7% 8%, transparent 8% 9%,#4579d438 9% 12%, transparent 12%),
+        repeating-linear-gradient(130deg,#ffffff07 0 1px,transparent 1px 4px);
+}
+.motm-card::after {
+    top: 0;
+    left: 5%;
+    width: 70%;
+    height: 2px;
+    background: linear-gradient(90deg,transparent,#fff3d0 33%,transparent);
+    filter: drop-shadow(0 1px 4px #ffd675);
+}
+.motm-emblem {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    aspect-ratio: 1;
+    justify-self: center;
+}
+.motm-emblem::before, .motm-emblem::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    z-index: -1;
+    border-radius: 50%;
+}
+.motm-emblem::before {
+    inset: -45%;
+    background:
+        repeating-conic-gradient(from 4deg,#ffd5714d 0deg,transparent 1.3deg 8deg),
+        radial-gradient(closest-side,#ffce5b 25%,#e0a74955 42%,transparent 78%);
+    mask-image: radial-gradient(closest-side,black 24%,transparent 82%);
+}
+.motm-emblem::after {
+    inset: 3%;
+    border: 1px solid var(--motm-line);
+    box-shadow: 0 0 0 .45em #ffcc7112, 0 0 44px #ffd37040;
+}
+.motm-emblem img {
+    display: block;
+    width: 82%;
+    height: auto;
+    transform: rotate(-6deg);
+    filter: drop-shadow(1px 7px 6px #000a) drop-shadow(0 0 3px #ffd77888);
+}
+.motm-emblem i {
+    position: absolute;
+    top: 10%;
+    left: 18%;
+    width: 12%;
+    height: 12%;
+    background: #fff7cd;
+    clip-path: polygon(50% 0,60% 40%,100% 50%,60% 60%,50% 100%,40% 60%,0 50%,40% 40%);
+}
+.motm-emblem i:nth-last-child(2) { top: 67%; left: 88%; width: 7%; height: 7%; animation-delay: .6s }
+.motm-emblem i:last-child { top: 76%; left: 7%;width: 5%; height: 5%; animation-delay: 1s }
+.motm-titles, .motm-park > div { display: grid; min-width: 0 }
+.motm-card .motm-label {
+    margin: 0;
+    color: var(--motm-gold);
+    font: 900 clamp(1rem,1.55vw,1.34rem)/1.16 var(--motm-display);
+    text-transform: uppercase;
+    letter-spacing: .025em;
+}
+.motm-period {
+    display: flex;
+    align-items: center;
+    gap: .75em;
+    color: #e0eafa;
+    text-transform: uppercase;
+    font-size: .86rem;
+    font-weight: 750;
+    letter-spacing: .11em;
+    margin-top: .55em;
+}
+.motm-period::before { content:""; width:2.5em; height:2px; background:linear-gradient(90deg,#e2334a 33%,white 33% 67%,#5599ff 67%) }
+.motm-winner {
+    color: white;
+    font: 900 clamp(2rem,3.65vw,3.45rem)/1.08 var(--motm-display);
+    overflow-wrap: anywhere;
+    letter-spacing: -.035em;
+    margin: .14em 0;
+    text-shadow: 0 4px 6px #0006;
+}
+.motm-home .motm-winner[data-length="medium"] { font-size: clamp(1.6rem,2.7vw,2.5rem) }
+.motm-home .motm-winner[data-length="long"] { font-size: clamp(1.2rem,2.05vw,1.9rem) }
+.motm-points { font-size: 1.07rem; font-weight: 750; color: #f8e6be; font-variant-numeric: tabular-nums }
+.motm-park { display: flex; gap: .9em; align-items: center; color: var(--motm-gold) }
+.motm-park b {
+    display: grid; place-items: center; flex: none;
+    width: 1.45em; height: 1.45em;
+    border: .08em solid currentColor; border-radius: .27em;
+    font: 900 1.85rem/1 Arial,sans-serif; background: #020b1991; box-shadow: 0 0 20px #ffd5871a;
+}
+.motm-park strong { font: 900 1.16rem/1.15 var(--motm-display) }
+.motm-park span { color: #fff; margin-top: .2em; font-weight: 600; font-size: .96rem; line-height: 1.25 }
+.motm-home { margin-top: clamp(1.25rem,3vw,2.5rem) }
+.motm-home .motm-card { grid-template-columns: 19% minmax(0,1fr) 42%; gap: 3%; padding: 1.4rem 3% }
+.motm-perks { border-left: 1px solid var(--motm-line); padding-left: 8% }
+.motm-home .motm-perks p { margin: .8rem 0; font-size: .96rem; line-height: 1.4; color: #d4e1f4 }
+.motm-actions { display: flex; flex-wrap: wrap; gap: .65rem }
+.motm-home .motm-actions a {
+    display: inline-flex; align-items: center; justify-content: center; min-height: 44px;
+    border: 1px solid #96a8c2; border-radius: 9px; padding: .5rem .95rem;
+    font-weight: 800; font-size: .94rem; line-height: 1.25; text-decoration: none; color: white;
+    background: #0a1830;
+}
+.motm-home .motm-actions a:first-child { color: #101d32; border-color: #ffc861; background: linear-gradient(120deg,#ffbc4b,#ffebae) }
+.motm-actions a span { margin-left: .55em; font-size: 1.25em; line-height: 1 }
+.motm-home .motm-actions a:hover { text-decoration: underline; text-underline-offset: .2em }
+.motm-home .motm-actions a:focus-visible { outline: 3px solid #88d0ff; outline-offset: 3px }
+@media (max-width: 900px) {
+    .motm-home .motm-card { grid-template-columns: minmax(0,28%) minmax(0,1fr); padding: 1.2rem 5%; gap: 1.1rem 5% }
+    .motm-home .motm-emblem { max-width: 162px }
+    .motm-perks { grid-column: 1/-1; border: 0; padding: 1rem 0 0; border-top: 1px solid var(--motm-line) }
+    .motm-home .motm-winner { font-size: clamp(1.6rem,6.7vw,3rem) }
+    .motm-home .motm-park strong { font-size: 1.05rem }
+    .motm-actions a { flex: 1 0 auto }
+}
+@media (max-width: 480px) {
+    .motm-home .motm-card { border-radius: 15px; gap: 1rem 4% }
+    .motm-home .motm-label { font-size: clamp(.87rem,3.86vw,1.08rem) }
+    .motm-home .motm-period { font-size: .72rem }
+    .motm-home .motm-points { font-size: .93rem }
+    .motm-home .motm-actions a { font-size: .86rem; padding-inline: .55rem }
+    .motm-home .motm-park span { font-size: .91rem }
+}
+.motm-tv {
+    position: fixed;
+    inset: 0;
+    z-index: 900;
+    display: grid;
+    grid-template: minmax(0,1fr) auto / minmax(0,1fr);
+    gap: 2vh;
+    background: #040d1b;
+    color: white;
+    padding: 5vh 5vw;
+    box-sizing: border-box;
+    overflow: hidden;
+    pointer-events: none;
+}
+.motm-tv .motm-card {
+    border-radius: 2.8vmin;
+    border-width: .28vmin;
+    grid-template-columns: 35% minmax(0,1fr);
+    grid-template-rows: 1fr auto;
+    padding: 4vh 4vw;
+    column-gap: 4vw;
+    row-gap: 2.8vh;
+}
+.motm-tv .motm-emblem { grid-row:1/3; width:min(30vw,53vh) }
+.motm-tv .motm-emblem img { width: 82%; height:auto; transform:none }
+.motm-tv .motm-label { font-size: min(3.25vw,6vh); letter-spacing:.015em; line-height:1.15 }
+.motm-tv .motm-period { font-size: min(1.85vw,3.6vh) }
+.motm-tv .motm-winner { font-size:min(5.9vw,10vh); line-height:1.03; margin:.18em 0; }
+.motm-tv .motm-winner[data-length="medium"] { font-size:min(4.4vw,7.4vh) }
+.motm-tv .motm-winner[data-length="long"] { font-size:min(2.7vw,4.6vh) }
+.motm-tv .motm-points { font-size: min(2.28vw,4vh); line-height:1.1 }
+.motm-tv .motm-park { font-size:2vw; padding-top:2.8vh; border-top: .15vh solid var(--motm-line) }
+.motm-tv .motm-park b { font-size: min(3vw,6.5vh) }
+.motm-tv .motm-park strong { font-size: min(2.55vw,4.65vh) }
+.motm-tv .motm-park span { font-size: min(1.97vw,3.8vh) }
+.motm-tv-next {
+    display:flex;align-items:center;gap:2vw;justify-content:space-between;
+    font-size: min(2.1vw,4.2vh);line-height:1.1; font-weight:700; min-height:7vh;
+}
+.motm-tv-next > span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.motm-tv-next > strong { flex:none; color:var(--motm-gold); font-variant-numeric: tabular-nums }
+.motm-tv .motm-tv-next .motm-vote {
+    display:flex;align-items:center;gap:1vw;flex:none; color:#fff; text-decoration:none;
+    pointer-events:auto; font-weight:800; font-size:min(1.75vw,3.5vh);
+}
+.motm-vote img { width:16vh; height:16vh; image-rendering:pixelated; background:white }
+@media (orientation: portrait) {
+    .motm-tv .motm-card { grid-template: auto auto auto / minmax(0,1fr); align-content:center; gap:2vh; padding: 3vh 5vw }
+    .motm-tv .motm-emblem { grid-row:auto; width:min(54vw,28vh) }
+    .motm-tv .motm-titles { justify-items:center; text-align:center }
+    .motm-tv .motm-label { font-size:min(5.5vw,4vh) }
+    .motm-tv .motm-period { font-size: 3vw }
+    .motm-tv .motm-winner { font-size: min(8vw,6vh) }
+    .motm-tv .motm-points { font-size: 4vw }
+    .motm-tv .motm-park { justify-content:center }
+    .motm-tv .motm-park b { font-size:7vw }
+    .motm-tv .motm-park strong { font-size:4vw }
+    .motm-tv .motm-park span,.motm-tv .motm-tv-next { font-size:3vw }
+    .motm-vote img { width:14vw; height:14vw }
+}
+@media (prefers-reduced-motion: no-preference) {
+    @keyframes motm-spark { 0%,100% { transform:scale(.55) rotate(0deg) } 50% { transform:scale(1.28) rotate(90deg) } }
+    @keyframes motm-medal { 0% { opacity:0;transform:perspective(900px) rotateY(-58deg) scale(.68) } 74% { transform:perspective(900px) rotateY(7deg) scale(1.04) } 100% { opacity:1;transform:none } }
+    @keyframes motm-spotlight { from { opacity:0; transform: translateY(1.8vh) } to {opacity:1;transform:none} }
+    .motm-emblem i { animation-name:motm-spark;animation-duration:1.65s;animation-iteration-count:2 }
+    .motm-emblem img { transition:transform .32s ease-out }
+    .motm-home .motm-card:hover .motm-emblem img { transform:rotate(0deg) scale(1.06) }
+    .motm-tv .motm-emblem { animation:motm-medal .9s cubic-bezier(.22,.8,.3,1) both }
+    .motm-tv .motm-titles,.motm-tv .motm-park { animation:motm-spotlight .5s .15s ease-out both }
+}
