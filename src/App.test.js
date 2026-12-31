@@ -82,7 +82,12 @@ test.each([
     render(<FirebaseContext.Provider value={firebase}><HelmetProvider><App /></HelmetProvider></FirebaseContext.Provider>);
     expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: section })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: title })).toHaveAttribute('href', path);
+    const campaignLink = path === '/privacy' ? 'Party text privacy' : title;
+    expect(screen.getByRole('link', { name: campaignLink })).toHaveAttribute('href', path);
+    expect(screen.getByRole('link', { name: 'Player privacy policy' }))
+      .toHaveAttribute('href', 'https://app.usairsoftfield.com/privacy');
+    expect(screen.getByRole('link', { name: 'Delete an account' }))
+      .toHaveAttribute('href', 'https://app.usairsoftfield.com/#support/delete');
   } finally {
     window.history.replaceState(null, '', '/');
   }

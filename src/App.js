@@ -68,7 +68,6 @@ import ScanWaiver from './components/Pages/ScanWaiver';
 import About from './components/Pages/About';
 import Logout from './components/constants/logout';
 import Schedule from './components/Pages/Schedule';
-import PartiesAndEvents from './components/Pages/PartiesAndEvents';
 // import EmailDashboard from './components/Pages/EmailDashboard';
 import RentalsManagement from './components/Pages/RentalsManagement';
 import TechIntake from './components/Pages/Tech/TechIntake';
