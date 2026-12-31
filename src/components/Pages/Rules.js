@@ -25,9 +25,10 @@ export default function Rules() {
         <div>
           <h1>Field rules</h1>
           <p>Choose a category, then open a rule to read it.</p>
-          <small>Published rules updated <time dateTime="2020-01-01">January 1, 2020</time></small>
+          <small>Published rules updated <time dateTime="2020-01-01">January 1, 2020</time>. The classic view and PDF use the former business name.</small>
         </div>
         <div className="field-rule-links">
+          <Link to="/waiver">Current US Airsoft, Inc. waiver</Link>
           <Link to="/information/rules/classic">Classic view</Link>
           <a href={rulesDocument} target="_blank" rel="noopener noreferrer">Rules PDF</a>
         </div>

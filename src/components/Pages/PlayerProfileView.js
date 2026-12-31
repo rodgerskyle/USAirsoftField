@@ -304,7 +304,7 @@ function GameFeed({ games }) {
   );
 }
 
-export default function PlayerProfileView({ firebase, user, playerId, account = false }) {
+export default function PlayerProfileView({ firebase, user, playerId, account = false, publicAlias = '' }) {
   const authUser = useContext(AuthUserContext);
   const [params] = useSearchParams();
   const { key: locationKey } = useLocation();
@@ -319,7 +319,7 @@ export default function PlayerProfileView({ firebase, user, playerId, account = 
   const [nameRecord, setNameRecord] = useState(null);
 
   useEffect(() => {
-    if (!playerId) return undefined;
+    if (!account || !playerId) return undefined;
     const controller = new AbortController();
     getPlayerDisplayNames([playerId], { signal: controller.signal })
       .then((names) => {
@@ -327,13 +327,13 @@ export default function PlayerProfileView({ firebase, user, playerId, account = 
       })
       .catch(() => {});
     return () => controller.abort();
-  }, [playerId]);
+  }, [account, playerId]);
 
   useEffect(() => {
     if (section === 'badges' && canManageBadges) badgeHeading.current?.focus();
   }, [canManageBadges, section]);
 
-  const profileImage = useProfileImage(firebase, playerId, user.profilepic);
+  const profileImage = useProfileImage(firebase, playerId, account && user.profilepic);
   const canManagePrestige = account && !user.roles?.[ROLES.WAIVER];
   const prestige = usePlayerPrestige(playerId, canManagePrestige ? firebase : undefined);
   const badges = useProfileBadges(firebase, playerId, canManageBadges, badgeEligible);
@@ -351,8 +351,12 @@ export default function PlayerProfileView({ firebase, user, playerId, account = 
   }
 
   const customName = nameRecord && nameRecord.playerId === playerId ? profileName(nameRecord.name) : '';
-  const registeredName = profileName(user.name);
-  const displayName = customName || (account && profileName(user.username)) || registeredName || 'USAW player';
+  // A public view must never recover a name from a private account object.
+  // The public route supplies the alias selected by the standings service.
+  const registeredName = account ? profileName(user.name) : '';
+  const displayName = (account
+    ? customName || profileName(user.username) || registeredName
+    : profileName(publicAlias)) || 'USAW player';
   const showRegisteredName = account && registeredName && registeredName.toLowerCase() !== displayName.toLowerCase();
   const { team, status: teamStatus } = usePlayerTeam(account ? playerId : null, account ? user.team : null);
   const teamStatusText = teamStatus === 'loading' ? 'Checking team…'

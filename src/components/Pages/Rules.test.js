@@ -39,6 +39,7 @@ test('the original rules backup is preserved byte for byte', () => {
 
 test('eight illustrated categories expose the full catalog once, with the published text and individual artwork', () => {
   const { container } = show(Rules);
+  expect(screen.getByRole('link', { name: 'Current US Airsoft, Inc. waiver' })).toHaveAttribute('href', '/waiver');
   const categories = Array.from(container.querySelectorAll('details.field-rule-category'));
   expect(categories).toHaveLength(8);
   expect(screen.getByRole('link', { name: 'Classic view' })).toHaveAttribute('href', '/information/rules/classic');
@@ -114,6 +115,7 @@ test.each(RULE_SECTIONS)('the legacy $id section link includes exactly its publi
 
 test('classic route retains the original tabbed page and returns to the illustrated view', () => {
   show(RulesClassicPage);
+  expect(screen.getByRole('link', { name: 'Current US Airsoft, Inc. waiver' })).toHaveAttribute('href', '/waiver');
   expect(screen.getByRole('heading', { name: 'Game and Safety Rules' })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Illustrated view' })).toHaveAttribute('href', '/information/rules');
   expect(screen.getByRole('tab', { name: 'Facility Rules' })).toBeInTheDocument();

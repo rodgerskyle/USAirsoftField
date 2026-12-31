@@ -8,10 +8,8 @@ import { waiverAge } from '../utils/waiverAge';
 import React, { Component } from 'react';
 import logo from '../../assets/usairsoft-small-logo.png';
 import { Container, Row, Col, Form, Button, Breadcrumb, Spinner } from 'react-bootstrap/';
-import { pdf } from '@react-pdf/renderer';
 import { LinkContainer } from 'react-router-bootstrap';
 import SignatureCanvas from 'react-signature-canvas';
-import SignedWaiver from './SignedWaiver';
 import '../../App.css';
 import { Checkbox, FormControlLabel } from '@mui/material';
 
@@ -25,21 +23,7 @@ import { AuthUserContext, withAuthorization } from '../session';
 import { withFirebase } from '../Firebase';
 import * as ROLES from '../constants/roles';
 import { Helmet } from 'react-helmet-async';
-import { uploadBytes } from 'firebase/storage';
 import { onValue, set, push } from 'firebase/database';
-
-// Helper function to convert dataURL to Blob
-const dataURLtoBlob = (dataURL) => {
-  const arr = dataURL.split(',');
-  const mime = arr[0].match(/:(.*?);/)[1];
-  const bstr = atob(arr[1]);
-  let n = bstr.length;
-  const u8arr = new Uint8Array(n);
-  while (n--) {
-    u8arr[n] = bstr.charCodeAt(n);
-  }
-  return new Blob([u8arr], { type: mime });
-};
 
 const WaiverPage = () => (
   <AuthUserContext.Consumer>
@@ -89,7 +73,6 @@ const INITIAL_STATE = {
   age: "",
   participantImg: null,
   pgImg: null,
-  pdfBlob: null,
   member: true,
   uid: null,
   saveButton: true,
@@ -101,7 +84,6 @@ const INITIAL_STATE = {
   selectedGroup: [],
   selectedRental: null,
   selectedMember: null,
-  submitted: false,
 };
 
 class WaiverPageFormBase extends Component {
@@ -229,10 +211,8 @@ class WaiverPageFormBase extends Component {
 
       const newsletterNotice = await requestNewsletter(this.props.firebase, waiverData);
       this.pendingWaiver = null;
-      // Only set submitted and show success screen after everything is complete
       this.setState({
         showSuccessScreen: true, newsletterNotice,
-        submitted: true,
         loading: false
       });
     } catch (error) {
@@ -316,8 +296,7 @@ class WaiverPageFormBase extends Component {
       saveButton2,
       showSuccessScreen,
       loading,
-      acceptEmailSubscription,
-      submitted
+      acceptEmailSubscription
     } = this.state;
 
     const myProps = { fname, lname, email, address, city, state, zipcode, phone, dob, pgname, pgphone, participantImg, pgImg, age }

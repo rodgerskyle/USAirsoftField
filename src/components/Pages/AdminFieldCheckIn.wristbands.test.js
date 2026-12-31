@@ -167,7 +167,9 @@ test.each([
   fireEvent.change(screen.getByLabelText('Member name, ID or card link'), { target: { value: member.displayName } });
   fireEvent.click(byButton('Search members'));
   expect(await screen.findByText('Wristband · ' + hint)).toBeVisible();
-  expect(screen.getByLabelText('Open rental form after check-in')).not.toBeChecked();
+  const gear = within(screen.getByRole('group', { name: 'Rental package?' }));
+  expect(gear.getByRole('radio', { name: 'No' })).toBeChecked();
+  expect(gear.getByRole('radio', { name: 'Yes' })).not.toBeChecked();
   fireEvent.click(byButton('Check in as Solid'));
   await screen.findByText('1 checked in');
   const label = 'Skirmesh wristband for Oak · ' + hint + ' · Callsign saved';
@@ -186,6 +188,7 @@ test.each([
   expect(byButton(confirm)).toBeEnabled();
   expect(request).toHaveBeenCalledTimes(3);
   expect(request.mock.calls[2][1].body).not.toHaveProperty('wristbandPreference');
+  expect(request.mock.calls[2][1].body).not.toHaveProperty('rentalPackage');
   expect(request.mock.calls[2][1].body).not.toHaveProperty('needsRental');
 });
 

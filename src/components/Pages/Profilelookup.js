@@ -21,7 +21,7 @@ function ProfileLookup({ firebase }) {
   }, [id]);
 
   if (result?.id === id && result?.status === 'ready') {
-    return <PlayerProfileView key={id} firebase={firebase} user={result.user} playerId={id} />;
+    return <PlayerProfileView key={id} firebase={firebase} user={result.user} publicAlias={result.user.name} playerId={id} />;
   }
 
   return (

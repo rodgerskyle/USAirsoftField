@@ -1,6 +1,6 @@
 import React from 'react';
 import { webcrypto } from 'crypto';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { HelmetProvider } from 'react-helmet-async';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { get, onValue } from 'firebase/database';
@@ -84,6 +84,16 @@ const companionTeam = { id: '1ba1b987-74ae-4373-8b44-d484c1d10d50', name: 'Rebel
 
 const teamResponse = team => ({ ok: true, json: async () => ({ team }) });
 const mockTeamLookup = jest.fn();
+const mockStandings = jest.fn();
+
+// The public service returns one ranked page with aliases, badge art IDs
+// and prestige included. A search keeps each player's original position.
+function standingsResponse(players, rankedPlayers = players.length, totalPlayers = players.length, page = 1) {
+  return { ok: true, json: async () => ({
+    page, pageSize: 25, totalPages: Math.max(1, Math.ceil(totalPlayers / 25)), rankedPlayers, totalPlayers,
+    players: players.map(row => ({ wins: 0, losses: 0, careerPoints: row.points, prestigeCount: 0, featuredBadgeId: null, ...row })),
+  }) };
+}
 
 function respondToPrestigeBatch(url, records = {}) {
   const ids = new URL(url).searchParams.get('ids').split(',');
@@ -107,8 +117,10 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockKnifeLookup.mockResolvedValue({ playerId, total: 0 });
   mockTeamLookup.mockResolvedValue(teamResponse(null));
+  mockStandings.mockImplementation(async () => standingsResponse([]));
   global.fetch = jest.fn((url, options) => {
     const path = new URL(url).pathname;
+    if (path === '/api/leaderboard') return mockStandings(new URL(url).searchParams, options);
     if (path === '/api/player-team') return mockTeamLookup(url, options);
     if (path === '/api/skirmesh/player-stats') return Promise.resolve({
       ok: true, json: async () => ({ fieldId: 530, status: 'pending', stats: null, updatedAt: null }),
@@ -132,6 +144,7 @@ beforeEach(() => {
 afterEach(() => { global.fetch = originalFetch; });
 
 test('loads only the selected patch standings and keeps the full catalog visible', async () => {
+  getPlayerDisplayNames.mockResolvedValue({ [playerId]: user.username });
   const { container } = renderPage(<VirtualPatches />);
   const tileTitle = name => screen.getByText(name, { selector: '.virtual-patches__tile strong' });
   expect(container.querySelectorAll('.virtual-patches__wall img')).toHaveLength(PATCH_WALL_CATALOG.length);
@@ -475,7 +488,9 @@ test('grants a first badge and a repeat using the selected badge criteria', asyn
     fireEvent.change(await screen.findByRole('combobox', { name: 'Badge' }), { target: { value: badge.id } });
     expect(screen.getByText(badge.description)).toBeVisible();
     expect(screen.queryByLabelText(/reason/i)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Grant badge' }));
+    const grant = screen.getByRole('button', { name: 'Grant badge' });
+    await waitFor(() => expect(grant).toBeEnabled());
+    fireEvent.click(grant);
     fireEvent.click(await screen.findByRole('button', { name: 'Grant again' }));
     expect(await screen.findByText('Earned 2 times')).toBeVisible();
     expect(grantPlayerBadge).toHaveBeenCalledTimes(2);
@@ -631,11 +646,15 @@ test('ignores a late knife total when switching members and rejects an unverifie
   let finishFirst;
   mockKnifeLookup.mockImplementationOnce(() => new Promise(resolve => { finishFirst = resolve; }))
     .mockResolvedValueOnce({ playerId, total: 107 });
-  const loadMember = (ref, next) => { next({ val: () => user }); return () => {}; };
-  onValue.mockImplementationOnce(loadMember).mockImplementationOnce(loadMember);
+  mockStandings.mockImplementation(async params => standingsResponse([
+    { id: params.get('q'), name: 'Safe alias', rank: 1, points: 1 },
+  ]));
   renderPage(<><Link to={'/profilelookup/' + otherId}>Other member</Link>
     <Routes><Route path="/profilelookup/:id" element={<ProfileLookup />} /></Routes></>, { path: '/profilelookup/' + playerId });
   await screen.findByText('Knife kills');
+  expect(screen.getByRole('heading', {name:'Safe alias'})).toBeVisible();
+  expect(getPlayerDisplayNames).not.toHaveBeenCalled();
+  expect(onValue).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('link', { name: 'Other member' }));
   const box = within((await screen.findByText('Knife kills')).parentElement);
   expect(await box.findByText('Unavailable')).toBeVisible();
@@ -653,7 +672,8 @@ test('a failed knife lookup keeps the game record visible', async () => {
 
 test('waiver-only profiles do not show or request a knife kill stat', async () => {
   renderPage(<PlayerProfileView firebase={firebase} user={{ ...user, roles: { WAIVER: true } }} playerId={playerId} />);
-  await screen.findByText('Unaffiliated');
+  await screen.findByRole('heading', { name: 'USAW player' });
+  expect(mockTeamLookup).not.toHaveBeenCalled();
   expect(screen.queryByText('Knife kills')).toBeNull();
   expect(mockKnifeLookup).not.toHaveBeenCalled();
   expect(screen.queryByRole('heading', { name: 'Skirmesh stats' })).not.toBeInTheDocument();
@@ -682,17 +702,22 @@ test.each([['the player', user, true], ['another member', { ...user, uid: 'anoth
   },
 );
 
-test.each([false, true])('shows the registered name beneath the display name on a profile with account=%s', async account => {
+test.each([false, true])('shows the registered name only in the private account, account=%s', async account => {
   getPlayerDisplayNames.mockResolvedValue({ [playerId]: 'Field Scout' });
   const member = { ...user, name: ' Jordan Example ' };
-  renderPage(<PlayerProfileView firebase={firebase} user={member} playerId={playerId} account={account} />, {
+  renderPage(<PlayerProfileView firebase={firebase} user={member} playerId={playerId} account={account} publicAlias="Field Scout" />, {
     path: account ? '/account' : `/profilelookup/${playerId}`,
     authUser: account ? member : null,
   });
 
   const heading = await screen.findByRole('heading', { name: 'Field Scout' });
-  expect(heading.nextElementSibling).toBe(screen.getByText('Jordan Example'));
-  expect(heading.nextElementSibling).toBeVisible();
+  if (account) {
+    expect(heading.nextElementSibling).toBe(screen.getByText('Jordan Example'));
+    expect(heading.nextElementSibling).toBeVisible();
+  } else {
+    expect(screen.queryByText('Jordan Example')).toBeNull();
+    expect(getPlayerDisplayNames).not.toHaveBeenCalled();
+  }
   expect(within(heading.closest('header')).getByRole('region', { name: 'US Airsoft World Battle Badges' })).toBeVisible();
   expect(screen.queryByText(member.username)).not.toBeInTheDocument();
 });
@@ -704,7 +729,7 @@ test.each([
   ['private@example.org', 'Jordan Example', 'Jordan Example'],
   [null, null, 'USAW player'],
 ])('uses one profile name when username=%s and registered name=%s', async (username, name, heading) => {
-  renderPage(<PlayerProfileView firebase={firebase} user={{ ...user, username, name }} playerId={playerId} />);
+  renderPage(<PlayerProfileView firebase={firebase} user={{ ...user, username, name }} playerId={playerId} account />);
   await screen.findByText('Unaffiliated');
   const title = screen.getByRole('heading', { name: heading });
   expect(title.parentElement.querySelector('.player-profile__real-name')).toBeNull();
@@ -713,13 +738,28 @@ test.each([
 
 test('keeps the registered name beneath the legacy username if the display-name service is unavailable', async () => {
   getPlayerDisplayNames.mockRejectedValue(new Error('Unavailable'));
-  renderPage(<PlayerProfileView firebase={firebase} user={{ ...user, name: 'Jordan Example' }} playerId={playerId} />);
+  renderPage(<PlayerProfileView firebase={firebase} user={{ ...user, name: 'Jordan Example' }} playerId={playerId} account />);
   await screen.findByText('Unaffiliated');
   const heading = screen.getByRole('heading', { name: user.username });
   expect(heading.nextElementSibling).toBe(screen.getByText('Jordan Example'));
 });
 
-test.each([false, true])('shows the Companion team on a profile with account=%s', async account => {
+test.each([undefined, 'private@example.org'])('public profile refuses private fields with alias %s', async publicAlias => {
+  const member = { ...user, name: 'Jordan Example', username: 'jordanexample1', profilepic: true,
+    team: 'private-team', email: 'private@example.org', renewal: 'private-date', freegames: 12 };
+  getPlayerDisplayNames.mockResolvedValue({ [playerId]: 'Jordan Example' });
+  renderPage(<PlayerProfileView firebase={firebase} user={member} playerId={playerId} publicAlias={publicAlias} />);
+  expect(await screen.findByRole('heading', {name:'USAW player'})).toBeVisible();
+  expect(screen.queryByText(/Jordan Example|jordanexample1|private-team|private@example.org|private-date|Free games/i)).toBeNull();
+  expect(mockTeamLookup).not.toHaveBeenCalled();
+  expect(getPlayerDisplayNames).not.toHaveBeenCalled();
+  expect(getDownloadURL).not.toHaveBeenCalled();
+  expect(screen.queryByText('Checking team…')).toBeNull();
+  expect(screen.queryByText('Unaffiliated')).toBeNull();
+});
+
+test('shows the Companion team on the account page', async () => {
+  const account = true;
   let resolveTeam;
   mockTeamLookup.mockImplementationOnce(() => new Promise(resolve => { resolveTeam = resolve; }));
   renderPage(<PlayerProfileView firebase={firebase} user={{ ...user, team: '  ' }} playerId={playerId} account={account} />, {
@@ -741,27 +781,23 @@ test.each([false, true])('shows the Companion team on a profile with account=%s'
 });
 
 test('shows an unaffiliated profile only after confirming no Companion team', async () => {
-  renderPage(<PlayerProfileView firebase={firebase} user={user} playerId={playerId} />);
+  renderPage(<PlayerProfileView firebase={firebase} user={user} playerId={playerId} account />);
   expect(await screen.findByText('Unaffiliated')).toBeVisible();
 });
 
 test('reports an unavailable team lookup without labeling the player unaffiliated', async () => {
   mockTeamLookup.mockRejectedValueOnce(new Error('Connection unavailable'));
-  renderPage(<PlayerProfileView firebase={firebase} user={user} playerId={playerId} />);
+  renderPage(<PlayerProfileView firebase={firebase} user={user} playerId={playerId} account />);
   expect(await screen.findByText(/team unavailable/i)).toBeVisible();
   expect(screen.queryByText('Unaffiliated')).not.toBeInTheDocument();
 });
 
 test('keeps the existing website team and link without a Companion lookup', async () => {
-  onValue.mockImplementationOnce((_ref, next) => {
-    next({ val: () => ({ name: 'Legacy Team' }) });
-    return jest.fn();
-  });
   getDownloadURL.mockRejectedValueOnce(new Error('No team logo'));
-  renderPage(<PlayerProfileView firebase={firebase} user={{ ...user, team: 'legacy-team' }} playerId={playerId} />);
+  renderPage(<PlayerProfileView firebase={firebase} user={{ ...user, team: 'legacy-team' }} playerId={playerId} account />);
 
-  expect(await screen.findByRole('link', { name: /Legacy Team/ })).toHaveAttribute('href', '/teams/legacy-team');
-  expect(onValue).toHaveBeenCalledWith('teams/legacy-team', expect.any(Function), expect.any(Function));
+  expect(await screen.findByRole('link', { name: /legacy-team/ })).toHaveAttribute('href', '/teams/legacy-team');
+  expect(onValue).not.toHaveBeenCalled();
   expect(mockTeamLookup).not.toHaveBeenCalled();
 });
 
@@ -774,25 +810,33 @@ test('uses the public display name in patch standings', async () => {
   expect(get).not.toHaveBeenCalled();
 });
 
+test('patch standings never read Firebase names when the alias service fails', async () => {
+  getPlayerDisplayNames.mockRejectedValue(new Error('Offline'));
+  renderPage(<VirtualPatches />);
+  expect(await screen.findByRole('link', {name: 'USAW player'})).toHaveAttribute('href', '/profilelookup/' + playerId);
+  expect(get).not.toHaveBeenCalled();
+  expect(onValue).not.toHaveBeenCalled();
+});
+
 test('finds a display name on a later standings page without changing its rank', async () => {
-  const rankedPlayers = Object.fromEntries(Array.from({ length: 51 }, (_, index) => [
-    `ranked-player-${index}`, { name: `Ranked Player ${index}`, points: 100 - index },
-  ]));
-  rankedPlayers[playerId] = { name: 'Jordan Example', points: 1 };
-  onValue.mockImplementation((_ref, next) => {
-    next({ val: () => rankedPlayers });
-    return () => {};
-  });
-  getAllPlayerDisplayNames.mockResolvedValue({ [playerId]: 'Field Scout', 'ranked-player-0': 'Range Lead' });
+  const leadersPage = Array.from({length: 25}, (_, index) => ({
+    id: 'ranked-player-' + index, name: index ? 'Ranked Player ' + index : 'Range Lead', points: 100 - index, rank: index + 1,
+  }));
+  mockStandings.mockImplementation(async params => params.get('q') === 'field scout'
+    ? standingsResponse([{ id: playerId, name: 'Field Scout', points: 1, rank: 52 }], 52)
+    : standingsResponse(leadersPage, 52, 52));
   renderPage(<Leaderboard />, { path: '/leaderboard' });
 
-  const leaders = screen.getByRole('region', { name: 'Field leaders' });
+  const leaders = await screen.findByRole('region', { name: 'Field leaders' });
   const standings = screen.getByRole('table', { name: 'All time player standings' });
   expect(await within(leaders).findByText('Range Lead')).toBeVisible();
   expect(within(standings).getByText('Range Lead')).toBeVisible();
   await within(standings).findAllByText('Prestige 0');
   expect(global.fetch).toHaveBeenCalledTimes(1);
-  expect(new URL(global.fetch.mock.calls[0][0]).searchParams.get('ids').split(',')).toHaveLength(50);
+  expect(within(standings).getAllByRole('row')).toHaveLength(26);
+  expect(global.fetch.mock.calls[0][0]).toBe('https://app.usairsoftfield.com/api/leaderboard?view=all&page=1');
+  expect(onValue).not.toHaveBeenCalled();
+  expect(getAllPlayerDisplayNames).not.toHaveBeenCalled();
   const search = screen.getByRole('searchbox', { name: 'Search player names' });
   expect(screen.queryByText('Field Scout')).not.toBeInTheDocument();
   fireEvent.change(search, { target: { value: 'field scout' } });
@@ -801,57 +845,61 @@ test('finds a display name on a later standings page without changing its rank',
   expect(match).toHaveAttribute('href', `/profilelookup/${playerId}`);
   expect(within(match.closest('tr')).getByText('#52')).toBeVisible();
   expect(await within(match).findByText('Prestige 0')).toBeVisible();
-  expect(new URL(global.fetch.mock.calls[1][0]).searchParams.get('ids')).toBe(playerId);
+  expect(new URL(global.fetch.mock.calls[1][0]).searchParams.get('q')).toBe('field scout');
   expect(screen.queryByText('Jordan Example')).not.toBeInTheDocument();
 });
 
 test('updates profile rank and Prestige without moving a player on the all-time or monthly standings', async () => {
   const otherPlayerId = 'other-player-123';
   const now = new Date();
-  const matchDate = `${now.getFullYear()}-${now.getMonth()}-1`;
-  onValue.mockImplementation((_ref, next) => {
-    next({ val: () => ({
-      [playerId]: { name: user.username, points: 5100, wins: 42, losses: 9, games: { [matchDate]: { wins: 1, losses: 2 } } },
-      [otherPlayerId]: { name: 'Range Scout', points: 4500, wins: 39, losses: 5, games: { [matchDate]: { wins: 3, losses: 1 } } },
-    }) });
-    return () => {};
+  let prestigeCount = 0;
+  mockStandings.mockImplementation(async params => {
+    const member = { id: playerId, name: user.username, rank: 1, points: 5100, careerPoints: 5100, wins: 42, losses: 9, prestigeCount };
+    const scout = { id: otherPlayerId, name: 'Range Scout', rank: 2, points: 4500, careerPoints: 4500, wins: 39, losses: 5 };
+    return standingsResponse(params.get('view') === 'monthly' ? [
+      { ...scout, rank: 1, wins: 3, losses: 1, points: 33 },
+      { ...member, rank: 2, wins: 1, losses: 2, points: 16 },
+    ] : [member, scout]);
   });
 
   renderPage(<Leaderboard />, { path: '/leaderboard', authUser: user });
   const table = within(await screen.findByRole('table', { name: 'All time player standings' }));
-  const [firstRow, secondRow] = table.getAllByRole('row').slice(1);
+  const [firstRow, initialSecond] = table.getAllByRole('row').slice(1);
+  expect(within(initialSecond).getByText('Range Scout')).toBeVisible();
   const firstPlayer = within(firstRow);
   expect(firstPlayer.getByText(user.username)).toBeVisible();
   expect(firstPlayer.getByText('General Of The Army')).toBeVisible();
   expect(await firstPlayer.findByText('Prestige 0')).toBeVisible();
   expect(global.fetch).toHaveBeenCalledTimes(1);
   expect(global.fetch).toHaveBeenLastCalledWith(
-    'https://usaw-field-companion.pink-bud-3735.chatgpt.site/api/player-prestige?ids=other-player-123%2Ctest-player-123',
+    'https://app.usairsoftfield.com/api/leaderboard?view=all&page=1',
     expect.objectContaining({ credentials: 'omit', cache: 'no-store' }),
   );
 
-  global.fetch.mockImplementation(url => respondToPrestigeBatch(url, {
-    [playerId]: { prestigeCount: 1, cycleStartPoints: 5100 },
-  }));
+  prestigeCount = 1;
   fireEvent(window, new Event('focus'));
-
-  expect(await firstPlayer.findByText('Prestige 1')).toBeVisible();
-  expect(firstPlayer.getByText('General Of The Army')).toBeVisible();
-  expect(firstPlayer.getByText('I', { selector: '.usaw-prestige-emblem > span' })).toBeInTheDocument();
-  expect(firstPlayer.getByText('#1')).toBeVisible();
-  expect(firstPlayer.getByText('5,100')).toBeVisible();
-  expect(firstPlayer.getByText('42')).toHaveClass('field-lb-wins');
-  expect(firstPlayer.getByText('9')).toHaveClass('field-lb-losses');
-  expect(within(secondRow).getByText('Range Scout')).toBeVisible();
+  const updated = await screen.findByText('Prestige 1');
+  expect(updated).toBeVisible();
+  const refreshed = within(updated.closest('tr'));
+  expect(refreshed.getByText('General Of The Army')).toBeVisible();
+  expect(refreshed.getByText('I', { selector: '.usaw-prestige-emblem > span' })).toBeInTheDocument();
+  expect(refreshed.getByText('#1')).toBeVisible();
+  expect(refreshed.getByText('5,100')).toBeVisible();
+  expect(refreshed.getByText('42')).toHaveClass('field-lb-wins');
+  expect(refreshed.getByText('9')).toHaveClass('field-lb-losses');
+  expect(within(screen.getByRole('table')).getByText('Range Scout')).toBeVisible();
 
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Monthly' })); });
-  const [, monthlyFirst, monthlySecond] = within(screen.getByRole('table', { name: /player standings$/ })).getAllByRole('row');
+  const [, monthlyFirst, monthlySecond] = within(await screen.findByRole('table', { name: /player standings$/ })).getAllByRole('row');
   expect(within(monthlyFirst).getByText('Range Scout')).toBeVisible();
   expect(within(monthlyFirst).getByText('33')).toBeVisible();
   expect(within(monthlySecond).getByText(user.username)).toBeVisible();
   expect(within(monthlySecond).getByText('Prestige 1')).toBeVisible();
   expect(within(monthlySecond).getByText('16')).toBeVisible();
-  expect(global.fetch).toHaveBeenCalledTimes(2);
+  expect(global.fetch).toHaveBeenCalledTimes(3);
+  const params = new URL(global.fetch.mock.calls[2][0]).searchParams;
+  expect(params.get('view')).toBe('monthly');
+  expect(params.get('month')).toBe(now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0'));
 });
 
 test('shows the catalog description and earned count for a badge with a legacy award note', async () => {
@@ -886,14 +934,12 @@ test.each([
     featuredBadgeId = selection;
     return { featuredBadgeId };
   });
-  onValue.mockImplementation((_ref, next) => {
-    next({ val: () => ({ [playerId]: { name: user.username, points: 10 } }) });
-    return () => {};
-  });
-  getFeaturedBadges.mockImplementation(async () => featuredBadgeId ? { [playerId]: featuredBadgeId } : {});
+  mockStandings.mockImplementation(async () => standingsResponse([
+    { id: playerId, name: user.username, points: 10, rank: 1, featuredBadgeId },
+  ]));
 
   const board = renderPage(<Leaderboard />, { path: '/leaderboard' });
-  const standings = within(screen.getByRole('table', { name: 'All time player standings' }));
+  const standings = within(await screen.findByRole('table', { name: 'All time player standings' }));
   expect(standings.queryByAltText(`Featured badge: ${badgeName}`)).not.toBeInTheDocument();
   const profile = renderPage(<PlayerProfileView firebase={firebase} user={user} playerId={playerId} account />, { path: '/account' });
   fireEvent.click(within(profile.container).getByRole('button', { name: 'Choose featured badge' }));
@@ -907,6 +953,9 @@ test.each([
   fireEvent(window, new Event('focus'));
   const featured = await within(board.container).findByAltText(`Featured badge: ${badgeName}`);
   expect(featured).toBeVisible();
+  expect(mockStandings).toHaveBeenCalledTimes(2);
+  expect(getFeaturedBadges).not.toHaveBeenCalled();
+  expect(onValue).not.toHaveBeenCalled();
   expect(featured).toHaveAttribute('src', `/badges/thumbs/${badgeId}.png`);
   expect(featured).toHaveAttribute('srcset', `/badges/thumbs/${badgeId}.png 72w, /badges/${badgeId}.png 256w`);
 });

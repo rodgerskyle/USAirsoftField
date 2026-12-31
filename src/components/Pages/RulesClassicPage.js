@@ -9,6 +9,8 @@ export default function RulesClassicPage() {
       <nav className="rules-view-switch" aria-label="Rules display">
         <Link to="/information/rules">Illustrated view</Link>
         <span aria-current="page">Classic view</span>
+        <span>This original copy uses the former business name.</span>
+        <Link to="/waiver">Current US Airsoft, Inc. waiver</Link>
       </nav>
       <RulesClassic />
     </>
