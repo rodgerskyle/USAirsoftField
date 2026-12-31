@@ -25,9 +25,12 @@ test('desk signing retries the same signed record for the chosen member', async 
     .mockImplementation(async (_, { signedAt }) => ({ check: { status: 'signed', signedAt } }));
   const desk = deskForm({ id: 'player', name: 'River Test' });
   await desk.completeWaiver();
-  expect(desk.state.submitted).toBe(false);
+  expect(desk.state.showSuccessScreen).toBeFalsy();
+  expect(desk.state.errorWaiver).toBe('Could not confirm the link');
+  expect(desk.pendingWaiver.written).toBe(true);
   await desk.completeWaiver();
-  expect(desk.state.submitted).toBe(true);
+  expect(desk.state.showSuccessScreen).toBe(true);
+  expect(desk.pendingWaiver).toBeNull();
   expect(push).toHaveBeenCalledTimes(1);
   expect(set).toHaveBeenCalledTimes(1);
   expect(membershipWaiverRequest.mock.calls[0][1]).toEqual({
@@ -49,7 +52,8 @@ test('a walk-on waiver at the same desk never binds to the signed-in staff membe
   set.mockResolvedValue();
   const desk = deskForm(null);
   await desk.completeWaiver();
-  expect(desk.state.submitted).toBe(true);
+  expect(desk.state.showSuccessScreen).toBe(true);
+  expect(desk.pendingWaiver).toBeNull();
   expect(membershipWaiverRequest).not.toHaveBeenCalled();
 });
 
@@ -65,7 +69,8 @@ test('desk does not subscribe anyone before a successful signature and submits o
   await desk.completeWaiver();
   expect(subscribe).toHaveBeenCalledTimes(1);
   expect(subscribe.mock.calls[0][0].choice).toEqual('in');
-  expect(desk.state.submitted).toBe(true);
+  expect(desk.state.showSuccessScreen).toBe(true);
+  expect(desk.pendingWaiver).toBeNull();
   expect(push).toHaveBeenCalledTimes(1);
 });
 

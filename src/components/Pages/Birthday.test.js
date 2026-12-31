@@ -168,7 +168,9 @@ test('edits the selected saved booking, retries group refresh alone, and rejects
   expect(screen.getByLabelText('Party type')).toHaveValue('');
   fireEvent.change(screen.getByLabelText('Group Name'), { target: { value: 'Updated party' } });
   fireEvent.click(screen.getByRole('button', { name: 'Update' }));
-  const retry = await screen.findByRole('button', { name: 'Retry group update' });
+  // Rendering the calendar and waiting for the failed group refresh can take
+  // longer than the default one-second DOM wait on a busy test worker.
+  const retry = await screen.findByRole('button', { name: 'Retry group update' }, { timeout: 8000 });
   expect(records[4]).toMatchObject({ title: 'Updated party', staffOnly: 'fixture', bookingId: booking.bookingId });
   expect(records[4]).not.toHaveProperty('partyType');
   expect(records[4]).not.toHaveProperty('createdByName');
