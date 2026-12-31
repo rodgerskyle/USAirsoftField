@@ -129,7 +129,7 @@ function TeamWorkspace({ firebase, user, teamId }) {
             const profile = await publicProfile(uid).catch(() => null);
             if (!stillCurrent()) throw new Error('Team changed');
             const next = members.filter((_, index) => index !== memberIndex);
-            next.push([profile?.name || 'USAW player', uid]);
+            next.push([profile?.publicAlias || 'USAW player', uid]);
             await update(firebase.team(teamId), { members: next, leader: memberId });
         }, 'Promotion successful.', true);
     }

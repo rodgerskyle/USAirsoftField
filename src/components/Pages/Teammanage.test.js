@@ -61,7 +61,7 @@ function mount(person = user) {
 beforeEach(() => {
     jest.clearAllMocks();
     update.mockResolvedValue(undefined);
-    publicProfile.mockResolvedValue({ name: 'Public alias' });
+    publicProfile.mockResolvedValue({ name: 'Public alias', publicAlias: 'Public alias' });
 });
 
 test('a teammate can leave with only a leader check and never reads the private roster', async () => {
@@ -141,6 +141,18 @@ test('a leadership transfer writes only the public alias and IDs, leaving the or
     expect(team.members).toEqual([['Private member', 'member-one']]);
 });
 
+test('a leadership transfer keeps the registered name out of the roster when no alias was chosen', async () => {
+    publicProfile.mockResolvedValueOnce({ name: user.name });
+    const { send } = mount();
+    send(0, user.uid);
+    send(1, team);
+    fireEvent.change(screen.getByLabelText('Team Members'), { target: { value: 'member-one' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Promote to leader' }));
+    expect(await screen.findByText('Back in directory')).toBeVisible();
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith('teams/rebels', { members: [['USAW player', user.uid]], leader: 'member-one' });
+});
+
 test('a delayed promotion cannot modify a changed team', async () => {
     const { send } = mount();
     send(0, user.uid);
@@ -150,7 +162,7 @@ test('a delayed promotion cannot modify a changed team', async () => {
     fireEvent.change(screen.getByLabelText('Team Members'), { target: { value: 'member-one' } });
     fireEvent.click(screen.getByRole('button', { name: 'Promote to leader' }));
     send(0, 'another-captain');
-    await act(async () => resume({ name: 'Alias' }));
+    await act(async () => resume({ name: 'Alias', publicAlias: 'Alias' }));
     expect(update).not.toHaveBeenCalled();
 });
 
