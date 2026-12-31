@@ -39,7 +39,8 @@ export default function DisplayNameForm({ firebase, playerId }) {
       setSavedName(displayName ?? '');
       setDraft(displayName ?? '');
       setFeedback({
-        message: displayName ? 'Display name saved.' : 'Your profile and leaderboards now use your default name.',
+        message: displayName ? 'Display name saved.'
+          : 'Default name restored. Your registered name may appear publicly on the USAW website and app.',
       });
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -60,7 +61,10 @@ export default function DisplayNameForm({ firebase, playerId }) {
   return (
     <form className="settings-display-name" onSubmit={submit} aria-busy={saving || loading}>
       <label htmlFor="settings-display-name">Public display name</label>
-      <p id="settings-display-name-help">Appears on your profile and the leaderboards. Use 2–24 characters.</p>
+      <p id="settings-display-name-help">
+        Choose a display name with 2–24 characters. If you leave it unset or select “Use default name”,
+        your registered name may appear publicly on the USAW website and app.
+      </p>
       {loadError ? (
         <div className="settings-display-name__actions">
           <p role="alert">Could not load your display name.</p>
@@ -91,7 +95,8 @@ export default function DisplayNameForm({ firebase, playerId }) {
               {saving ? 'Saving…' : 'Save display name'}
             </button>
             {savedName && (
-              <button type="button" className="btn btn-outline-light" disabled={saving} onClick={() => save(null)}>
+              <button type="button" className="btn btn-outline-light" aria-describedby="settings-display-name-help"
+                disabled={saving} onClick={() => save(null)}>
                 Use default name
               </button>
             )}

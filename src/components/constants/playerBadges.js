@@ -141,7 +141,7 @@ export async function getFeaturedBadgeDetails(playerIds, { signal } = {}) {
 }
 
 export function getBadgeStandings(badgeId, { page = 1, signal } = {}) {
-    return callBadgeApi({ query: { badgeId, page }, signal });
+    return callBadgeApi({ endpoint: patchLeaderboardUrl, query: { badgeId, page }, signal });
 }
 
 export async function getPatchLeaderboard({ page = 1, signal } = {}) {

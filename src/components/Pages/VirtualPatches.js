@@ -7,7 +7,6 @@ import { withFirebase } from '../Firebase';
 import { AuthUserContext } from '../session';
 import { WAIVER } from '../constants/roles';
 import { PATCH_WALL_CATALOG, getBadgeStandings, getMyBadges, getPatchLeaderboard } from '../constants/playerBadges';
-import { getPlayerDisplayNames } from '../constants/playerDisplayNames';
 import { PATCH_DIFFICULTIES } from '../constants/patchDifficulty';
 import './VirtualPatches.css';
 
@@ -41,8 +40,10 @@ function useOwnPatchCounts(firebase, memberId) {
   return record && record.memberId === memberId ? record.counts : null;
 }
 
-function publicPlayerName(alias) {
-  return typeof alias === 'string' && !alias.includes('@') && alias.trim() ? alias.trim() : 'USAW player';
+function publicPlayerName(value) {
+  const name = typeof value === 'string' ? value.normalize('NFKC').trim() : '';
+  if (!name || /[@\p{C}]/u.test(name) || /^\+?[\p{Nd} ().-]{7,}$/u.test(name)) return 'USAW player';
+  return name;
 }
 
 async function standingsPage(badgeId, page, signal) {
@@ -59,15 +60,11 @@ async function standingsPage(badgeId, page, signal) {
 
   const { standings, hasMore } = await getBadgeStandings(badgeId, { page, signal });
   if (signal.aborted) return null;
-  const displayNames = standings.length
-    ? await getPlayerDisplayNames(standings.map(({ playerId }) => playerId), { signal }).catch(() => ({}))
-    : {};
-  if (signal.aborted) return null;
-  const players = standings.map(({ playerId, earnedCount }, index) => ({
+  const players = standings.map(({ playerId, name, earnedCount }, index) => ({
     playerId,
     earnedCount,
     rank: (page - 1) * STANDINGS_PAGE_SIZE + index + 1,
-    name: publicPlayerName(displayNames[playerId]),
+    name: publicPlayerName(name),
   }));
   return { players, hasMore };
 }
