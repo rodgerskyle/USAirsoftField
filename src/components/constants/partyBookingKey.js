@@ -25,7 +25,7 @@ export function normalizePartyBooking(booking) {
   const end = calendarInstant(booking.end);
   if (!title || !start || !end || end <= start) return null;
   const rawSize = typeof booking.size === 'string' ? booking.size.trim() : booking.size;
-  const number = typeof rawSize === 'number' || typeof rawSize === 'string' && /^\d+$/.test(rawSize) ? Number(rawSize) : 0;
+  const number = typeof rawSize === 'number' || (typeof rawSize === 'string' && /^\d+$/.test(rawSize)) ? Number(rawSize) : 0;
   const size = Number.isSafeInteger(number) && number > 0 ? number : null;
   return { title, date: fieldDate.format(new Date(start)), start, end, size };
 }

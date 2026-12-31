@@ -1,24 +1,24 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { matchPath, useNavigate, useLocation } from 'react-router-dom';
 import { withFirebase } from '../Firebase';
 import * as ROLES from "./roles";
+
+const waiverlocations = [
+    "/dashboard", "/dashboard/signup", "/dashboard/renewal",
+    "/dashboard/waiverform", "/dashboard/waiverlookup",
+    "/dashboard/rentalform", "/dashboard/scanwaiver",
+    "/signout", "/login", "/dashboard/freegames",
+    "/dashboard/birthday"
+];
+
+const staticlocations = [
+    "/dashboard/waiverform", "/signout", "/login"
+];
 
 const Redirect = ({ firebase }) => {
     const [user, setUser] = useState(null);
     const navigate = useNavigate();
     const location = useLocation();
-
-    const waiverlocations = [
-        "/dashboard", "/dashboard/signup", "/dashboard/renewal",
-        "/dashboard/waiverform", "/dashboard/waiverlookup",
-        "/dashboard/rentalform", "/dashboard/scanwaiver",
-        "/signout", "/login", "/dashboard/freegames",
-        "/dashboard/birthday"
-    ];
-
-    const staticlocations = [
-        "/dashboard/waiverform", "/signout", "/login"
-    ];
 
     useEffect(() => {
         const unsubscribe = firebase.onAuthUserListener(

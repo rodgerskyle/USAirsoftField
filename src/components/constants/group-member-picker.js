@@ -32,7 +32,7 @@ export function mountGroupMemberPicker(root, { endpoint, profileHref, rosterIds,
     if (!found?.players.length) return;
     const roster = new Set(rosterIds());
     const list = document.createElement('ul');
-    for (const player of found.players) {
+    found.players.forEach(player => {
       const row = document.createElement('li');
       const identity = document.createElement('div');
       const name = document.createElement('strong');
@@ -66,7 +66,7 @@ export function mountGroupMemberPicker(root, { endpoint, profileHref, rosterIds,
       });
       row.append(identity, link, add);
       list.append(row);
-    }
+    });
     results.append(list);
     if (found.totalPages > 1) {
       const pages = document.createElement('nav');
