@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { useParams } from 'react-router-dom';
-import { onValue } from 'firebase/database';
+import { publicPlayerTeams, publicProfile } from '../utils/publicStandings';
 
 import { withFirebase } from '../Firebase';
 import PlayerProfileView, { ProfileState } from './PlayerProfileView';
@@ -11,32 +11,23 @@ function ProfileLookup({ firebase }) {
   const [result, setResult] = useState(null);
 
   useEffect(() => {
-    const unavailable = () => setResult({ id, status: 'unavailable' });
-
-    if (!id || id.includes('/')) {
-      unavailable();
-      return undefined;
-    }
-
-    try {
-      return onValue(
-        firebase.user(id),
-        (snapshot) => {
-          const user = snapshot.val();
-          setResult(user && !user.accountRemovedAt
-            ? { id, status: 'ready', user }
-            : { id, status: 'missing' });
-        },
-        unavailable,
-      );
-    } catch {
-      unavailable();
-      return undefined;
-    }
-  }, [firebase, id]);
+    const controller = new AbortController();
+    publicProfile(id, controller.signal).then(user => {
+      if (controller.signal.aborted) return;
+      setResult({ id, status: user ? 'ready' : 'missing', user });
+      if (!user) return;
+      publicPlayerTeams(id, controller.signal).then(teams => {
+        if (!controller.signal.aborted) setResult({ id, status: 'ready', user, teams });
+      }).catch(() => {}); // Keep the verified profile available without team links.
+    }).catch(() => {
+      if (!controller.signal.aborted) setResult({ id, status: 'unavailable' });
+    });
+    return () => controller.abort();
+  }, [id]);
 
   if (result?.id === id && result?.status === 'ready') {
-    return <PlayerProfileView key={id} firebase={firebase} user={result.user} playerId={id} />;
+    return <PlayerProfileView key={id} firebase={firebase} user={result.user} publicAlias={result.user.name}
+      publicTeams={result.teams} playerId={id} />;
   }
 
   return (

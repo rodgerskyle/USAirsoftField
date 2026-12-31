@@ -2,7 +2,7 @@ import React, { useContext, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Typeahead } from 'react-bootstrap-typeahead';
 import { Helmet } from 'react-helmet-async';
-import { onValue } from 'firebase/database';
+import { publicFieldTeams } from '../utils/publicStandings';
 import { AuthUserContext, withAuthorization } from '../session';
 import { withFirebase } from '../Firebase';
 import 'react-bootstrap-typeahead/css/Typeahead.css';
@@ -21,11 +21,15 @@ function TeamJoin({ firebase }) {
 
     useEffect(() => {
         if (hasTeam) return undefined;
-        return onValue(firebase.teams(), (snapshot) => {
-            setTeams(Object.keys(snapshot.val() || {}).sort((a, b) => a.localeCompare(b)));
+        const controller = new AbortController();
+        const { signal } = controller;
+        publicFieldTeams(signal).then(rows => {
+            if (signal.aborted) return;
+            setTeams(rows.map(team => team.id).sort((a, b) => a.localeCompare(b)));
             setUnavailable(false);
-        }, () => setUnavailable(true));
-    }, [firebase, hasTeam]);
+        }).catch(() => { if (!signal.aborted) setUnavailable(true); });
+        return () => controller.abort();
+    }, [hasTeam]);
 
     async function submit(event) {
         event.preventDefault();

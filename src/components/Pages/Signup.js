@@ -1,3 +1,4 @@
+import { newSubmissionId } from '../utils/submissionId';
 import { waiverAge } from '../utils/waiverAge';
 import React, { Component } from 'react';
 import { Link } from 'react-router-dom';
@@ -61,7 +62,7 @@ const SignUpPage = () => (
               </Breadcrumb>
               : null}
           </div>
-          <SignUpForm />
+          <SignUpForm key={authUser?.uid} />
         </Container>
       </div>
     )}
@@ -116,7 +117,7 @@ class SignUpFormBase extends Component {
 
     //this.completeWaiver = this.completeWaiver.bind(this);
     this.state = {
-      ...INITIAL_STATE, users: [], authorized: true,
+      ...INITIAL_STATE, authorized: false,
     };
     this.verifyPin = this.verifyPin.bind(this)
   }
@@ -165,7 +166,8 @@ class SignUpFormBase extends Component {
       // Save the UID before the next network operation. Retrying a waiver or
       // profile write must resume this registration, not create a second login.
       if (!this.pendingRegistration) {
-        const username = this.createUsername((fname + lname).replace(/\s/g, '').toLowerCase());
+        // Never derive a publicly searchable username from a legal name.
+        const username = 'player' + newSubmissionId().replace(/-/g, '').slice(0, 16);
         const name = fname.trim() + ' ' + lname.trim();
         const created = await createUserWithEmailAndPassword(secondary, email, passwordOne);
         this.pendingRegistration = { uid: created.user.uid, profile: {
@@ -233,56 +235,23 @@ class SignUpFormBase extends Component {
   }
 
   componentDidMount() {
-    this.unsubscribeUsers = onValue(this.props.firebase.users(), snapshot => {
-      const usersObject = snapshot.val() || {};
-
-      const usersList = Object.keys(usersObject).map(key => ({
-        ...usersObject[key],
-        uid: key,
+    const firebase = this.props.firebase;
+    const uid = firebase.auth.currentUser?.uid;
+    if (!uid) return;
+    this.unsubscribeStaff = onValue(firebase.user(uid), snapshot => {
+      if (firebase.auth.currentUser?.uid !== uid) return this.setState({ authUser: null, authorized: false });
+      const authUser = snapshot.val();
+      const needsPin = Boolean(authUser?.roles?.[ROLES.WAIVER]);
+      this.setState(previous => ({
+        authUser, loading: false,
+        authorized: needsPin ? Boolean(previous.authUser?.roles?.[ROLES.WAIVER] && previous.authUser.pin === authUser.pin && previous.authorized)
+          : Boolean(authUser?.roles?.[ROLES.ADMIN]),
       }));
-
-
-      this.setState({
-        users: this.remapArray(usersList),
-        authUser: usersObject[this.props.firebase.uid()],
-        loading: false,
-      }, () => {
-        if (this.pinInitialized) return;
-        this.pinInitialized = true;
-        if (this.state.authUser?.roles?.[ROLES.WAIVER])
-          this.setState({ authorized: false })
-      });
-    });
+    }, () => this.setState({ authUser: null, authorized: false, loading: false }));
   }
 
   componentWillUnmount() {
-    this.unsubscribeUsers?.();
-  }
-
-  // Remaps user array to map to usernames rather than key
-  remapArray(userArray) {
-    let array = [];
-    for (let i = 0; i < userArray.length; i++) {
-      array[userArray[i].username] = userArray[i];
-    }
-    return array;
-  }
-
-  // Create username and update it if there are duplicates
-  createUsername(user) {
-    const { users } = this.state
-    if (typeof users[user] === 'undefined') {
-      return user;
-    }
-    else {
-      let newUser = user + "1"
-
-      while (typeof users[newUser] !== 'undefined') {
-        let num = parseInt(newUser.split("").reverse().join("")) + 1;
-        newUser = user + num;
-      }
-      return newUser
-    }
+    this.unsubscribeStaff?.();
   }
 
   // Verify pin from entered in value for passcode
@@ -830,8 +799,8 @@ class SignUpFormBase extends Component {
                   <Row className="justify-content-row">
                     <Button className="next-button-rp admin-signup-nav-button" variant="info" type="button"
                       disabled={!emailAdded} onClick={() => {
-                        this.setState({ showLander: false })
-                        this.setState({ ...INITIAL_STATE, status: "Completed", authorized: false, });
+                        const roles = this.state.authUser?.roles;
+                        this.setState({ ...INITIAL_STATE, status: 'Completed', authorized: Boolean(roles?.[ROLES.ADMIN] && !roles[ROLES.WAIVER]) });
                       }}>Return</Button>
                   </Row>
                   <Row className="row-notice">

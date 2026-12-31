@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowLeft, faArrowRight, faPeopleGroup, faUser } from '@fortawesome/free-solid-svg-icons';
-import { child, onValue } from 'firebase/database';
+import { publicFieldRoster, publicFieldTeams } from '../utils/publicStandings';
 import { withFirebase } from '../Firebase';
 import { AuthUserContext } from '../session';
 import SharePageLink from '../constants/SharePageLink';
@@ -16,7 +16,6 @@ function TeamDetail({ firebase, teamId, source }) {
     const authUser = useContext(AuthUserContext);
     const [fieldTeam, setFieldTeam] = useState(null);
     const [fieldStatus, setFieldStatus] = useState('loading');
-    const [fieldNames, setFieldNames] = useState({});
     const companion = source === 'companion';
     const shared = useCompanionTeamDirectory(firebase, { enabled: companion, id: teamId });
     const team = companion ? shared.record?.team : fieldTeam;
@@ -31,50 +30,24 @@ function TeamDetail({ firebase, teamId, source }) {
             setFieldStatus('missing');
             return undefined;
         }
-        return onValue(firebase.team(teamId), (snapshot) => {
-            const record = snapshot.val();
+        const controller = new AbortController();
+        const { signal } = controller;
+        publicFieldTeams(signal, teamId).then(record => {
+            if (signal.aborted) return;
             setFieldTeam(record);
             setFieldStatus(record ? 'ready' : 'missing');
-        }, () => setFieldStatus('error'));
-    }, [companion, firebase, teamId]);
+            if (!record) return;
+            publicFieldRoster(record.id, signal).then(roster => {
+                if (!signal.aborted && roster) setFieldTeam({ ...record, ...roster });
+            }).catch(() => {}); // A missing roster must not hide the public summary.
+        }).catch(() => { if (!signal.aborted) setFieldStatus('error'); });
+        return () => controller.abort();
+    }, [companion, teamId]);
 
-    const captainId = companion ? team?.captainId : team?.leader;
-    const fieldMembers = companion ? [] : Object.values(team?.members || {}).filter(member =>
-        Array.isArray(member) && typeof member[0] === 'string' && typeof member[1] === 'string'
-    ).map(([name, id]) => ({ name, id }));
-    const fieldPlayerIds = [...new Set([...fieldMembers.map(member => member.id), companion ? null : captainId])]
-        .filter(id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id)).sort().join(',');
-    useEffect(() => {
-        setFieldNames({});
-        if (!fieldPlayerIds) return undefined;
-        let listening = true;
-        const stops = fieldPlayerIds.split(',').map(id => {
-            const profile = firebase.user(id);
-            let stopName;
-            const saveName = name => {
-                if (listening) setFieldNames(previous => ({ ...previous, [id]: name }));
-            };
-            const hide = () => {
-                stopName?.();
-                stopName = undefined;
-                saveName(null);
-            };
-            const stopRemoval = onValue(child(profile, 'accountRemovedAt'), snapshot => {
-                hide();
-                if (snapshot.val()) return;
-                // A missing profile also lacks a removal marker. A registered name
-                // must exist before this entry from the cached team roster can appear.
-                stopName = onValue(child(profile, 'name'), row => saveName(row.val()), () => saveName(null));
-            }, hide);
-            return () => { stopRemoval(); stopName?.(); };
-        });
-        return () => {
-            listening = false;
-            stops.forEach(stop => stop());
-        };
-    }, [fieldPlayerIds, firebase]);
-    const members = companion ? team?.members ?? [] : fieldMembers.filter(member => fieldNames[member.id]);
-    const captain = companion ? members.find(member => member.id === captainId)?.name : fieldNames[captainId];
+    const captainId = team?.captainId;
+    const hasRoster = companion || Array.isArray(team?.members);
+    const members = team?.members ?? [];
+    const captain = members.find(member => member.id === captainId)?.name;
     const points = Number(team?.points);
     const title = team?.name || teamId;
     const joining = new URLSearchParams({ team: teamId }).toString();
@@ -104,7 +77,7 @@ function TeamDetail({ firebase, teamId, source }) {
                                             {shared.user?.uid === captainId ? 'Manage in Companion'
                                                 : shared.record?.ownTeamId === teamId ? 'Open team workspace' : 'Open in Companion'}
                                         </a>
-                                    ) : authUser?.uid && authUser.uid === captainId ? (
+                                    ) : signedInTeam === teamId ? (
                                         <Link className="team-detail__button team-detail__button--primary" to="/manageteam">
                                             Manage team
                                         </Link>
@@ -133,20 +106,21 @@ function TeamDetail({ firebase, teamId, source }) {
                     </p>
                 ) : (
                     <>
-                        <dl className={`team-detail__stats${companion ? ' team-detail__stats--companion' : ''}`}>
+                        <dl className={`team-detail__stats${hasRoster ? ' team-detail__stats--companion' : ''}`}>
                             <div><dt>{companion ? 'Earned points' : 'Team points'}</dt><dd>{Number.isFinite(points) ? pointFormat.format(points) : '—'}</dd></div>
                             {companion && <div className="team-detail__wins"><dt>Wins</dt><dd>{pointFormat.format(team.wins)}</dd></div>}
                             {companion && <div className="team-detail__losses"><dt>Losses</dt><dd>{pointFormat.format(team.losses)}</dd></div>}
-                            <div><dt>Roster</dt><dd>{members.length}</dd></div>
+                            {!companion && <div><dt>Rank</dt><dd>{team.rank}</dd></div>}
+                            {hasRoster && <><div><dt>Roster</dt><dd>{members.length}</dd></div>
                             <div>
                                 <dt>Team captain</dt>
                                 <dd>{captain && captainId
                                     ? <Link to={`/profilelookup/${encodeURIComponent(captainId)}`}>{captain}</Link>
                                     : '—'}</dd>
-                            </div>
+                            </div></>}
                         </dl>
                         {companion && <p className="team-detail__score-note">Scores count games recorded after each player joined this team.</p>}
-                        <section aria-labelledby="team-roster">
+                        {hasRoster && <section aria-labelledby="team-roster">
                             <h2 id="team-roster">Team roster</h2>
                             {members.length ? (
                                 <ul className="team-detail__roster">
@@ -164,7 +138,7 @@ function TeamDetail({ firebase, teamId, source }) {
                                     ))}
                                 </ul>
                             ) : <p className="team-detail__notice">The roster is empty.</p>}
-                        </section>
+                        </section>}
                     </>
                 )}
             </div>

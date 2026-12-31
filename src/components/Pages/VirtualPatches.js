@@ -1,5 +1,4 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
-import { child, get } from 'firebase/database';
 import { Helmet } from 'react-helmet-async';
 import { Link, useSearchParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -42,25 +41,16 @@ function useOwnPatchCounts(firebase, memberId) {
   return record && record.memberId === memberId ? record.counts : null;
 }
 
-async function publicPlayerName(firebase, playerId) {
-  async function read(field) {
-    try {
-      const value = (await get(child(firebase.user(playerId), field))).val();
-      return typeof value === 'string' ? value.trim() : '';
-    } catch {
-      return '';
-    }
-  }
-
-  return await read('username') || await read('name') || 'USAW player';
+function publicPlayerName(alias) {
+  return typeof alias === 'string' && !alias.includes('@') && alias.trim() ? alias.trim() : 'USAW player';
 }
 
-async function standingsPage(badgeId, firebase, page, signal) {
+async function standingsPage(badgeId, page, signal) {
   if (!badgeId) {
     const { standings, hasMore } = await getPatchLeaderboard({ page, signal });
     const players = standings.map(({ playerId, name, rank, totalPatches }) => ({
       playerId,
-      name: typeof name === 'string' && name.trim() ? name.trim() : 'USAW player',
+      name: publicPlayerName(name),
       rank,
       earnedCount: totalPatches,
     }));
@@ -73,16 +63,16 @@ async function standingsPage(badgeId, firebase, page, signal) {
     ? await getPlayerDisplayNames(standings.map(({ playerId }) => playerId), { signal }).catch(() => ({}))
     : {};
   if (signal.aborted) return null;
-  const players = await Promise.all(standings.map(async ({ playerId, earnedCount }, index) => ({
+  const players = standings.map(({ playerId, earnedCount }, index) => ({
     playerId,
     earnedCount,
     rank: (page - 1) * STANDINGS_PAGE_SIZE + index + 1,
-    name: typeof displayNames[playerId] === 'string' ? displayNames[playerId] : await publicPlayerName(firebase, playerId),
-  })));
+    name: publicPlayerName(displayNames[playerId]),
+  }));
   return { players, hasMore };
 }
 
-function PatchStandings({ badge, firebase, overallHeading }) {
+function PatchStandings({ badge, overallHeading }) {
   const badgeId = badge?.id;
   const overall = !badgeId;
   const titleId = overall ? 'virtual-patch-overall-title' : 'virtual-patch-standings-title';
@@ -93,13 +83,13 @@ function PatchStandings({ badge, firebase, overallHeading }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    standingsPage(badgeId, firebase, page, controller.signal).then(data => {
+    standingsPage(badgeId, page, controller.signal).then(data => {
       if (!controller.signal.aborted) setResult({ page, attempt, ...data });
     }).catch(() => {
       if (!controller.signal.aborted) setResult({ page, attempt, error: true });
     });
     return () => controller.abort();
-  }, [attempt, badgeId, firebase, page]);
+  }, [attempt, badgeId, page]);
 
   return (
     <div className="virtual-patches__standings" aria-busy={!visible}>
@@ -273,7 +263,7 @@ function VirtualPatches({ firebase }) {
                   <p>{badge.description}</p>
                 </div>
               </header>
-              {!badge.scoringPending && <PatchStandings key={badge.id} badge={badge} firebase={firebase} />}
+              {!badge.scoringPending && <PatchStandings key={badge.id} badge={badge} />}
               <button className="virtual-patches__return" type="button" onClick={() => catalogHeading.current?.focus()}>
                 Back to patch collection
               </button>
