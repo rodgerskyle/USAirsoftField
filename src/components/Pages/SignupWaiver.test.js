@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { HelmetProvider } from 'react-helmet-async';
 import { MemoryRouter } from 'react-router-dom';
 import { createUserWithEmailAndPassword } from 'firebase/auth';
@@ -15,6 +15,10 @@ jest.mock('../Firebase', () => {
     return { FirebaseContext: context.default, withFirebase: context.withFirebase };
 });
 jest.mock('../constants/fieldStaffApi');
+jest.mock('../constants/pincode', () => ({ completePin }) => (
+    <button onClick={() => completePin('4825')}>Enter test PIN</button>
+));
+jest.mock('../utils/submissionId', () => ({ newSubmissionId: () => 'b15a41a0-e982-42cb-a33f-768149ae79cf' }));
 jest.mock('firebase/app', () => ({ initializeApp: jest.fn() }));
 jest.mock('firebase/auth', () => ({ getAuth: jest.fn(), createUserWithEmailAndPassword: jest.fn(), signOut: () => Promise.resolve() }));
 jest.mock('firebase/database', () => ({ onValue: jest.fn(), set: jest.fn(), update: jest.fn(), get: jest.fn() }));
@@ -28,7 +32,7 @@ test('new member reuses a birth-date matched receipt and retries a failed link o
     const firebase = { auth: { currentUser: authUser }, uid: () => 'desk', users: () => 'users',
         user: uid => 'users/' + uid, emailList: email => 'emails/' + email,
         onAuthUserListener: callback => { callback(authUser); return () => {}; } };
-    onValue.mockImplementation((ref, callback) => { callback({ val: () => ({ desk: authUser }) }); return () => {}; });
+    onValue.mockImplementation((ref, callback) => { callback({ val: () => authUser }); return () => {}; });
     const row = { ref: 'recent-waiver', signedAt: Date.now() - 5000 };
     requestStaffFieldTool.mockResolvedValueOnce({ matches: [row] }).mockRejectedValueOnce(new Error('Temporary outage'))
         .mockResolvedValueOnce({ check: { status: 'signed', signedAt: row.signedAt } });
@@ -55,4 +59,38 @@ test('new member reuses a birth-date matched receipt and retries a failed link o
     expect(requestStaffFieldTool.mock.calls[2][3].body).toEqual({ action: 'link', memberId: 'new-member', dob: '2001-04-02', ...row });
     expect(update).toHaveBeenCalledWith('users/new-member', { renewal: expect.any(String) });
     expect(uploadBytes).not.toHaveBeenCalled();
+    expect(set).toHaveBeenCalledWith('users/new-member', expect.objectContaining({
+        username: 'playerb15a41a0e98242cb', usernameLower: 'playerb15a41a0e98242cb',
+    }));
+    expect(onValue.mock.calls.map(([path]) => path)).toEqual(['users/desk']);
+    fireEvent.click(screen.getByRole('button', { name: 'Return' }));
+    expect(screen.getByLabelText('First name')).toBeVisible();
+});
+
+test('the waiver kiosk unlocks using its own profile and locks again if its PIN changes', () => {
+    const actor = { uid: 'kiosk', roles: { WAIVER: 'WAIVER', STATIC: 'STATIC' }, pin: 4825 };
+    const firebase = { auth: { currentUser: actor }, uid: () => 'kiosk',
+        user: uid => 'users/' + uid,
+        onAuthUserListener: callback => { callback(actor); return () => {}; } };
+    let notify;
+    const stop = jest.fn();
+    onValue.mockImplementation((ref, callback) => {
+        expect(ref).toBe('users/kiosk');
+        notify = callback;
+        callback({ val: () => actor });
+        return stop;
+    });
+    const view = render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><FirebaseContext.Provider value={firebase}>
+        <AuthUserContext.Provider value={actor}><HelmetProvider><Signup /></HelmetProvider></AuthUserContext.Provider>
+    </FirebaseContext.Provider></MemoryRouter>);
+    expect(screen.queryByLabelText('First name')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Enter test PIN' }));
+    expect(screen.getByLabelText('First name')).toBeVisible();
+    act(() => notify({ val: () => ({ ...actor, pin: 3145 }) }));
+    expect(screen.queryByLabelText('First name')).toBeNull();
+    firebase.auth.currentUser = null;
+    act(() => notify({ val: () => ({ roles: { ADMIN: true } }) }));
+    expect(screen.queryByLabelText('First name')).toBeNull();
+    view.unmount();
+    expect(stop).toHaveBeenCalled();
 });

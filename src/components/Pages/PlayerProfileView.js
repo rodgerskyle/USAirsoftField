@@ -1,7 +1,6 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { onValue } from 'firebase/database';
 import { getDownloadURL } from 'firebase/storage';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowLeft, faChevronRight, faPeopleGroup } from '@fortawesome/free-solid-svg-icons';
@@ -146,7 +145,6 @@ function useProfileImage(firebase, playerId, hasProfilePicture) {
 
 function ProfileTeamCard({ firebase, team }) {
   const teamId = team.id.toLowerCase();
-  const [name, setName] = useState('');
   const validId = !/[.#$[\]/]/.test(teamId);
   const { logo, clearLogo } = useTeamLogo(firebase, {
     id: validId ? teamId : null,
@@ -154,20 +152,6 @@ function ProfileTeamCard({ firebase, team }) {
     hasLogo: team.hasLogo,
     user: team.source === 'companion' ? firebase.auth?.currentUser : null,
   });
-
-  useEffect(() => {
-    if (team.source !== 'field' || !validId) return undefined;
-    let active = true;
-    const unsubscribe = onValue(firebase.team(teamId), (snapshot) => {
-      const teamName = snapshot.val()?.name;
-      if (active) setName(typeof teamName === 'string' ? teamName.trim() : '');
-    }, () => { if (active) setName(''); });
-
-    return () => {
-      active = false;
-      unsubscribe();
-    };
-  }, [firebase, team.source, teamId, validId]);
 
   return (
     <Link className="player-profile__team-card" to={teamPagePath(team)}>
@@ -177,7 +161,7 @@ function ProfileTeamCard({ firebase, team }) {
       </span>
       <span>
         <span className="player-profile__label">Team</span>
-        <strong>{name || team.name}</strong>
+        <strong>{team.name}</strong>
       </span>
       <FontAwesomeIcon className="player-profile__team-arrow" icon={faChevronRight} aria-hidden="true" />
     </Link>
@@ -320,7 +304,7 @@ function GameFeed({ games }) {
   );
 }
 
-export default function PlayerProfileView({ firebase, user, playerId, account = false }) {
+export default function PlayerProfileView({ firebase, user, playerId, account = false, publicAlias = '' }) {
   const authUser = useContext(AuthUserContext);
   const [params] = useSearchParams();
   const { key: locationKey } = useLocation();
@@ -335,7 +319,7 @@ export default function PlayerProfileView({ firebase, user, playerId, account = 
   const [nameRecord, setNameRecord] = useState(null);
 
   useEffect(() => {
-    if (!playerId) return undefined;
+    if (!account || !playerId) return undefined;
     const controller = new AbortController();
     getPlayerDisplayNames([playerId], { signal: controller.signal })
       .then((names) => {
@@ -343,13 +327,13 @@ export default function PlayerProfileView({ firebase, user, playerId, account = 
       })
       .catch(() => {});
     return () => controller.abort();
-  }, [playerId]);
+  }, [account, playerId]);
 
   useEffect(() => {
     if (section === 'badges' && canManageBadges) badgeHeading.current?.focus();
   }, [canManageBadges, section]);
 
-  const profileImage = useProfileImage(firebase, playerId, user.profilepic);
+  const profileImage = useProfileImage(firebase, playerId, account && user.profilepic);
   const canManagePrestige = account && !user.roles?.[ROLES.WAIVER];
   const prestige = usePlayerPrestige(playerId, canManagePrestige ? firebase : undefined);
   const badges = useProfileBadges(firebase, playerId, canManageBadges, badgeEligible);
@@ -367,10 +351,14 @@ export default function PlayerProfileView({ firebase, user, playerId, account = 
   }
 
   const customName = nameRecord && nameRecord.playerId === playerId ? profileName(nameRecord.name) : '';
-  const registeredName = profileName(user.name);
-  const displayName = customName || profileName(user.username) || registeredName || 'USAW player';
-  const showRegisteredName = registeredName && registeredName.toLowerCase() !== displayName.toLowerCase();
-  const { team, status: teamStatus } = usePlayerTeam(playerId, user.team);
+  // A public view must never recover a name from a private account object.
+  // The public route supplies the alias selected by the standings service.
+  const registeredName = account ? profileName(user.name) : '';
+  const displayName = (account
+    ? customName || profileName(user.username) || registeredName
+    : profileName(publicAlias)) || 'USAW player';
+  const showRegisteredName = account && registeredName && registeredName.toLowerCase() !== displayName.toLowerCase();
+  const { team, status: teamStatus } = usePlayerTeam(account ? playerId : null, account ? user.team : null);
   const teamStatusText = teamStatus === 'loading' ? 'Checking team…'
     : teamStatus === 'error' ? 'Team unavailable' : 'Unaffiliated';
   const points = count(user.points);
@@ -417,10 +405,10 @@ export default function PlayerProfileView({ firebase, user, playerId, account = 
               <h1 id="player-profile-title">{displayName}</h1>
               {showRegisteredName && <p className="player-profile__real-name">{registeredName}</p>}
               {team && <ProfileTeamCard key={`${team.source}:${team.id}`} firebase={firebase} team={team} />}
-              {(!team || user.renewal) && (
+              {account && (!team || user.renewal) && (
                 <dl className="player-profile__metadata">
                   {!team && <div><dt>Team</dt><dd>{teamStatusText}</dd></div>}
-                  {user.renewal && <div><dt>Renewal</dt><dd>{user.renewal}</dd></div>}
+                  {account && user.renewal && <div><dt>Renewal</dt><dd>{user.renewal}</dd></div>}
                 </dl>
               )}
             </div>
@@ -496,7 +484,7 @@ export default function PlayerProfileView({ firebase, user, playerId, account = 
                   </div>
                 ))}
                 <PlayerRecordRates wins={wins} losses={losses} />
-                <div><dt>Free games</dt><dd>{numberFormat.format(count(user.freegames))}</dd></div>
+                {account && <div><dt>Free games</dt><dd>{numberFormat.format(count(user.freegames))}</dd></div>}
                 {badgeEligible && <KnifeKillStat key={playerId} playerId={playerId} />}
               </dl>
             </section>

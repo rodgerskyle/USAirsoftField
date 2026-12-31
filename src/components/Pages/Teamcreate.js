@@ -15,7 +15,7 @@ import 'react-bootstrap-typeahead/css/Typeahead.css';
 
 import { Helmet } from 'react-helmet-async';
 import { deleteObject, getDownloadURL, uploadBytes } from 'firebase/storage';
-import { get } from 'firebase/database';
+import { publicFieldTeams } from '../utils/publicStandings';
 
 class TeamCreate extends Component {
     constructor(props) {
@@ -44,6 +44,7 @@ class TeamCreate extends Component {
     imgRef = React.createRef();
 
     componentWillUnmount() {
+        this.checkTeam?.abort();
         if (this.state.complete === false) {
             if (this.state.uploaded === true) {
                 deleteObject(this.props.firebase.teamsPictures(`${this.state.previous}.png`)).then(function () {
@@ -56,22 +57,19 @@ class TeamCreate extends Component {
     }
 
     //Continue to next page assuming all validators are checked
-    nextPage(e) {
-        const { page } = this.state;
+    async nextPage(e) {
         e.preventDefault();
-        if (this.state.teamname !== "") {
-            get(this.props.firebase.team(this.state.teamname.toString().toLowerCase()), (data) => {
-                //Check for existance
-                if (data.val() === null) {
-                    this.setState({ page: !page, error: "" })
-                }
-                else {
-                    this.setState({ error: "Team name already exists! Please enter another name." })
-                }
-            });
-        }
-        else {
-            this.setState({ error: "Team name cannot be empty!" })
+        const id = this.state.teamname.toLowerCase().trim();
+        if (!id) return this.setState({ error: 'Team name cannot be empty!' });
+        this.checkTeam?.abort();
+        this.checkTeam = new AbortController();
+        const { signal } = this.checkTeam;
+        try {
+            const existing = await publicFieldTeams(signal, id);
+            if (signal.aborted || this.state.teamname.toLowerCase().trim() !== id) return;
+            this.setState(existing ? { error: 'Team name already exists! Please enter another name.' } : { page: false, error: null });
+        } catch {
+            if (!signal.aborted) this.setState({ error: 'Could not check the team directory. Please retry.' });
         }
     }
 

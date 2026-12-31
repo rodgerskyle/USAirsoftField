@@ -29,15 +29,17 @@ jest.mock('../constants/playerPrestige', () => ({
 const admin = { uid: 'field-admin', roles: { ADMIN: true } };
 const member = { uid: 'player-member', roles: {} };
 const waiver = { uid: 'player-waiver', roles: { WAIVER: true } };
-const fixtures = {
-    alpha: { name: 'Alpha', points: 130, wins: 12, losses: 3 },
-    bravo: { name: 'Bravo', points: 150, wins: 15, losses: 2 },
-    hidden: { name: 'Waiver Only', points: 700, roles: { WAIVER: true } },
-};
+const fixtures = [
+    { id: 'bravo-player', name: 'Bravo', points: 150, wins: 15, losses: 2,
+        prestigeCount: 2, featuredBadgeId: 'blackout-protocol' },
+    { id: 'alpha-player', name: 'Alpha', points: 130, wins: 12, losses: 3, prestigeCount: 0 },
+];
+const originalFetch = global.fetch;
+const rawUsers = jest.fn();
 
 function renderTv(user = null, path = '/leaderboard?display=tv', withRedirect = false) {
     const firebase = {
-        users: () => 'players',
+        users: rawUsers,
         onAuthUserListener: jest.fn(onUser => {
             onUser(user);
             return jest.fn();
@@ -70,24 +72,46 @@ function renderTv(user = null, path = '/leaderboard?display=tv', withRedirect = 
     };
 }
 
-let publish;
-let stopScores;
+let players;
+let monthlyPlayers;
 beforeEach(() => {
     jest.clearAllMocks();
-    stopScores = jest.fn();
-    getFeaturedBadges.mockResolvedValue({ bravo: 'blackout-protocol' });
-    getAllPlayerDisplayNames.mockResolvedValue({});
-    getLeaderboardPrestige.mockResolvedValue(new Map([['bravo', { prestigeCount: 2, cycleStartPoints: 0 }]]));
-    onValue.mockImplementation((path, listener) => {
-        publish = players => listener({ val: () => players });
-        publish(fixtures);
-        return stopScores;
+    players = fixtures;
+    monthlyPlayers = fixtures;
+    global.fetch = jest.fn(async target => {
+        const query = new URL(target).searchParams;
+        const list = query.get('view') === 'monthly' ? monthlyPlayers : players;
+        const page = Number(query.get('page'));
+        const offset = (page - 1) * 25;
+        return { ok: true, json: async () => ({
+            page, totalPages: Math.ceil(list.length / 25), totalPlayers: list.length, rankedPlayers: list.length,
+            players: list.slice(offset, offset + 25).map((row, i) => ({
+                ...row, careerPoints: row.careerPoints ?? row.points, rank: offset + i + 1,
+            })),
+        }) };
     });
+});
+
+afterEach(() => {
+    const requests = global.fetch.mock.calls;
+    global.fetch = originalFetch;
+    expect(rawUsers).not.toHaveBeenCalled();
+    expect(onValue).not.toHaveBeenCalled();
+    expect(getAllPlayerDisplayNames).not.toHaveBeenCalled();
+    expect(getLeaderboardPrestige).not.toHaveBeenCalled();
+    expect(getFeaturedBadges).not.toHaveBeenCalled();
+    for (const [target, options] of requests) {
+        const url = new URL(target);
+        expect(url.origin + url.pathname).toBe('https://app.usairsoftfield.com/api/leaderboard');
+        expect(url.searchParams.has('q')).toBe(false);
+        expect(options).toMatchObject({ credentials: 'omit', cache: 'no-store', headers: { Accept: 'application/json' } });
+        expect(Object.keys(options.headers)).toEqual(['Accept']);
+    }
 });
 
 test.each([null, member])('opens the direct TV URL without admin access (%p)', async user => {
     const session = renderTv(user);
-    const board = screen.getByRole('table', { name: 'All time player standings' });
+    const board = await screen.findByRole('table', { name: 'All time player standings' });
     expect(await within(board).findByText('Prestige 2')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'All-Time Leaderboard' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument();
@@ -112,7 +136,9 @@ test('guests can toggle the TV display on and off from monthly standings', async
     expect(screen.getByRole('heading', { name: 'June 2024 standings' })).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'TV mode', checked: false })).toHaveFocus();
     expect(screen.getByRole('searchbox')).toBeInTheDocument();
-    expect(onValue).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole('table', { name: 'June 2024 player standings' })).toBeVisible();
+    expect(global.fetch).toHaveBeenLastCalledWith(
+        'https://app.usairsoftfield.com/api/leaderboard?view=monthly&page=1&month=2024-06', expect.any(Object));
 });
 
 test('legacy TV links keep their period and open for signed-in waiver players', async () => {
@@ -131,7 +157,7 @@ test('the public TV view keeps the waiver kiosk confined to the waiver form', as
 
 test('renders and updates the same all-time standings as read-only TV rows', async () => {
     const session = renderTv();
-    const board = screen.getByRole('table', { name: 'All time player standings' });
+    const board = await screen.findByRole('table', { name: 'All time player standings' });
     expect(within(board).getAllByRole('row')[1]).toHaveTextContent('Bravo');
     expect(within(board).queryByText('Waiver Only')).not.toBeInTheDocument();
     expect(within(board).queryByRole('link')).not.toBeInTheDocument();
@@ -140,32 +166,47 @@ test('renders and updates the same all-time standings as read-only TV rows', asy
     expect(await within(board).findByText('Prestige 2')).toBeInTheDocument();
     expect(within(board).getByRole('img', { name: 'Featured badge: Blackout Protocol' }))
         .toHaveAttribute('src', '/badges/thumbs/blackout-protocol.png');
-    expect(onValue).toHaveBeenCalledTimes(1);
-    expect(onValue).toHaveBeenCalledWith('players', expect.any(Function), expect.any(Function));
-
-    await act(async () => publish({ ...fixtures, alpha: { ...fixtures.alpha, points: 160 } }));
-    expect(within(board).getAllByRole('row')[1]).toHaveTextContent('Alpha');
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const firstSignal = global.fetch.mock.calls[0][1].signal;
+    players = [{ ...fixtures[1], points: 160 }, fixtures[0]];
+    fireEvent(window, new Event('focus'));
+    const updated = await screen.findByRole('table', { name: 'All time player standings' });
+    expect(within(updated).getAllByRole('row')[1]).toHaveTextContent('Alpha');
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(firstSignal.aborted).toBe(true);
+    const currentSignal = global.fetch.mock.calls[1][1].signal;
     session.unmount();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
-    expect(stopScores).toHaveBeenCalledTimes(1);
+    expect(currentSignal.aborted).toBe(true);
+});
+
+test('removes stale TV rows on failure and recovers without reading private player records', async () => {
+    renderTv();
+    expect(await screen.findByText('Bravo')).toBeVisible();
+    global.fetch.mockResolvedValueOnce({ ok: false, status: 503 });
+    fireEvent(window, new Event('focus'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Standings are temporarily unavailable');
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    fireEvent(window, new Event('focus'));
+    expect(await screen.findByText('Bravo')).toBeVisible();
+    expect(global.fetch).toHaveBeenCalledTimes(3);
 });
 
 test('scrolls through additional standings and resets to the top when switching periods in fullscreen', async () => {
-    renderTv();
     const now = new Date();
     const month = now.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-    const gameDate = `${now.getFullYear()}-${now.getMonth()}-1`;
-    const extraPlayers = Object.fromEntries(Array.from({ length: 53 }, (_, index) => [
-        `extra-player-${index}`, { name: `Player ${index}`, points: 60 - index },
-    ]));
-    await act(async () => publish({
-        ...fixtures,
-        ...extraPlayers,
-        alpha: { ...fixtures.alpha, games: { [gameDate]: { wins: 3, losses: 1 } } },
-        bravo: { ...fixtures.bravo, games: { [gameDate]: { wins: 1, losses: 2 } } },
+    const extras = Array.from({ length: 53 }, (_, index) => ({
+        id: `extra-player-${index}`, name: `Player ${index}`, points: 60 - index, wins: 0, losses: 0, prestigeCount: 0,
     }));
-    const board = screen.getByRole('table', { name: 'All time player standings' });
-    expect(within(board).getAllByRole('row')).toHaveLength(51);
+    players = [...fixtures, ...extras];
+    monthlyPlayers = [
+        { ...fixtures[1], wins: 3, losses: 1, points: 33, careerPoints: 130 },
+        { ...fixtures[0], wins: 1, losses: 2, points: 16, careerPoints: 150 },
+        ...extras.map(row => ({ ...row, points: 0, careerPoints: row.points })),
+    ];
+    renderTv();
+    const board = await screen.findByRole('table', { name: 'All time player standings' });
+    expect(within(board).getAllByRole('row')).toHaveLength(26);
     expect(within(board).getAllByRole('row')[1]).toHaveTextContent('Bravo');
     expect(screen.queryByRole('navigation', { name: 'Standings pages' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument();
@@ -198,25 +239,30 @@ test('scrolls through additional standings and resets to the top when switching 
         expect(screen.queryByRole('link', { name: 'Back to staff' })).not.toBeInTheDocument();
         expect(scroller).toHaveFocus();
 
-        getLeaderboardPrestige.mockClear();
-        getFeaturedBadges.mockClear();
         scroller.scrollTop = 400;
-        await act(async () => fireEvent.scroll(scroller));
-        expect(within(board).queryByText('#51')).not.toBeInTheDocument();
+        fireEvent.scroll(scroller);
+        expect(within(board).queryByText('#26')).not.toBeInTheDocument();
+        expect(global.fetch).toHaveBeenCalledTimes(1);
         scroller.scrollTop = 1750;
-        await act(async () => fireEvent.scroll(scroller));
+        fireEvent.scroll(scroller);
+        expect(await within(board).findByText('#50')).toBeInTheDocument();
+        expect(within(board).queryByText('#51')).not.toBeInTheDocument();
+        expect(global.fetch).toHaveBeenLastCalledWith(
+            'https://app.usairsoftfield.com/api/leaderboard?view=all&page=2', expect.any(Object));
+        fireEvent.scroll(scroller);
+        expect(await within(board).findByText('#55')).toBeInTheDocument();
         expect(within(board).getAllByRole('row')).toHaveLength(56);
-        expect(within(board).getByText('#55')).toBeInTheDocument();
-        for (const fetchDetails of [getLeaderboardPrestige, getFeaturedBadges]) {
-            expect(fetchDetails).toHaveBeenCalledTimes(1);
-            expect(fetchDetails.mock.calls[0][0]).toHaveLength(5);
-        }
+        expect(global.fetch).toHaveBeenLastCalledWith(
+            'https://app.usairsoftfield.com/api/leaderboard?view=all&page=3', expect.any(Object));
+        const requestCount = global.fetch.mock.calls.length;
+        fireEvent.scroll(scroller);
+        expect(global.fetch).toHaveBeenCalledTimes(requestCount);
 
         const monthly = screen.getByRole('button', { name: 'Monthly', pressed: false });
         await act(async () => fireEvent.click(monthly));
         expect(monthly).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getByRole('heading', { name: `${month} Leaderboard` })).toBeInTheDocument();
-        const monthlyBoard = screen.getByRole('table', { name: `${month} player standings` });
+        const monthlyBoard = await screen.findByRole('table', { name: `${month} player standings` });
         const firstRow = within(monthlyBoard).getAllByRole('row')[1];
         expect(firstRow).toHaveTextContent('Alpha');
         expect(within(firstRow).getByText('33')).toHaveClass('field-lb-points');
@@ -227,9 +273,12 @@ test('scrolls through additional standings and resets to the top when switching 
 
         await act(async () => fireEvent.click(screen.getByRole('button', { name: 'All time', pressed: false })));
         expect(screen.getByRole('heading', { name: 'All-Time Leaderboard' })).toBeInTheDocument();
-        expect(within(board).getAllByRole('row')[1]).toHaveTextContent('Bravo');
+        const restored = await screen.findByRole('table', { name: 'All time player standings' });
+        expect(within(restored).getAllByRole('row')[1]).toHaveTextContent('Bravo');
+        expect(within(restored).queryByText('#26')).not.toBeInTheDocument();
         expect(document.fullscreenElement).toBe(display);
-        expect(onValue).toHaveBeenCalledTimes(1);
+        expect(global.fetch).toHaveBeenLastCalledWith(
+            'https://app.usairsoftfield.com/api/leaderboard?view=all&page=1', expect.any(Object));
 
         await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Exit full screen' })));
         expect(exitFullscreen).toHaveBeenCalledTimes(1);
@@ -255,14 +304,15 @@ test('keeps the TV display open when staff signs out', async () => {
     expect(screen.queryByRole('link', { name: 'Back to staff' })).not.toBeInTheDocument();
     await act(async () => session.setUser(null));
     expect(screen.queryByRole('link', { name: 'Back to staff' })).not.toBeInTheDocument();
-    expect(screen.getByRole('table', { name: 'All time player standings' })).toBeInTheDocument();
-    expect(onValue).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole('table', { name: 'All time player standings' })).toBeInTheDocument();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
 });
 
 test('keeps the presentation visible when the browser rejects fullscreen', async () => {
     renderTv();
+    await screen.findByRole('table', { name: 'All time player standings' });
     screen.getByRole('main').requestFullscreen = jest.fn().mockRejectedValue(new Error('Permission denied'));
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Full screen' })));
     expect(screen.getByRole('status')).toHaveTextContent('Use your browser’s full screen option');
-    expect(screen.getByRole('table', { name: 'All time player standings' })).toBeInTheDocument();
+    expect(await screen.findByRole('table', { name: 'All time player standings' })).toBeInTheDocument();
 });

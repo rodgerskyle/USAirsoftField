@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowRight, faSearch, faUsers } from '@fortawesome/free-solid-svg-icons';
-import { onValue } from 'firebase/database';
+import { publicFieldTeams } from '../utils/publicStandings';
 import { withFirebase } from '../Firebase';
 import { AuthUserContext } from '../session';
 import { teamPagePath, useCompanionTeamDirectory, useTeamLogo } from '../constants/teamDirectory';
@@ -51,19 +51,20 @@ function Teams({ firebase }) {
     const [currentPage, setCurrentPage] = useState(1);
     const companion = useCompanionTeamDirectory(firebase, { attempt });
 
-    useEffect(() => onValue(firebase.teams(), snapshot => {
-        const ranked = Object.entries(snapshot.val() ?? {})
-            .map(([id, team]) => ({
-                id, source: 'field', name: typeof team?.name === 'string' && team.name.trim() ? team.name : id,
-                points: team?.points,
-            }))
-            // Preserve the existing points order, including its tie behavior.
-            .sort((a, b) => a.points < b.points ? 1 : -1)
-            .map((team, index) => ({ ...team, rank: index + 1 }));
-
-        setTeams(ranked);
-        setFieldError(false);
-    }, () => setFieldError(true)), [firebase, attempt]);
+    useEffect(() => {
+        const controller = new AbortController();
+        const { signal } = controller;
+        publicFieldTeams(signal).then(rows => {
+            if (signal.aborted) return;
+            setTeams(rows);
+            setFieldError(false);
+        }).catch(() => {
+            if (signal.aborted) return;
+            setTeams([]);
+            setFieldError(true);
+        });
+        return () => controller.abort();
+    }, [attempt]);
 
     const companionTeams = Array.isArray(companion.record?.teams)
         ? companion.record.teams.filter(team => team.source === 'companion') : [];
