@@ -1,3 +1,4 @@
+import { restrictedProfile } from '../utils/playerPrivacy';
 import { initializeApp } from 'firebase/app';
 import {
     connectAuthEmulator, getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword,
@@ -85,9 +86,9 @@ class Firebase {
             unsubscribePlayer = onValue(this.user(authUser.uid), snapshot => {
                 if (this.auth.currentUser !== authUser) return;
                 const dbUser = snapshot.val();
-                if (!dbUser || dbUser.accountRemovedAt) {
+                if (restrictedProfile(dbUser)) {
                     fallback();
-                    if (dbUser?.accountRemovedAt) void this.doSignOut().catch(() => {});
+                    void this.doSignOut().catch(() => {});
                     return;
                 }
                 next({ email: authUser.email, ...dbUser, roles: officialAccountRoles(dbUser.roles), uid: authUser.uid });
