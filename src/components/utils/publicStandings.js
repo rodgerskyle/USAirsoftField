@@ -31,6 +31,49 @@ export async function publicProfile(id, signal, month) {
   return result.players.find(player => player.uid === id) || null;
 }
 
+const validFieldId = id => typeof id === 'string' && !!id.trim() && id.length <= 120 && !/[.#$[\]/@\p{C}]/u.test(id);
+const companionId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+
+async function publicTeamRequest(path, id, signal) {
+  const response = await fetch('https://app.usairsoftfield.com/api/' + path + '?' + new URLSearchParams({ id }), {
+    headers: { Accept: 'application/json' }, credentials: 'omit', cache: 'no-store', redirect: 'error', signal,
+  });
+  if (!response.ok) throw new Error('Public team information unavailable.');
+  return response.json();
+}
+
+// Accept only the alias rows from the public service. Neither legacy name/ID
+// tuples nor the raw leader field are suitable for public display.
+export async function publicFieldRoster(id, signal) {
+  if (!validFieldId(id)) return null;
+  const { team } = await publicTeamRequest('official-teams', id, signal);
+  if (team?.id !== id.toLowerCase() || !Array.isArray(team.members)) return null;
+  const aliases = new Map();
+  for (const row of team.members) {
+    if (!validId(row?.id) || !text(row.name) || Object.keys(row).length !== 2) continue;
+    if (!aliases.has(row.id)) aliases.set(row.id, text(row.name));
+  }
+  if (team.members.length && !aliases.size) return null;
+  return {
+    members: Array.from(aliases, ([id, name]) => ({ id, name })),
+    captainId: aliases.has(team.captainId) ? team.captainId : null,
+  };
+}
+
+// Older versions return only the Companion team. Neither team is required.
+export async function publicPlayerTeams(id, signal) {
+  if (!validId(id)) return [];
+  const { fieldTeam, team } = await publicTeamRequest('player-team', id, signal);
+  const teams = [];
+  if (validFieldId(fieldTeam?.id) && text(fieldTeam.name)) {
+    teams.push({ source: 'field', id: fieldTeam.id, name: text(fieldTeam.name) });
+  }
+  if (typeof team?.id === 'string' && companionId.test(team.id) && text(team.name)) {
+    teams.push({ source: 'companion', id: team.id, name: text(team.name) });
+  }
+  return teams;
+}
+
 // The team directory API mixes legacy field and member-only Companion teams.
 // Keep only field summaries here. Companion membership tools have their own API.
 export async function publicFieldTeams(signal, teamId) {

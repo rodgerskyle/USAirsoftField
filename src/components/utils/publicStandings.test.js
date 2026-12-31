@@ -1,4 +1,4 @@
-import { publicProfile, publicStandings, publicFieldTeams } from './publicStandings';
+import { publicProfile, publicStandings, publicFieldTeams, publicFieldRoster, publicPlayerTeams } from './publicStandings';
 
 const original = global.fetch;
 const uid = 'example-member-id';
@@ -49,4 +49,35 @@ test('legacy teams use paged summaries without captains, rosters or join request
   expect((await publicFieldTeams(undefined, 'team1')).name).toEqual('Team 1');
   global.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ teams: [], page: 1, totalPages: 1, unavailableSources: ['field'] }) });
   await expect(publicFieldTeams()).rejects.toThrow(/unavailable/);
+});
+
+test('a roster accepts only the requested team, public aliases and an eligible captain', async () => {
+  const roster = (id, members) => ({ ok: true, json: async () => ({ team: { id, members, captainId: 'unknown-captain' } }) });
+  const member = { id: uid, name: 'Falcon' };
+  const raw = ['Registered Name', uid];
+  global.fetch = jest.fn().mockResolvedValueOnce(roster('other', [member]))
+    .mockResolvedValueOnce(roster('rebels', [raw]))
+    .mockResolvedValueOnce(roster('rebels', [member, raw, member, { id: 'unknown-captain', name: 'hidden@example.org' },
+      { id: 'invalid/id', name: 'Private' }, { id: 'removed-member', name: 'Private', roles: {} }]));
+  expect(await publicFieldRoster('invalid/path')).toBeNull();
+  expect(global.fetch).not.toHaveBeenCalled();
+  expect(await publicFieldRoster('rebels')).toBeNull();
+  expect(await publicFieldRoster('rebels')).toBeNull();
+  expect(await publicFieldRoster('rebels')).toEqual({ members: [member], captainId: null });
+});
+
+test('team links work with old and new public profile responses and strip extra fields', async () => {
+  const team = { id: '1ba1b987-74ae-4373-8b44-d484c1d10d50', name: 'Rebels', hasLogo: true, members: ['Private'] };
+  const affiliation = { id: team.id, name: team.name, source: 'companion' };
+  const result = data => ({ ok: true, json: async () => data });
+  global.fetch = jest.fn().mockResolvedValueOnce(result({ team }))
+    .mockResolvedValueOnce(result({ team: null }))
+    .mockResolvedValueOnce(result({ team, fieldTeam: { id: 'field', name: 'Field', leader: 'Private' } }))
+    .mockResolvedValueOnce(result({ team: { ...team, name: 'hidden@example.org' }, fieldTeam: { id: 'bad/path', name: 'Private' } }));
+  expect(await publicPlayerTeams('bad/path')).toEqual([]);
+  expect(global.fetch).not.toHaveBeenCalled();
+  expect(await publicPlayerTeams(uid)).toEqual([affiliation]);
+  expect(await publicPlayerTeams(uid)).toEqual([]);
+  expect(await publicPlayerTeams(uid)).toEqual([{ id: 'field', name: 'Field', source: 'field' }, affiliation]);
+  expect(await publicPlayerTeams(uid)).toEqual([]);
 });
