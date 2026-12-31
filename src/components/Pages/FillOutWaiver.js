@@ -1,20 +1,19 @@
+import { clearWaiverSignatures, waiverFieldEdit } from './waiverSignatures';
+import { canRegister } from '../utils/playerPrivacy';
+import { participantAge, GUARDIAN_CONFIRMATION, NEWSLETTER_LABEL, marketingConsent, requestNewsletter } from './waiverConsent';
 import { appendWaiverParticipant, selectWaiverRental } from './Rentals/utils/waiverRentalParticipant';
 import { normalizeRentalGroups } from '../constants/CameraModule.utils';
 import WaiverMemberPicker from './WaiverMemberPicker';
 import { membershipWaiverRequest } from './MembershipWaiverCheck';
-import { waiverAge } from '../utils/waiverAge';
 import React, { Component } from 'react';
 import logo from '../../assets/usairsoft-small-logo.png';
 import { Container, Row, Col, Form, Button, Breadcrumb, Spinner } from 'react-bootstrap/';
-import { pdf } from '@react-pdf/renderer';
 import { LinkContainer } from 'react-router-bootstrap';
 import SignatureCanvas from 'react-signature-canvas';
-import SignedWaiver from './SignedWaiver';
 import '../../App.css';
-import { encode } from 'firebase-encode';
 import { Checkbox, FormControlLabel } from '@mui/material';
 
-import waiver from '../../assets/Waiver-cutoff.png'
+import waiver from '../../assets/Waiver-cutoff.png';
 
 import { Typeahead } from 'react-bootstrap-typeahead';
 
@@ -23,21 +22,7 @@ import { AuthUserContext, withAuthorization } from '../session';
 import { withFirebase } from '../Firebase';
 import * as ROLES from '../constants/roles';
 import { Helmet } from 'react-helmet-async';
-import { uploadBytes } from 'firebase/storage';
-import { get, onValue, set, ref, push } from 'firebase/database';
-
-// Helper function to convert dataURL to Blob
-const dataURLtoBlob = (dataURL) => {
-  const arr = dataURL.split(',');
-  const mime = arr[0].match(/:(.*?);/)[1];
-  const bstr = atob(arr[1]);
-  let n = bstr.length;
-  const u8arr = new Uint8Array(n);
-  while (n--) {
-    u8arr[n] = bstr.charCodeAt(n);
-  }
-  return new Blob([u8arr], { type: mime });
-};
+import { onValue, set, push } from 'firebase/database';
 
 const WaiverPage = () => (
   <AuthUserContext.Consumer>
@@ -87,18 +72,19 @@ const INITIAL_STATE = {
   age: "",
   participantImg: null,
   pgImg: null,
-  pdfBlob: null,
   member: true,
   uid: null,
   saveButton: true,
   saveButton2: true,
-  emailAdded: false,
-  acceptEmailSubscription: true,
+  showSuccessScreen: false,
+  submitted: false,
+  newsletterNotice: null,
+  acceptEmailSubscription: false,
+  guardianManaged: false,
   loading: false,
   selectedGroup: [],
   selectedRental: null,
   selectedMember: null,
-  submitted: false,
 };
 
 class WaiverPageFormBase extends Component {
@@ -110,7 +96,7 @@ class WaiverPageFormBase extends Component {
   }
 
   async completeWaiver() {
-    if (this.saving) return;
+    if (this.saving || this.state.submitted) return;
     this.saving = true;
     const { selectedGroup, selectedRental } = this.state;
     try {
@@ -149,7 +135,14 @@ class WaiverPageFormBase extends Component {
         return;
       }
 
+      const signingAge = participantAge({
+        dob: this.state.dob, member: this.state.selectedMember, guardianManaged: this.state.guardianManaged,
+      });
+      if (!this.state.participantImg || (signingAge < 18 && (!this.state.pgImg || !this.state.pgname.trim()))) {
+        throw new Error('Complete all required signatures and guardian information.');
+      }
       const waiverData = {
+        age: signingAge,
         name: `${this.state.fname} ${this.state.lname}`,
         email: this.state.email,
         phone: formattedPhone,
@@ -158,14 +151,13 @@ class WaiverPageFormBase extends Component {
         state: this.state.state,
         zipcode: this.state.zipcode,
         dob: this.state.dob,
-        age: this.state.age,
         participantSignature: this.state.participantImg,
         timestamp: Date.now(),
-        acceptEmailSubscription: this.state.acceptEmailSubscription
+        acceptEmailSubscription: marketingConsent(this.state.dob, this.state.acceptEmailSubscription)
       };
 
       // Add guardian info if exists
-      if (this.state.age < 18 && this.state.pgImg) {
+      if (signingAge < 18 && this.state.pgImg) {
         const cleanGuardianPhone = this.state.pgphone.replace(/\D/g, '');
         if (cleanGuardianPhone.length !== 10) {
           this.setState({
@@ -209,13 +201,6 @@ class WaiverPageFormBase extends Component {
         }
       }
 
-      // Handle email subscription
-      if (this.state.acceptEmailSubscription) {
-        const secret = 'm' + Date.now().toString(36) + Math.random().toString(36).substr(2, 5).toUpperCase();
-        const emailRef = ref(this.props.firebase.db, `emaillist/${this.state.email.replace(/\./g, ',')}`);
-        await set(emailRef, { secret });
-      }
-
       if (selectedRental) {
         await appendWaiverParticipant(this.props.firebase, selectedRental, {
           name: `${this.state.fname} ${this.state.lname}`,
@@ -225,15 +210,13 @@ class WaiverPageFormBase extends Component {
         });
       }
 
+      const newsletterNotice = await requestNewsletter(this.props.firebase, waiverData);
       this.pendingWaiver = null;
-      // Only set submitted and show success screen after everything is complete
       this.setState({
-        showSuccessScreen: true,
-        submitted: true,
+        showSuccessScreen: true, submitted: true, newsletterNotice,
         loading: false
       });
     } catch (error) {
-      console.error('Error submitting waiver:', error);
       this.setState({
         errorWaiver: error.message || 'Failed to submit waiver. Please try again.',
         loading: false
@@ -241,14 +224,6 @@ class WaiverPageFormBase extends Component {
     } finally {
       this.saving = false;
     }
-  }
-
-  // Will Check duplicates in list
-  checkDuplicates(email) {
-    return get(this.props.firebase.emailList(encode(email)), object => {
-    }).then((object) => {
-      return object.val() === null ? false : true
-    })
   }
 
   componentDidMount() {
@@ -270,39 +245,14 @@ class WaiverPageFormBase extends Component {
   }
 
   onChangeCheckbox = event => {
-    this.setState({ [event.target.name]: event.target.checked });
+    const { name, checked } = event.target;
+    this.setState({ [name]: checked, ...(name === 'guardianManaged' && !checked && clearWaiverSignatures(this)) });
   };
 
   onChange = event => {
-    this.setState({ [event.target.name]: event.target.value });
+    const { name, value } = event.target;
+    this.setState(waiverFieldEdit(this, name, value));
   };
-
-  checkDOB = event => {
-    this.setState({ [event.target.name]: event.target.value }, function () {
-      const age = waiverAge(this.state.dob);
-      if (age < 18) {
-        this.setState({ agecheck: false, age })
-      }
-      else {
-        this.setState({ agecheck: true, age })
-      }
-    });
-  };
-
-  // Complete email sign up to email list 
-  emailSignUp = () => {
-    var { email } = this.state;
-    email = email.toLowerCase();
-    // Check for duplicate email
-    this.checkDuplicates(email).then((response) => {
-      if (response === false) {
-        // Use below to generate random uid for signing up and filling out waivers
-        var secret = 'n' + Date.now().toString(36) + Math.random().toString(36).substr(2, 5).toUpperCase();
-        set(this.props.firebase.emailList(encode(email.toLowerCase())), ({ secret }));
-      }
-      this.setState({ emailAdded: true })
-    })
-  }
 
   // Function to test email input with regex
   validateEmail(email) {
@@ -333,8 +283,7 @@ class WaiverPageFormBase extends Component {
       saveButton2,
       showSuccessScreen,
       loading,
-      acceptEmailSubscription,
-      submitted
+      acceptEmailSubscription
     } = this.state;
 
     const myProps = { fname, lname, email, address, city, state, zipcode, phone, dob, pgname, pgphone, participantImg, pgImg, age }
@@ -364,10 +313,11 @@ class WaiverPageFormBase extends Component {
                   </Row>
                   <Row className="row-rp">
                     <Form className="waiver-form-rp">
+                      <p>For a child under 13, leave the member field empty. A parent or legal guardian must complete the guest waiver.</p>
                       <WaiverMemberPicker firebase={this.props.firebase} selected={this.state.selectedMember}
                         disabled={loading} onChange={selectedMember => {
                           const names = selectedMember && !selectedMember.unverified && selectedMember.name.split(/\s+/);
-                          this.setState({ selectedMember, ...(names && !fname && !lname &&
+                          this.setState({ ...clearWaiverSignatures(this), selectedMember, guardianManaged: false, acceptEmailSubscription: false, ...(names && !fname && !lname &&
                             { fname: names[0], lname: names.slice(1).join(' ') }) });
                         }} />
                       <Row>
@@ -492,7 +442,7 @@ class WaiverPageFormBase extends Component {
                             <Form.Control
                               name="dob"
                               value={dob}
-                              onChange={this.checkDOB}
+                              onChange={this.onChange}
                               type="date"
                               autoComplete="off"
                               placeholder="Ex: 03-24-1999"
@@ -564,7 +514,7 @@ class WaiverPageFormBase extends Component {
                                 <Form.Control
                                   name="pgname"
                                   value={pgname}
-                                  onChange={this.checkDOB}
+                                  onChange={this.onChange}
                                   type="text"
                                   autoComplete="off"
                                   placeholder="Full Name"
@@ -627,10 +577,13 @@ class WaiverPageFormBase extends Component {
                       <Row className="row-subscribe-email-rp">
                         <Col>
                           <Form.Group>
-                            <FormControlLabel label="Subscribe to US Airsoft Newsletter" control={<Checkbox color="primary" checked={acceptEmailSubscription} />}
-                              onChange={(e) => {
-                                this.setState({ acceptEmailSubscription: !acceptEmailSubscription })
-                              }} />
+                            {Number.isInteger(age) && age < 13 ? <>
+                              <p>Use a guest waiver for children under 13. Clear any member selection and enter the parent or guardian’s contact details.</p>
+                              <Form.Check id="desk-guardian" name="guardianManaged" label={GUARDIAN_CONFIRMATION}
+                                checked={this.state.guardianManaged} onChange={this.onChangeCheckbox} />
+                            </> : <FormControlLabel label={NEWSLETTER_LABEL}
+                              control={<Checkbox color="primary" name="acceptEmailSubscription" checked={acceptEmailSubscription}
+                                disabled={!canRegister(dob)} onChange={this.onChangeCheckbox} />} />}
                           </Form.Group>
                         </Col>
                       </Row>
@@ -672,8 +625,6 @@ class WaiverPageFormBase extends Component {
                           this.setState({ errorWaiver: "Email must be a valid email." })
                         }
                         else {
-                          if (acceptEmailSubscription)
-                            this.emailSignUp();
                           this.completeWaiver(myProps)
                         }
                       }}>
@@ -697,6 +648,7 @@ class WaiverPageFormBase extends Component {
               <Col className="col-rp">
                 <Row className="row-notice">
                   <h2 className="page-header">Successful Waiver Registration.</h2>
+                  {this.state.newsletterNotice && <p role="status">{this.state.newsletterNotice}</p>}
                 </Row>
                 <Row className="row-notice">
                   <p className="notice-text-g">Please let your U.S. Airsoft employee know that you have finished.</p>
@@ -704,7 +656,6 @@ class WaiverPageFormBase extends Component {
                 <Row className="justify-content-row">
                   <Button className="next-button-rp" variant="info" type="button"
                     onClick={() => {
-                      this.setState({ showSuccessScreen: false })
                       this.setState({ ...INITIAL_STATE, status: "Completed" });
                     }}>Sign Another</Button>
                 </Row>

@@ -1,3 +1,6 @@
+import { clearWaiverSignatures, waiverFieldEdit } from './waiverSignatures';
+import { requestNewsletter, NEWSLETTER_LABEL, ACCOUNT_HELP } from './waiverConsent';
+import { canRegister } from '../utils/playerPrivacy';
 import { newSubmissionId } from '../utils/submissionId';
 import { waiverAge } from '../utils/waiverAge';
 import React, { Component } from 'react';
@@ -10,7 +13,6 @@ import { memberWaiverSaver } from './saveMemberWaiver';
 import MembershipWaiverCheck, { membershipWaiverRequest } from './MembershipWaiverCheck';
 import { memberWaiverDocument } from '../utils/memberWaiverDocument';
 import '../../App.css';
-import { encode } from 'firebase-encode';
 
 import cardimages from '../constants/cardimgs';
 import waiver from '../../assets/Waiver-cutoff.png'
@@ -27,7 +29,7 @@ import PinCode from '../constants/pincode'
 import { initializeApp } from 'firebase/app';
 import { getAuth, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
 import { Helmet } from 'react-helmet-async';
-import { get, onValue, set, update } from 'firebase/database';
+import { onValue, set, update } from 'firebase/database';
 const config = {
   apiKey: process.env.REACT_APP_API_KEY,
   authDomain: process.env.REACT_APP_AUTH_DOMAIN,
@@ -105,7 +107,8 @@ const INITIAL_STATE = {
   saveButton: true,
   saveButton2: true,
   showLander: false,
-  emailAdded: false,
+  newsletterNotice: null,
+  acceptEmailSubscription: false,
   loading: false,
   status: null,
   submitted: false,
@@ -123,30 +126,6 @@ class SignUpFormBase extends Component {
   }
 
 
-  // Will Check duplicates in list
-  checkDuplicates(email) {
-    get(this.props.firebase.emailList(encode(email.toLowerCase())), object => {
-      if (object.val() !== null) {
-        return true;
-      }
-      return false;
-    })
-  }
-
-  // Complete email sign up to email list 
-  emailSignUp = () => {
-    var { email } = this.state;
-    email = email.toLowerCase();
-    // Check for duplicate email
-    if (!this.checkDuplicates(email)) {
-      // Use below to generate random uid for signing up and filling out waivers
-      var secret = 'm' + Date.now().toString(36) + Math.random().toString(36).substr(2, 5).toUpperCase();
-      set(this.props.firebase.emailList(encode(email)), ({ secret }));
-    }
-    this.setState({ emailAdded: true })
-  }
-
-
   onChangeCheckbox = event => {
     this.setState({ [event.target.name]: event.target.checked });
   };
@@ -154,6 +133,11 @@ class SignUpFormBase extends Component {
   onSubmit = async (event, myProps) => {
     event.preventDefault();
     if (this.creating) return;
+    const { dob, acceptEmailSubscription } = this.state;
+    if (!canRegister(dob)) {
+      this.setState({ error: ACCOUNT_HELP });
+      return;
+    }
     const { email, passwordOne, fname, lname, selectedWaiver } = this.state;
     if (!this.validateEmail(email)) {
       this.setState({ error: 'Enter a valid sign-in email address.' });
@@ -181,6 +165,9 @@ class SignUpFormBase extends Component {
         await set(this.props.firebase.user(registration.uid), registration.profile);
         registration.profileSaved = true;
       }
+      if (registration.profile.email !== email) {
+        throw new Error('Use the original sign-in email to complete this registration.');
+      }
       if (registration.profile.name.toLowerCase() !== (fname.trim() + ' ' + lname.trim()).toLowerCase()) {
         throw new Error('Use the registered participant name for this account.');
       }
@@ -194,8 +181,8 @@ class SignUpFormBase extends Component {
       const now = new Date();
       const renewal = (now.getMonth() + 1) + '-' + now.getDate() + '-' + (now.getFullYear() + 1);
       await update(this.props.firebase.user(registration.uid), { renewal });
-      this.emailSignUp();
-      this.setState({ submitted: false, showLander: true, loading: false });
+      const newsletterNotice = await requestNewsletter(this.props.firebase, { email: registration.profile.email, dob, acceptEmailSubscription });
+      this.setState({ newsletterNotice, submitted: false, showLander: true, loading: false });
       this.pendingRegistration = null;
       this.saveSignedWaiver = memberWaiverSaver();
     } catch (error) {
@@ -207,19 +194,8 @@ class SignUpFormBase extends Component {
   }
 
   onChange = event => {
-    this.setState({ [event.target.name]: event.target.value });
-  };
-
-  checkDOB = event => {
-    this.setState({ [event.target.name]: event.target.value }, function () {
-      const age = waiverAge(this.state.dob);
-      if (age < 18) {
-        this.setState({ agecheck: false, age })
-      }
-      else {
-        this.setState({ agecheck: true, age })
-      }
-    });
+    const { name, value } = event.target;
+    this.setState(waiverFieldEdit(this, name, value));
   };
 
   // Function to test email input with regex
@@ -299,7 +275,7 @@ class SignUpFormBase extends Component {
       saveButton2,
       showLander,
       loading,
-      emailAdded,
+      acceptEmailSubscription,
       submitted,
     } = this.state;
 
@@ -329,15 +305,19 @@ class SignUpFormBase extends Component {
                   <span className="admin-signup-step-label">Profile</span>
                 </div>
               </div>
+              {this.state.pageIndex === 0 && <p>For a child under 13, a parent or legal guardian can <Link to="/dashboard/waiverform">complete a guest waiver</Link> instead of registering.</p>}
               <Row className="justify-content-row">
                 {this.state.pageIndex === 0 && checkFirst ?
                   <MembershipWaiverCheck firebase={this.props.firebase} initial={{fname,lname,dob}}
+                    error={errorWaiver}
                     onNew={identity => {
+                      if (identity.dob && !canRegister(identity.dob)) return this.setState({ errorWaiver: ACCOUNT_HELP });
                       const age = waiverAge(identity.dob);
-                      this.setState({ ...identity, age, agecheck: age === null || age >= 18, waiverMethod: 'new', selectedWaiver: null, errorWaiver: '' });
+                      this.setState({ ...clearWaiverSignatures(this), ...identity, acceptEmailSubscription: false, age, agecheck: age === null || age >= 18, waiverMethod: 'new', selectedWaiver: null, errorWaiver: '' });
                     }}
                     onUse={(selectedWaiver, identity) => {
-                      this.setState({ ...identity, selectedWaiver, pageIndex: 1, error: null });
+                      if (!canRegister(identity.dob)) return this.setState({ errorWaiver: ACCOUNT_HELP });
+                      this.setState({ ...clearWaiverSignatures(this), ...identity, acceptEmailSubscription: false, selectedWaiver, pageIndex: 1, error: null });
                     }} />
                   : this.state.pageIndex === 0 ?
                   <Col className="col-waiver">
@@ -473,7 +453,7 @@ class SignUpFormBase extends Component {
                               <Form.Control
                                 name="dob"
                                 value={dob}
-                                onChange={this.checkDOB}
+                                onChange={this.onChange}
                                 type="date"
                                 autoComplete="off"
                                 placeholder="Ex: 03-24-1999"
@@ -545,7 +525,7 @@ class SignUpFormBase extends Component {
                                   <Form.Control
                                     name="pgname"
                                     value={pgname}
-                                    onChange={this.checkDOB}
+                                    onChange={this.onChange}
                                     type="text"
                                     autoComplete="off"
                                     placeholder="Full Name"
@@ -689,7 +669,7 @@ class SignUpFormBase extends Component {
                                 type="text" inputMode="email"
                                 autoComplete="off"
                                 placeholder="Email Address"
-                                disabled={!this.state.selectedWaiver || Boolean(this.state.uid)}
+                                disabled={!this.state.selectedWaiver || Boolean(this.state.uid) || submitted}
                               />
                             </Form.Group>
                           </Col>
@@ -725,6 +705,9 @@ class SignUpFormBase extends Component {
                         {!loading ?
                           <Row className="button-row-rp">
                             <Col>
+                              <Form.Check id="signup-newsletter" name="acceptEmailSubscription"
+                                label={NEWSLETTER_LABEL} checked={acceptEmailSubscription}
+                                disabled={!canRegister(dob) || submitted} onChange={this.onChangeCheckbox} />
                               <Button variant={isInvalid ? "danger" : "success"} disabled={isInvalid || submitted} type="submit"
                                 className="button-signup-rp">
                                 Sign Up
@@ -746,7 +729,7 @@ class SignUpFormBase extends Component {
               </Row>
               <Row className="nav-row-rp admin-signup-nav">
                 {this.state.pageIndex > 0 ?
-                  <Button className="prev-button-rp admin-signup-nav-button" variant="info" type="button"
+                  <Button className="prev-button-rp admin-signup-nav-button" variant="info" type="button" disabled={submitted}
                     onClick={() => {
                       this.setState({ pageIndex: 0, error: null })
                     }}>
@@ -759,7 +742,8 @@ class SignUpFormBase extends Component {
                 {this.state.pageIndex === 0 && !checkFirst ?
                   <Button className="next-button-rp admin-signup-nav-button" variant="info" type="button"
                     onClick={() => {
-                      if (address === "" || fname === "" || lname === "" || email === "" || address === "" ||
+                      if (!canRegister(dob)) this.setState({ errorWaiver: ACCOUNT_HELP });
+                      else if (address === "" || fname === "" || lname === "" || email === "" || address === "" ||
                         city === "" || state === "" || zipcode === "" || phone === "" || dob === "") {
                         this.setState({ errorWaiver: "Please fill out all boxes with your information." })
                       }
@@ -768,9 +752,6 @@ class SignUpFormBase extends Component {
                       }
                       else if (this.state.participantImg === null || (this.state.pgImg === null && age < 18)) {
                         this.setState({ errorWaiver: "Please sign and save the signature in the box." })
-                      }
-                      else if (age < 8) {
-                        this.setState({ errorWaiver: "Participant must be older than 8 years." })
                       }
                       else if (age > 85) {
                         this.setState({ errorWaiver: "Participant must be younger than 85 years." })
@@ -792,13 +773,14 @@ class SignUpFormBase extends Component {
                 <Col className="col-rp admin-signup-success-card">
                   <Row className="row-notice">
                     <h2 className="page-header">Successful Member Registration.</h2>
+                    {this.state.newsletterNotice && <p role="status">{this.state.newsletterNotice}</p>}
                   </Row>
                   <Row className="row-notice">
                     <p className="notice-text-g">Please let your U.S. Airsoft employee know that you have finished.</p>
                   </Row>
                   <Row className="justify-content-row">
                     <Button className="next-button-rp admin-signup-nav-button" variant="info" type="button"
-                      disabled={!emailAdded} onClick={() => {
+                      onClick={() => {
                         const roles = this.state.authUser?.roles;
                         this.setState({ ...INITIAL_STATE, status: 'Completed', authorized: Boolean(roles?.[ROLES.ADMIN] && !roles[ROLES.WAIVER]) });
                       }}>Return</Button>

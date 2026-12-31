@@ -27,10 +27,12 @@ jest.mock('@react-pdf/renderer', () => ({ pdf: jest.fn() }));
 jest.mock('./SignedWaiver', () => () => null);
 jest.mock('react-signature-canvas', () => () => null);
 
-test('new member reuses a birth-date matched receipt and retries a failed link on the same account', async () => {
+beforeEach(() => jest.clearAllMocks());
+test.each([false, true])('registration retries the link before any optional subscription (opt-in %s)', async (optIn) => {
+    const subscribe = jest.fn().mockResolvedValue({ data: { status: 'Request received' } });
     const authUser = { uid: 'desk', roles: { ADMIN: true } };
     const firebase = { auth: { currentUser: authUser }, uid: () => 'desk', users: () => 'users',
-        user: uid => 'users/' + uid, emailList: email => 'emails/' + email,
+        user: uid => 'users/' + uid, emailOptMenu: () => subscribe,
         onAuthUserListener: callback => { callback(authUser); return () => {}; } };
     onValue.mockImplementation((ref, callback) => { callback({ val: () => authUser }); return () => {}; });
     const row = { ref: 'recent-waiver', signedAt: Date.now() - 5000 };
@@ -47,18 +49,27 @@ test('new member reuses a birth-date matched receipt and retries a failed link o
     fireEvent.change(screen.getByLabelText('Participant date of birth'), { target: { value: '2001-04-02' } });
     fireEvent.click(screen.getByRole('button', { name: 'Find signed waiver' }));
     fireEvent.click(await screen.findByRole('button', { name: /Continue with waiver signed/ }));
+    const checkbox = screen.getByRole('checkbox', { name: /news and promotions/ });
+    expect(checkbox).not.toBeChecked();
+    fireEvent.click(checkbox);
     fireEvent.change(screen.getByPlaceholderText('Email Address'), { target: { value: 'casey@example.org' } });
+    expect(checkbox).not.toBeChecked();
+    if (optIn) fireEvent.click(checkbox);
     fireEvent.change(screen.getByPlaceholderText('Password'), { target: { value: 'SignupPass123' } });
     fireEvent.change(screen.getByPlaceholderText('Confirm Password'), { target: { value: 'SignupPass123' } });
     fireEvent.click(screen.getByRole('button', { name: 'Sign Up' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Temporary outage');
     expect(update).not.toHaveBeenCalled();
+    expect(subscribe).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Sign Up' }));
     expect(await screen.findByText('Successful Member Registration.')).toBeInTheDocument();
     expect(createUserWithEmailAndPassword).toHaveBeenCalledTimes(1);
     expect(requestStaffFieldTool.mock.calls[2][3].body).toEqual({ action: 'link', memberId: 'new-member', dob: '2001-04-02', ...row });
     expect(update).toHaveBeenCalledWith('users/new-member', { renewal: expect.any(String) });
     expect(uploadBytes).not.toHaveBeenCalled();
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(subscribe).toHaveBeenCalledTimes(optIn ? 1 : 0);
+    if (optIn) expect(subscribe.mock.calls[0][0]).toMatchObject({ choice: 'in', secret: null });
     expect(set).toHaveBeenCalledWith('users/new-member', expect.objectContaining({
         username: 'playerb15a41a0e98242cb', usernameLower: 'playerb15a41a0e98242cb',
     }));
@@ -93,4 +104,28 @@ test('the waiver kiosk unlocks using its own profile and locks again if its PIN 
     expect(screen.queryByLabelText('First name')).toBeNull();
     view.unmount();
     expect(stop).toHaveBeenCalled();
+});
+
+
+test('a child cannot use a matched waiver or create a new member account', async () => {
+    const authUser = { uid: 'desk', roles: { ADMIN: true } };
+    const firebase = { auth: { currentUser: authUser }, user: uid => 'users/' + uid, emailOptMenu: jest.fn(),
+        onAuthUserListener: callback => { callback(authUser); return () => {}; } };
+    onValue.mockImplementation((ref, callback) => { callback({ val: () => authUser }); return () => {}; });
+    requestStaffFieldTool.mockResolvedValueOnce({ matches: [{ ref: 'fixture', signedAt: Date.now() - 1000 }] });
+    render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><FirebaseContext.Provider value={firebase}>
+        <AuthUserContext.Provider value={authUser}><HelmetProvider><Signup /></HelmetProvider></AuthUserContext.Provider>
+    </FirebaseContext.Provider></MemoryRouter>);
+    fireEvent.change(screen.getByLabelText('First name'), {target:{value:'Sample'}});
+    fireEvent.change(screen.getByLabelText('Last name'), {target:{value:'Player'}});
+    fireEvent.change(screen.getByLabelText('Participant date of birth'), {target:{value:'2017-02-01'}});
+    fireEvent.click(screen.getByRole('button', {name:'Find signed waiver'}));
+    fireEvent.click(await screen.findByRole('button', {name:/Continue with waiver signed/}));
+    expect(screen.getByRole('alert')).toHaveTextContent('guest waiver');
+    fireEvent.click(screen.getByRole('button', {name:'Sign a new waiver'}));
+    expect(screen.getByRole('link', {name:'complete a guest waiver'})).toHaveAttribute('href', '/dashboard/waiverform');
+    expect(screen.queryByRole('button', {name:'Sign Up'})).toBeNull();
+    expect(createUserWithEmailAndPassword).not.toHaveBeenCalled();
+    expect(firebase.emailOptMenu).not.toHaveBeenCalled();
+    expect(set).not.toHaveBeenCalled();
 });

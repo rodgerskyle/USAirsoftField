@@ -27,6 +27,14 @@ function board(players, version = '0:initial') {
     })) },
   };
 }
+// The arrival queue polls independently of the admission and wristband calls.
+// Keep it out of the sequence of responses for a player's check-in.
+function renderDesk(request) {
+  const deskRequest = (url, options) => url === '/api/staff-groups?waiting=1'
+    ? Promise.resolve({ waiting: [] }) : request(url, options);
+  return render(<AdminFieldCheckIn request={deskRequest} />);
+}
+
 const byButton = name => screen.getByRole('button', { name });
 const roster = () => within(screen.getByRole('list', { name: 'Checked-in players' }));
 
@@ -37,11 +45,12 @@ test('a player with their own gear can get a band from the confirmation without 
     .mockResolvedValueOnce(admission)
     .mockResolvedValueOnce(board([{ ...member, band: 1 }], '1:initial').wristbands)
     .mockResolvedValueOnce(admission);
-  render(<AdminFieldCheckIn request={request} />);
+  renderDesk(request);
   await screen.findByText('No players have checked in today.');
   fireEvent.change(screen.getByLabelText('Member name, ID or card link'), { target: { value: member.displayName } });
   fireEvent.click(byButton('Search members'));
   fireEvent.click(await screen.findByRole('button', { name: 'Check in as Solid' }));
+  await screen.findByText('1 checked in');
   const selection = within(await screen.findByRole('region', { name: 'Oak' }));
   fireEvent.click(await selection.findByRole('button', { name: /Skirmesh wristband for Oak · Rental needed · Callsign saved/ }));
   fireEvent.click(byButton('Issue rental · Oak'));
@@ -65,7 +74,7 @@ test('rapid admission resumes scanning and a conflicting issue refreshes the ban
     .mockResolvedValueOnce({ ...board([member]), player: member, outcome: 'checked-in' })
     .mockRejectedValueOnce(Object.assign(new Error('That band is already out.'), { status: 409 }))
     .mockResolvedValueOnce(board([{ ...member, status: 'own', link: 'review' }], '3:initial').wristbands);
-  render(<AdminFieldCheckIn request={request} />);
+  renderDesk(request);
   await screen.findByText('No players have checked in today.');
   const camera = () => StaffCardScanner.mock.calls.at(-1)[0];
   await act(async () => camera().onScan({ playerId: member.playerId }));
@@ -100,7 +109,7 @@ test('the party row and roster share the admitted guest ID, even when there is n
       { entryId: 'before', memberId: member.playerId, waiverStatus: 'signed', wristbandPreference: 'rental' },
       { entryId: 'other', memberId: 'another', otherGroup: true, wristbandPreference: 'own' },
     ] } });
-  render(<AdminFieldCheckIn request={request} />);
+  renderDesk(request);
   await screen.findByText('1 checked in');
   fireEvent.change(screen.getByLabelText('Group name or code'), { target: { value: 'Family' } });
   fireEvent.click(byButton('Find group'));
@@ -120,7 +129,7 @@ test('missing inventory leaves intake available, a manual refresh recovers and t
   const request = jest.fn().mockResolvedValueOnce({ ...board([member]), wristbands: null })
     .mockRejectedValueOnce(new Error('Offline'))
     .mockResolvedValueOnce(board([member]).wristbands);
-  const view = render(<AdminFieldCheckIn request={request} />);
+  const view = renderDesk(request);
   await screen.findByText('1 checked in');
   await act(async () => fireEvent.click(byButton('Manage bands')));
   expect(byButton('Search members')).toBeEnabled();
@@ -140,7 +149,7 @@ test('a handoff response from before a roster reset cannot bring the player back
     .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
     .mockResolvedValueOnce(reset)
     .mockResolvedValueOnce(reset.wristbands);
-  render(<AdminFieldCheckIn request={request} />);
+  renderDesk(request);
   fireEvent.click(await screen.findByRole('button', { name: /Skirmesh wristband for Oak/ }));
   fireEvent.click(byButton('Issue rental · Oak'));
   fireEvent.click(byButton('Confirm issue R001'));
@@ -162,12 +171,14 @@ test.each([
   const request = jest.fn().mockResolvedValueOnce(board([]))
     .mockResolvedValueOnce({ date, rosterVersion: 'initial', player: { ...player, side: null } })
     .mockResolvedValueOnce({ ...board([player]), player, outcome: 'checked-in' });
-  render(<AdminFieldCheckIn request={request} />);
+  renderDesk(request);
   await screen.findByText('No players have checked in today.');
   fireEvent.change(screen.getByLabelText('Member name, ID or card link'), { target: { value: member.displayName } });
   fireEvent.click(byButton('Search members'));
   expect(await screen.findByText('Wristband · ' + hint)).toBeVisible();
-  expect(screen.getByLabelText('Open rental form after check-in')).not.toBeChecked();
+  const packageOptions = within(screen.getByRole('group', { name: 'Rental package?' }));
+  expect(packageOptions.getByRole('radio', { name: 'No' })).toBeChecked();
+  expect(packageOptions.getByRole('radio', { name: 'Yes' })).not.toBeChecked();
   fireEvent.click(byButton('Check in as Solid'));
   await screen.findByText('1 checked in');
   const label = 'Skirmesh wristband for Oak · ' + hint + ' · Callsign saved';
