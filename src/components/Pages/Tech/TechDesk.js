@@ -240,6 +240,7 @@ export function TechDesk({ firebase }) {
     const [search, setSearch] = useState('');
     const [filter, setFilter] = useState('open');
     const revision = useRef(0);
+    const invalidatePending = useCallback(() => { revision.current += 1; }, []);
     const mounted = useRef(false);
 
     const refresh = useCallback(async () => {
@@ -275,15 +276,15 @@ export function TechDesk({ firebase }) {
         document.addEventListener('visibilitychange', onVisible);
         return () => {
             mounted.current = false;
-            revision.current++;
+            invalidatePending();
             document.removeEventListener('visibilitychange', onVisible);
         };
-    }, [refresh]);
+    }, [refresh, invalidatePending]);
     async function save(payload) {
         const { order } = await updateTechOrder(firebase, payload);
         if (!order || order.id !== payload.id) throw new Error('Refresh to check whether this update was saved.');
         if (!mounted.current) return;
-        revision.current++;
+        invalidatePending();
         setLoading(false);
         setError('');
         setLastAdded(null);
@@ -299,7 +300,7 @@ export function TechDesk({ firebase }) {
         const { order } = await createExistingTechOrder(firebase, payload);
         if (!order?.id) throw new Error('Could not confirm the save. Try saving this job again.');
         if (!mounted.current) return;
-        revision.current++;
+        invalidatePending();
         setLoading(false);
         setError('');
         setOrders(current => {
