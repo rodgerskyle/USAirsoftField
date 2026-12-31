@@ -137,14 +137,13 @@ beforeEach(() => {
     badgeId,
     page,
     hasMore: badgeId === 'ambassador' && page === 1,
-    standings: badgeId === 'ambassador' ? [{ playerId, earnedCount: page === 1 ? 3 : 2 }] : [],
+    standings: badgeId === 'ambassador' ? [{ playerId, name: user.username, earnedCount: page === 1 ? 3 : 2 }] : [],
   }));
 });
 
 afterEach(() => { global.fetch = originalFetch; });
 
 test('loads only the selected patch standings and keeps the full catalog visible', async () => {
-  getPlayerDisplayNames.mockResolvedValue({ [playerId]: user.username });
   const { container } = renderPage(<VirtualPatches />);
   const tileTitle = name => screen.getByText(name, { selector: '.virtual-patches__tile strong' });
   expect(container.querySelectorAll('.virtual-patches__wall img')).toHaveLength(PATCH_WALL_CATALOG.length);
@@ -832,19 +831,39 @@ test('keeps the existing website team and link without a Companion lookup', asyn
   expect(mockTeamLookup).not.toHaveBeenCalled();
 });
 
-test('uses the public display name in patch standings', async () => {
-  getPlayerDisplayNames.mockResolvedValue({ [playerId]: 'Field Scout' });
+test('one public patch request supplies the chosen alias and registered-name fallback for different players', async () => {
+  getBadgeStandings.mockImplementationOnce(jest.requireActual('../constants/playerBadges').getBadgeStandings);
+  global.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({
+    badgeId: 'ambassador', page: 1, hasMore: false,
+    standings: [
+      { playerId, name: 'Field Scout', earnedCount: 3 },
+      { playerId: 'another-player-42', name: 'Jordan Example', earnedCount: 1 },
+    ],
+  }) });
   renderPage(<VirtualPatches />);
 
-  expect(await screen.findByRole('link', { name: 'Field Scout' }))
-    .toHaveAttribute('href', `/profilelookup/${playerId}`);
+  const table = within(await screen.findByRole('table', { name: 'All-time leaderboard' }));
+  expect(table.getByRole('link', { name: 'Field Scout' })).toHaveAttribute('href', '/profilelookup/' + playerId);
+  expect(table.getByRole('link', { name: 'Jordan Example' })).toHaveAttribute('href', '/profilelookup/another-player-42');
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+  const [url, options] = global.fetch.mock.calls[0];
+  expect(url.href).toBe('https://app.usairsoftfield.com/api/patch-leaderboard?badgeId=ambassador&page=1');
+  expect(options).toMatchObject({ method: 'GET', credentials: 'omit', redirect: 'error' });
+  expect(options.headers.Authorization).toBeUndefined();
+  expect(getPlayerDisplayNames).not.toHaveBeenCalled();
   expect(get).not.toHaveBeenCalled();
 });
 
-test('patch standings never read Firebase names when the alias service fails', async () => {
-  getPlayerDisplayNames.mockRejectedValue(new Error('Offline'));
+test('patch standings use a generic label for missing or unsafe names without looking up private details', async () => {
+  const names = [null, undefined, ' ', 'hidden@example.org', '+1 (530) 555-0145', '530.555.0145'];
+  getBadgeStandings.mockResolvedValueOnce({
+    hasMore: false,
+    standings: names.map((name, index) => ({ playerId: 'test-player-' + index, name, earnedCount: 1 })),
+  });
   renderPage(<VirtualPatches />);
-  expect(await screen.findByRole('link', {name: 'USAW player'})).toHaveAttribute('href', '/profilelookup/' + playerId);
+  const table = within(await screen.findByRole('table', { name: 'All-time leaderboard' }));
+  expect(table.getAllByRole('link', { name: 'USAW player' })).toHaveLength(names.length);
+  expect(getPlayerDisplayNames).not.toHaveBeenCalled();
   expect(get).not.toHaveBeenCalled();
   expect(onValue).not.toHaveBeenCalled();
 });
