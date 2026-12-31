@@ -24,13 +24,13 @@ test.each(['/player-hub', '/group-check-in', '/player-comparison', '/player-mile
   },
 );
 
-test.each(['/privacy', '/terms'])('a signed-in waiver player can read %s', pathname => {
+test.each(['/privacy', '/terms', '/emailoptout', '/emailoptout/fixture-link'])('a signed-in waiver player can read %s', pathname => {
   visit(pathname, { WAIVER: 'WAIVER' });
   expect(screen.getByLabelText('Current page').textContent).toBe(pathname);
 });
 
-test('the shared waiver kiosk retains its restricted route', async () => {
-  visit('/group-check-in', { WAIVER: 'WAIVER', STATIC: 'STATIC' });
+test.each(['/group-check-in', '/emailoptout/fixture-link'])('the shared waiver kiosk stays restricted at %s', async path => {
+  visit(path, { WAIVER: 'WAIVER', STATIC: 'STATIC' });
   expect(await screen.findByLabelText('Current page')).toHaveTextContent('/dashboard/waiverform');
 });
 

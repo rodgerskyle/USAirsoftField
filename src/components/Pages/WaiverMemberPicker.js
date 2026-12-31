@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AsyncTypeahead } from 'react-bootstrap-typeahead';
 import { get } from 'firebase/database';
+import { restrictedProfile } from '../utils/playerPrivacy';
 
 export default function WaiverMemberPicker({ firebase, selected, onChange, disabled }) {
   const [options, setOptions] = useState([]);
@@ -41,7 +42,12 @@ export default function WaiverMemberPicker({ firebase, selected, onChange, disab
       const snapshot = await get(firebase.user(candidate.id));
       const profile = snapshot.val();
       if (!profile?.name?.trim() || profile.accountRemovedAt) throw new Error();
-      if (revision === selection.current) onChange({ id: candidate.id, name: profile.name.trim(), username: profile.username });
+      if (revision !== selection.current) return;
+      if (restrictedProfile(profile)) {
+        setError('This account cannot be linked here. Clear the selection for a guest waiver. A parent or legal guardian must complete it for a child under 13.');
+        return;
+      }
+      onChange({ id: candidate.id, name: profile.name.trim(), username: profile.username });
     } catch {
       if (revision === selection.current) setError('Could not verify this member. Clear the selection and search again.');
     }

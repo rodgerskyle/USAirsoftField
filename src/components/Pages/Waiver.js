@@ -1,3 +1,5 @@
+import { GUARDIAN_CONFIRMATION, NEWSLETTER_LABEL, marketingConsent, participantAge } from './waiverConsent';
+import { canRegister, restrictedProfile } from '../utils/playerPrivacy';
 import { sendDeskReceipt } from './DeskWaiverReceipt';
 import { waiverAge } from '../utils/waiverAge';
 import React, { useContext, useEffect, useRef, useState } from 'react';
@@ -76,11 +78,23 @@ const WaiverForm = (props) => {
         },
         errors: {},
     });
+    const [participantImg, setParticipantImg] = useState(null);
     const [pgImg, setPgImg] = useState(null);
     const participantSigRef = useRef();
     const guardianSigRef = useRef();
-    const [saveButton2, setSaveButton2] = useState(true);
-    const [acceptEmailSubscription, setAcceptEmailSubscription] = useState(true);
+    const [acceptEmailSubscription, setAcceptEmailSubscription] = useState(false);
+    const [guardianManaged, setGuardianManaged] = useState(false);
+    const clearSignatures = () => {
+        participantSigRef.current?.clear?.();
+        guardianSigRef.current?.clear?.();
+        setParticipantImg(null);
+        setPgImg(null);
+    };
+    const clearPermission = () => {
+        clearSignatures();
+        setAcceptEmailSubscription(false);
+        setGuardianManaged(false);
+    };
     const [deskNotice,setDeskNotice] = useState('');
     async function notifyDesk(form) {
         if (!props.deskToken) return;
@@ -93,17 +107,15 @@ const WaiverForm = (props) => {
     }
     const [loading, setLoading] = useState(false);
     const [errorWaiver, setErrorWaiver] = useState(null);
-    const [agecheck, setAgecheck] = useState(true);
-    const [submitted, setSubmitted] = useState(false);
     const [age, setAge] = useState(null);
-    const [participantImg, setParticipantImg] = useState(null);
-    const [emailAdded, setEmailAdded] = useState(false);
     const recaptchaRef = useRef();
-    const [recaptchaToken, setRecaptchaToken] = useState(null);
     const [showSuccessScreen, setShowSuccessScreen] = useState(false);
-    const isMinor = age !== null && parseInt(age) < 18;
+    const isMinor = age !== null && age < 18;
+    const child = isMinor && age < 13;
+    const restrictedMember = Boolean(myProfile && restrictedProfile(account));
 
     const handleSetDob = (value) => {
+        clearPermission();
         setFormState(prev => ({
             ...prev,
             values: { ...prev.values, dob: value },
@@ -162,8 +174,8 @@ const WaiverForm = (props) => {
 
         // Guardian info validation for minors
         if (age < 18) {
-            if (!values.pgname) newErrors.pgname = 'Guardian name is required';
-            if (!values.pgphone) newErrors.pgphone = 'Guardian phone is required';
+            if (!values.pgname.trim()) newErrors.pgname = 'Guardian name is required';
+            if (!values.pgphone.trim()) newErrors.pgphone = 'Guardian phone is required';
             if (!pgImg) newErrors.guardianSignature = 'Guardian signature is required';
         }
 
@@ -216,6 +228,9 @@ const WaiverForm = (props) => {
                     throw new Error('Use the participant name on your member profile, or select “Another participant”.');
                 }
             }
+            const signingAge = participantAge({
+                dob: formState.values.dob, member: uid ? account : null, guardianManaged,
+            });
             recaptchaRef.current?.reset?.();
             const token = await executeRecaptcha('submit_waiver');
             if (!active.current) return;
@@ -234,9 +249,9 @@ const WaiverForm = (props) => {
                     state: formState.values.state,
                     zipcode: formState.values.zipcode,
                     dob: formState.values.dob,
-                    age: age,
-                    acceptEmailSubscription: acceptEmailSubscription,
-                    ...(age < 18 && pgImg ? {
+                    age: signingAge,
+                    acceptEmailSubscription: marketingConsent(formState.values.dob, acceptEmailSubscription),
+                    ...(signingAge < 18 && pgImg ? {
                         guardianName: formState.values.pgname,
                         guardianPhone: formState.values.pgphone,
                         guardianSignature: pgImg
@@ -278,7 +293,6 @@ const WaiverForm = (props) => {
             }
         } catch (error) {
             if (!active.current) return;
-            console.error('Error submitting waiver:', error);
             setErrorWaiver(error.message || 'Failed to submit waiver. Please try again.');
         } finally {
             sending.current = false;
@@ -287,6 +301,11 @@ const WaiverForm = (props) => {
     };
 
     const updateForm = (field, value) => {
+        if (formState.values[field] !== value) {
+            clearSignatures();
+            if (['fname', 'lname', 'email'].includes(field)) setAcceptEmailSubscription(false);
+            if (['fname', 'lname', 'email', 'pgname', 'pgphone'].includes(field)) setGuardianManaged(false);
+        }
         setFormState(prev => ({
             ...prev,
             values: { ...prev.values, [field]: value },
@@ -364,7 +383,7 @@ const WaiverForm = (props) => {
                                     <p>{deskNotice || "Thank you for submitting your waiver. You're now ready to play at US Airsoft Field!"}</p>
                                     {linked && <p>Signed waiver attached to your member profile.</p>}
                                     {acceptEmailSubscription && (
-                                        <p className="mt-2">You've been added to our mailing list and will receive updates about events and promotions.</p>
+                                        <p className="mt-2">You requested email updates about events and promotions.</p>
                                     )}
                                     <div className="mt-4">
                                         {window.opener && new URLSearchParams(window.location.search).get('from') === 'companion-group' && (
@@ -387,7 +406,6 @@ const WaiverForm = (props) => {
                                                 setShowSuccessScreen(false);
                                                 setLinked(false);
                                                 setParticipantChoice(memberId ? { uid: memberId, self: false } : null);
-                                                setSubmitted(false);
                                                 // Reset all form fields to initial state
                                                 setFormState({
                                                     values: {
@@ -406,9 +424,8 @@ const WaiverForm = (props) => {
                                                     errors: {},
                                                 });
                                                 setAge(null);
-                                                setParticipantImg(null);
-                                                setPgImg(null);
-                                                setAcceptEmailSubscription(true);
+                                                clearPermission();
+                                                setDeskNotice('');
                                             }}
                                         >
                                             Submit Another Waiver
@@ -426,20 +443,20 @@ const WaiverForm = (props) => {
                                         <legend>Who is this waiver for?</legend>
                                         <Form.Check type="radio" id="waiver-self" name="waiver-owner"
                                             label={'My member profile · ' + account.name} checked={Boolean(myProfile)}
-                                            onChange={() => setParticipantChoice({ uid: memberId, self: true })} />
+                                            onChange={() => { clearPermission(); setParticipantChoice({ uid: memberId, self: true }); }} />
                                         <Form.Check type="radio" id="waiver-other" name="waiver-owner" label="Another participant"
-                                            checked={!myProfile} onChange={() => setParticipantChoice({ uid: memberId, self: false })} />
+                                            checked={!myProfile} onChange={() => { clearPermission(); setParticipantChoice({ uid: memberId, self: false }); }} />
                                     </fieldset> : !props.onSigned && <p>
                                         Have a membership? <a href={'/login?waiver=member' + (props.partyToken ? '#party/' + props.partyToken : '')}
                                             rel="noreferrer">Sign in to attach this waiver to your profile.</a>
-                                        {selfUid && <Button type="button" variant="link" onClick={() => setParticipantChoice({ self: false })}>
+                                        {selfUid && <Button type="button" variant="link" onClick={() => { clearPermission(); setParticipantChoice({ self: false }); }}>
                                             Continue as another participant
                                         </Button>}
                                     </p>}
                                     <div className="waiver-form-section">
                                         <div className="waiver-section-heading">
                                             <h2 className="waiver-section-title">Participant Information</h2>
-                                            <p className="waiver-section-copy">Enter the player’s contact and address information.</p>
+                                            <p className="waiver-section-copy">For a child under 13, a parent or legal guardian must complete a guest waiver using the adult’s contact details.</p>
                                         </div>
                                         <Row>
                                             <Col md={6}>
@@ -541,6 +558,9 @@ const WaiverForm = (props) => {
                                         </Row>
                                     </div>
 
+                                    {myProfile && (child || restrictedMember) && (
+                                        <p role="alert">Select “Another participant” to complete a guest waiver without attaching a member profile.</p>
+                                    )}
                                     {isMinor && (
                                         <div className="waiver-form-section">
                                             <div className="waiver-section-heading">
@@ -584,7 +604,6 @@ const WaiverForm = (props) => {
                                                         variant="secondary"
                                                         onClick={() => {
                                                             setParticipantImg(null);
-                                                            setSaveButton2(true);
                                                         }}
                                                         className="mt-2"
                                                     >
@@ -643,7 +662,6 @@ const WaiverForm = (props) => {
                                                             variant="secondary"
                                                             onClick={() => {
                                                                 setPgImg(null);
-                                                                setSaveButton2(true);
                                                             }}
                                                             className="mt-2"
                                                         >
@@ -692,16 +710,23 @@ const WaiverForm = (props) => {
                                     <div className="waiver-form-section waiver-submit-section">
                                         <Row className="mt-1">
                                             <Col>
-                                                <FormControlLabel
+                                                {child && !myProfile ? (
+                                                    <Form.Check id="guest-guardian" label={GUARDIAN_CONFIRMATION}
+                                                        checked={guardianManaged} onChange={event => {
+                                                            if (!event.target.checked) clearSignatures();
+                                                            setGuardianManaged(event.target.checked);
+                                                        }} />
+                                                ) : !child && !restrictedMember && <FormControlLabel
                                                     control={
                                                         <Checkbox
+                                                            disabled={!canRegister(formState.values.dob)}
                                                             checked={acceptEmailSubscription}
                                                             onChange={(e) => setAcceptEmailSubscription(e.target.checked)}
                                                             color="primary"
                                                         />
                                                     }
-                                                    label="I would like to receive email updates and newsletters"
-                                                />
+                                                    label={NEWSLETTER_LABEL}
+                                                />}
                                             </Col>
                                         </Row>
 
@@ -709,7 +734,7 @@ const WaiverForm = (props) => {
                                             <Button
                                                 variant="primary"
                                                 type="submit"
-                                                disabled={loading}
+                                                disabled={loading || restrictedMember || (child && (myProfile || !guardianManaged))}
                                                 className="submit-button"
                                             >
                                                 {loading ? (

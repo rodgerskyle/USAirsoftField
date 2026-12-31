@@ -1,100 +1,82 @@
-import React, { Component } from 'react';
-import '../../App.css';
-
-import { Container, Row, Form, Button, Spinner, Col } from 'react-bootstrap/';
-
+import React, { useRef, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { Button, Form } from 'react-bootstrap';
 import { encode } from 'firebase-encode';
-
+import { Helmet } from 'react-helmet-async';
 import { withFirebase } from '../Firebase';
 
+function UnsubscribeForm({ firebase, secret }) {
+  const [email, setEmail] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [reply, setReply] = useState('');
+  const [error, setError] = useState(false);
+  const pending = useRef(false);
 
-
-import { Helmet } from 'react-helmet-async';
-
-import logo from '../../assets/usairsoft-small-logo.png';
-
-class emailOptOut extends Component {
-    constructor(props) {
-        super(props);
-
-        this.state = {
-            value: "",
-            status: null,
-            error: null,
-        };
-        this.handleChange = this.handleChange.bind(this);
+  async function unsubscribe(event) {
+    event.preventDefault();
+    const address = email.trim().toLowerCase();
+    if (pending.current || !address || !event.currentTarget.checkValidity()) return;
+    pending.current = true;
+    setSaving(true);
+    setError(false);
+    setReply('');
+    try {
+      const { data } = await firebase.emailOptMenu()({
+        secret, email: encode(address), choice: 'out',
+      });
+      // Display the service's response. A resolved call alone does not confirm removal.
+      if (data?.success === false || data?.error || typeof data?.status !== 'string' || !data.status.trim()) {
+        throw new Error('Unconfirmed request');
+      }
+      setReply(data.status.trim());
+    } catch {
+      setError(true);
+    } finally {
+      pending.current = false;
+      setSaving(false);
     }
-      
-    handleChange(event) {
-        this.setState({ value: event.target.value });
-    }
+  }
 
-    updateUser = (event) => {
-        event.preventDefault()
-        const optmenu = this.props.firebase.emailOptMenu();
-        optmenu({secret: this.props.match.params.secret, email: encode(this.state.value.toLowerCase()), choice: "out"}).then((result) => {
-            if (result) this.setState({status: result.data.status, error: null, loading: false})
-        }).catch(error => {
-            this.setState({error: 'failed-condition: Email does not match the token or it is an improper token.', loading: false, status: null, })
-        })
-    }
-
-    render() {
-        return (
-            <div className="background-static-all">
-                <Helmet>
-                    <title>US Airsoft Field: Email Opt Out</title>
-                </Helmet>
-                <Container className="container-emailoptout">
-                    <div className="admin-row-emailoptout">
-                        <Row className="header-rp">
-                            <img src={logo} alt="US Airsoft logo"/>
-                        </Row>
-                        <Row className="row-nomargin justify-content-row">
-                            <Col md={4}>
-                                <Form id="formBox">
-                                    <Form.Group controlId="usernameBox">
-                                    <Form.Label>Enter your email:</Form.Label>
-                                    <Form.Control onChange={this.handleChange}
-                                        value={this.state.value}
-                                        placeholder="email" />
-                                    </Form.Group>
-                                </Form>
-                            </Col>
-                        </Row>
-                        <Row className="row-nomargin justify-content-row">
-                            <Col md={4} className="justify-content-flex-end-col">
-                                <Button type="button" id="register" variant="success" 
-                                disabled={this.state.value === ""} onClick={(e) => {
-                                    this.setState({loading: true, error: null, status: null}, function() {
-                                        this.updateUser(e);
-                                    })
-                                }}>
-                                    Submit
-                                </Button>
-                            </Col>
-                        </Row>
-                        <Row className="row-nomargin justify-content-row">
-                            {this.state.loading ? <Spinner animation="border" /> : null}
-                            {this.state.status ? <p className="status-oo-admin">{this.state.status}</p> : null}
-                            {this.state.error ? <p className="error-oo-admin">{this.state.error}</p> : null}
-                        </Row>
-                        <Row className="row-nomargin justify-content-row row-margin15-top">
-                            <Col md={4}>
-                                <p>By clicking submit, you are opting out of all future emails from US Airsoft.</p>
-                                <p>We understand your inbox gets lots of emails and hope we weren't too much of a hassle.</p>
-                                <p>We hope you will reconsider, thank you and have a great day!</p>
-                            </Col>
-                        </Row>
-                    </div>
-                </Container>
-            </div>
-        );
-    }
+  return (
+    <Form onSubmit={unsubscribe} aria-busy={saving} aria-label="Unsubscribe from field emails">
+      <Form.Group controlId="unsubscribe-email" className="mb-3">
+        <Form.Label>Email address that received the newsletter</Form.Label>
+        <Form.Control type="email" required autoComplete="email" value={email} disabled={saving}
+          onChange={event => { setEmail(event.target.value); setReply(''); setError(false); }} />
+      </Form.Group>
+      <Button type="submit" disabled={saving || !email.trim()}>
+        {saving ? 'Sending…' : 'Unsubscribe'}
+      </Button>
+      {reply && <p className="mt-3" role="status">{reply}</p>}
+      {error && <p className="mt-3" role="alert">
+        We couldn’t confirm your request. Check your address and try the link in your latest newsletter.
+      </p>}
+    </Form>
+  );
 }
 
-export default withFirebase(emailOptOut);
+function EmailOptOut({ firebase }) {
+  const { secret } = useParams();
+  return (
+    <main className="public-page-shell">
+      <Helmet>
+        <title>Unsubscribe | US Airsoft</title>
+        <meta name="referrer" content="no-referrer" />
+        <meta name="robots" content="noindex, nofollow" />
+      </Helmet>
+      <section className="public-section mx-auto" style={{ maxWidth: '38rem' }}>
+        <div className="public-section-heading">
+          <p className="public-section-kicker">US Airsoft newsletter</p>
+          <h1 className="public-section-title">Unsubscribe</h1>
+          <p className="public-section-copy">Stop receiving field news and promotions.</p>
+        </div>
+        {secret?.trim()
+          ? <UnsubscribeForm key={secret} secret={secret} firebase={firebase} />
+          : <p role="alert">This link is incomplete. Open the unsubscribe link in your latest newsletter.</p>}
+        <p className="mt-4 mb-0">Need help? <Link to="/contact">Contact the field</Link> or call <a href="tel:5303651000">(530) 365-1000</a>.</p>
+      </section>
+    </main>
+  );
+}
 
-// export default composeHooks(
-//     withFirebase,
-//     )(emailOptOut)
+export default withFirebase(EmailOptOut);

@@ -1,4 +1,5 @@
 import React from 'react';
+import { encode } from 'firebase-encode';
 import { webcrypto } from 'crypto';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { onValue } from 'firebase/database';
@@ -148,4 +149,83 @@ test('the authenticated Tech Work route opens the admin tools and loads the work
     window.history.replaceState(null, '', '/');
     localStorage.removeItem('authUser');
   }
+});
+
+describe('Newsletter links', () => {
+  function openLink(path, menu) {
+    window.history.replaceState(null, '', path);
+    const firebase = { auth: { currentUser: null }, onAuthUserListener: () => () => {}, emailOptMenu: () => menu };
+    render(<FirebaseContext.Provider value={firebase}><HelmetProvider><App /></HelmetProvider></FirebaseContext.Provider>);
+  }
+
+  afterEach(() => window.history.replaceState(null, '', '/'));
+
+  test('a newsletter link opens a working public form without enrolling or unsubscribing on page load', async () => {
+    let finish;
+    const menu = jest.fn(() => new Promise(resolve => { finish = resolve; }));
+    openLink('/emailoptout/Example-Token_9?source=newsletter', menu);
+    expect(screen.getByRole('heading', { name: 'Unsubscribe' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Subscribe' })).toBeNull();
+    const form = screen.getByRole('form', { name: 'Unsubscribe from field emails' });
+    const button = within(form).getByRole('button', { name: 'Unsubscribe' });
+    expect(button).toBeDisabled();
+    const address = within(form).getByLabelText(/address that received/);
+    fireEvent.change(address, { target: { value: 'invalid' } });
+    fireEvent.submit(form);
+    expect(menu).not.toHaveBeenCalled();
+    fireEvent.change(address, { target: { value: 'Player+News@Example.test' } });
+    fireEvent.click(button);
+    expect(button).toBeDisabled();
+    fireEvent.submit(form);
+    expect(menu).toHaveBeenCalledTimes(1);
+    expect(menu).toHaveBeenCalledWith({
+      secret: 'Example-Token_9', email: encode('player+news@example.test'), choice: 'out',
+    });
+    finish({ data: { status: 'Address removed' } });
+    expect(await within(form).findByRole('status')).toHaveTextContent('Address removed');
+  });
+
+  test.each([null, { status: '' }, { success: false, status: 'Unexpected reply' }])(
+    'does not claim a successful unsubscribe for an unconfirmed response %j', async data => {
+      const menu = jest.fn().mockResolvedValue({ data });
+      openLink('/emailoptout/example-link', menu);
+      const form = screen.getByRole('form', { name: 'Unsubscribe from field emails' });
+      fireEvent.change(within(form).getByLabelText(/address that received/), { target: { value: 'guest@example.test' } });
+      fireEvent.submit(form);
+      expect(await within(form).findByRole('alert')).toHaveTextContent(/couldn’t confirm/);
+      expect(within(form).queryByRole('status')).toBeNull();
+    },
+  );
+
+  test('a rejected request keeps the form available for a manual retry', async () => {
+    const menu = jest.fn().mockRejectedValueOnce(new Error('internal error')).mockResolvedValueOnce({ data: { status: 'Removed' } });
+    openLink('/EmailOptOut/example-link/', menu);
+    const form = screen.getByRole('form', { name: 'Unsubscribe from field emails' });
+    fireEvent.change(within(form).getByLabelText(/address that received/), { target: { value: 'guest@example.test' } });
+    fireEvent.submit(form);
+    expect(await within(form).findByRole('alert')).toHaveTextContent(/couldn’t confirm/);
+    expect(screen.queryByText(/internal error/)).toBeNull();
+    expect(menu).toHaveBeenCalledTimes(1);
+    fireEvent.submit(form);
+    expect(await within(form).findByRole('status')).toHaveTextContent('Removed');
+    expect(within(form).queryByRole('alert')).toBeNull();
+  });
+
+  test('an incomplete link shows help without calling Firebase', () => {
+    const menu = jest.fn();
+    openLink('/emailoptout/', menu);
+    expect(screen.getByText(/link is incomplete/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Unsubscribe' })).toBeNull();
+    expect(menu).not.toHaveBeenCalled();
+  });
+
+  test('the public footer on other pages still supports a deliberate opt-in', async () => {
+    const menu = jest.fn().mockResolvedValue({ data: { status: 'Subscription received' } });
+    openLink('/terms', menu);
+    fireEvent.change(screen.getByLabelText('Subscribe to our mailing list'), { target: { value: 'Player@Example.test' } });
+    expect(menu).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Subscribe' }));
+    expect(await screen.findByText('Subscription received')).toBeVisible();
+    expect(menu).toHaveBeenCalledWith({ secret: null, email: encode('player@example.test'), choice: 'in' });
+  });
 });
