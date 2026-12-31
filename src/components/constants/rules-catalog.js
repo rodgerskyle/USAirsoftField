@@ -52,7 +52,7 @@ export const RULE_CARDS = [
   ]),
   rule("facility", "sign-the-field-waiver", "Sign the field waiver", [
     item("Release of Liability -", [
-      item("The US Airsoft World, Inc. Form - Release of Liability, waiver of Claims, Express Assumption of Risk and Indemnity Agreement, must be signed prior to play.")
+      item("The US Airsoft, Inc. Form - Release of Liability, waiver of Claims, Express Assumption of Risk and Indemnity Agreement, must be signed prior to play.")
     ])
   ]),
   rule("facility", "wear-face-protection-in-the-arena", "Wear face protection in the arena", [
@@ -291,7 +291,7 @@ export const RULE_CARDS = [
     ])
   ]),
   rule("equipment", "transport-cases-for-airsoft-replicas", "Transport cases for airsoft replicas", [
-    item("All airsoft guns must be transferred and brought into the facility “US Airsoft World, Inc.” in the box it was purchased with, a soft or hard case.")
+    item("All airsoft guns must be transferred and brought into the facility “US Airsoft, Inc.” in the box it was purchased with, a soft or hard case.")
   ]),
   rule("equipment", "replica-safety-outside-the-arena", "Replica safety outside the arena", [
     item("All airsoft guns must have the selector switch on safe, gun empty of BBs, gun cleared, magazine removed, finger off the trigger, and barrel sock on when outside the arena play area.")
