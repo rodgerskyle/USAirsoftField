@@ -14,13 +14,13 @@ const withAuthentication = Component => {
         }
 
         componentDidMount() {
+            // Purge older cached profiles. Firebase is the source of session state.
+            try { localStorage.removeItem('authUser'); } catch { /* Storage may be disabled. */ }
             this.listener = this.props.firebase.onAuthUserListener(
                 authUser => {
-                    localStorage.setItem('authUser', JSON.stringify(authUser));
                     this.setState({ authUser });
                 },
                 () => {
-                    localStorage.removeItem('authUser');
                     this.setState({ authUser: null });
                 },
             );
