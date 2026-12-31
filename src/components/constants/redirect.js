@@ -44,6 +44,7 @@ const Redirect = ({ firebase }) => {
                 || matchPath('/player-comparison', pathname)
                 || matchPath('/player-milestones/:id', pathname)
                 || matchPath('/privacy', pathname)
+                || matchPath('/emailoptout/:secret?', pathname)
                 || matchPath('/terms', pathname)
                 || matchPath('/group-check-in', pathname)
                 || matchPath('/information/rules/*', pathname);
