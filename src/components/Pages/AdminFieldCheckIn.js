@@ -70,6 +70,7 @@ function putResult(board, data) {
   const current = !fullRoster && sameDay && rosterVersion === board?.rosterVersion ? board : null;
   return { date, counts, balance, classifications, rosterVersion, fullRoster, players: data.players ?? previousPlayers,
     swapVersion: fullRoster ? data.swapVersion : null, swapLocked: data.swapLocked === true,
+    undoSwap: fullRoster ? data.undoSwap : null,
     wristbands: data.wristbands,
     playingCounts: data.playingCounts || current?.playingCounts,
     playingBalance: data.playingBalance || current?.playingBalance,
@@ -109,7 +110,7 @@ function SwapChange({ before, after }) {
   return <td>{countFormat.format(before)} → <strong>{countFormat.format(after)}</strong></td>;
 }
 
-function SwapAction({ camo, solid, disabled, onSwap }) {
+function SwapAction({ camo, solid, disabled, onSwap, undoId }) {
   const dialog = useRef(null);
   const [reviewing, setReviewing] = useState(false);
   useEffect(() => {
@@ -123,12 +124,13 @@ function SwapAction({ camo, solid, disabled, onSwap }) {
   return <>
     <button type="button" className="btn btn-outline-primary admin-checkin__swap-action"
       disabled={disabled || reviewing} aria-haspopup="dialog"
-      aria-label={`Swap players · ${camo.displayName} and ${solid.displayName}`} onClick={() => setReviewing(true)}>
-      Swap players
+      aria-label={undoId ? undefined : `Swap players · ${camo.displayName} and ${solid.displayName}`}
+      aria-describedby={undoId ? 'swap-undo-pair' : undefined} onClick={() => setReviewing(true)}>
+      {undoId ? 'Undo swap' : 'Swap players'}
     </button>
     {reviewing && !disabled && <dialog ref={dialog} className="admin-checkin__swap-review"
       aria-labelledby="swap-review-heading" aria-describedby="swap-review-moves" onCancel={() => setReviewing(false)}>
-      <h3 id="swap-review-heading">Swap both players?</h3>
+      <h3 id="swap-review-heading">{undoId ? 'Undo the last swap?' : 'Swap both players?'}</h3>
       <div id="swap-review-moves">
         <strong>{camo.displayName}</strong> · Camo → Solid<br />
         <strong>{solid.displayName}</strong> · Solid → Camo
@@ -137,26 +139,54 @@ function SwapAction({ camo, solid, disabled, onSwap }) {
         <button type="button" className="btn btn-outline-secondary" onClick={() => setReviewing(false)}>Cancel</button>
         <button type="button" className="btn btn-primary" onClick={() => {
           setReviewing(false);
-          onSwap(camo, solid);
-        }}>Confirm swap</button>
+          onSwap(camo, solid, undoId);
+        }}>{undoId ? 'Confirm undo' : 'Confirm swap'}</button>
       </div>
     </dialog>}
   </>;
 }
 
-function SuggestedSwaps({ board, updating, onSwap, notice }) {
+function UndoSwap({ board, updating, onSwap }) {
+  if (!board?.fullRoster || !board.date || !board.rosterVersion || !board.undoSwap) return null;
+  const { id, camoId, solidId } = board.undoSwap;
+  if (![id, camoId, solidId].every(value => typeof value === 'string' && value.trim()) || camoId === solidId) return null;
+
+  // The saved pair identifies original teams. Review both moves from their current teams.
+  const pair = board.players.filter(player => player.playerId === solidId || player.playerId === camoId);
+  const camo = pair.find(player => player.playerId === solidId);
+  const solid = pair.find(player => player.playerId === camoId);
+  if (pair.length !== 2 || camo?.side !== 'camo' || solid?.side !== 'solid' ||
+      board.players.some(player => player.buddyId === camoId || player.buddyId === solidId) ||
+      pair.some(player => typeof player.displayName !== 'string' || !player.displayName.trim() ||
+        !Number.isSafeInteger(player.revision) || player.revision < 1 ||
+        player.sittingOut || player.grouped || player.groupEntryId || player.buddyId)) return null;
+
+  const disabled = updating || board.swapLocked;
+  const reviewKey = JSON.stringify([board.date, board.rosterVersion, id, disabled,
+    camoId, solidId, camo.revision, solid.revision, camo.displayName, solid.displayName]);
+  return (
+    <div className="admin-checkin__undo">
+      <div id="swap-undo-pair">
+        <strong>Last swap</strong>
+        <div>Undo returns {solid.displayName} to Camo and {camo.displayName} to Solid.</div>
+        {board.swapLocked && <span>Undo is available between rounds.</span>}
+      </div>
+      <SwapAction key={reviewKey} camo={camo} solid={solid} undoId={id} onSwap={onSwap} disabled={disabled} />
+    </div>
+  );
+}
+
+function SuggestedSwaps({ board, updating, onSwap }) {
   const [open, setOpen] = useState(false);
   const preview = useMemo(() => open && !updating && board?.fullRoster ? suggestTeamSwaps(board) : null,
     [open, updating, board]);
 
   const enabled = Boolean(board?.date && board.rosterVersion && board.swapVersion && !board.swapLocked);
-  const showNotice = notice && notice.date === board?.date && (!notice.swapVersion || notice.swapVersion === board.swapVersion);
 
   return (
     <details className="admin-checkin__explanation admin-checkin__swaps" onToggle={event => setOpen(event.currentTarget.open)}>
       <summary>Suggested swaps</summary>
       {open && <>
-        {showNotice && <p role={notice.error ? 'alert' : 'status'} className={notice.error ? 'alert alert-danger' : 'admin-checkin__status'}>{notice.message}</p>}
         <p>Only active players without a group or Battle Buddy are eligible. Each swap keeps team sizes the same.</p>
         {preview?.status === 'ready' ? <>
           {enabled ? <p><strong>Choose just one pair.</strong> Review both moves before confirming. The roster and suggestions update together.</p>
@@ -195,6 +225,9 @@ function SuggestedSwaps({ board, updating, onSwap, notice }) {
 }
 
 function TeamTalent({ board, updating, rosterError, onSwap, swapNotice }) {
+  const showNotice = swapNotice && swapNotice.date === board?.date &&
+    (!swapNotice.swapVersion || swapNotice.swapVersion === board.swapVersion) &&
+    (swapNotice.swapId === undefined || swapNotice.swapId === (board.undoSwap?.id ?? null));
   const counts = board?.playingCounts || board?.counts;
   const balance = board?.playingBalance ?? board?.balance;
   const tiers = board?.playingClassifications || board?.classifications;
@@ -240,7 +273,10 @@ function TeamTalent({ board, updating, rosterError, onSwap, swapNotice }) {
           );
         })}
       </div>
-      <SuggestedSwaps board={rosterError ? null : board} updating={updating} onSwap={onSwap} notice={swapNotice} />
+      {showNotice && <p role={swapNotice.error ? 'alert' : 'status'}
+        className={swapNotice.error ? 'alert alert-danger' : 'admin-checkin__status'}>{swapNotice.message}</p>}
+      {!rosterError && <UndoSwap board={board} updating={updating} onSwap={onSwap} />}
+      <SuggestedSwaps board={rosterError ? null : board} updating={updating} onSwap={onSwap} />
       <details className="admin-checkin__explanation">
         <summary>How team balance works</summary>
         <p>
@@ -586,7 +622,7 @@ export default function AdminFieldCheckIn({ request }) {
     } else if (selected?.rosterVersion && board?.rosterVersion && selected.rosterVersion !== board.rosterVersion) {
       setSelected(null);
       setStatus('The roster changed. Look up the player again.');
-    } else if (selected?.player.side && board?.fullRoster && board.swapVersion &&
+    } else if (selected?.player.side && board?.fullRoster && (board.swapVersion || board.undoSwap !== undefined) &&
         !board.players.some(row => row.playerId === selected.player.playerId && row.side === selected.player.side)) {
       // Another desk may have swapped this player without resetting the field day.
       setSelected(null);
@@ -964,30 +1000,35 @@ export default function AdminFieldCheckIn({ request }) {
     });
   }
 
-  async function swapPlayers(camo, solid) {
-    if (operation.current || checkInLocked || roundTarget || !board?.fullRoster || board.swapLocked || !board.swapVersion) return;
+  async function swapPlayers(camo, solid, undoId) {
+    if (operation.current || checkInLocked || roundTarget || !board?.fullRoster || board.swapLocked) return;
     const { date, rosterVersion, swapVersion } = board;
+    if (undoId ? board.undoSwap?.id !== undoId : !swapVersion) return;
+    const body = undoId ? { action: 'undoSwap', date, rosterVersion, swapId: undoId, confirmed: true } : {
+      action: 'swapPlayers', date, rosterVersion, swapVersion, confirmed: true,
+      camoId: camo.playerId, camoRevision: camo.revision, solidId: solid.playerId, solidRevision: solid.revision,
+    };
+    const unverified = `Could not verify the ${undoId ? 'undo' : 'swap'}. Check the current teams before trying again.`;
     let needsRefresh = false;
     await run(async signal => {
-      setSwapNotice({ date, message: 'Swapping both players…' });
+      setSwapNotice({ date, message: undoId ? 'Restoring both players…' : 'Swapping both players…' });
       const affected = player => player && [camo.playerId, solid.playerId].includes(player.playerId);
       if (affected(selected?.player) || affected(rapidPlayer?.player)) resetLookup();
       setMatches([]);
       try {
-        const data = await request(path, { method: 'POST', signal, body: {
-          action: 'swapPlayers', date, rosterVersion, swapVersion, confirmed: true,
-          camoId: camo.playerId, camoRevision: camo.revision, solidId: solid.playerId, solidRevision: solid.revision,
-        } });
+        const data = await request(path, { method: 'POST', signal, body });
         if (signal.aborted) return;
-        if (data?.outcome !== 'swapped' || !data.counts || !Array.isArray(data.players) ||
+        if (data?.outcome !== (undoId ? 'swapUndone' : 'swapped') || data.date !== date || data.rosterVersion !== rosterVersion ||
+            !Array.isArray(data.players) || data.players.length !== data.counts?.total || (undoId && data.undoSwap !== null) ||
             !data.players.some(row => row.playerId === camo.playerId && row.side === 'solid') ||
             !data.players.some(row => row.playerId === solid.playerId && row.side === 'camo')) {
-          throw new Error('Could not verify the swap. Check the current teams before trying again.');
+          throw new Error(unverified);
         }
         setBoard(current => putResult(current, data));
         setCheckInRevision(value => value + 1);
-        setSwapNotice({ date, swapVersion: data.swapVersion,
-          message: `${camo.displayName} moved to Solid. ${solid.displayName} moved to Camo.` });
+        setSwapNotice({ date, swapVersion: data.swapVersion, swapId: data.undoSwap?.id ?? null,
+          message: undoId ? `Swap undone. ${solid.displayName} returned to Camo. ${camo.displayName} returned to Solid.`
+            : `${camo.displayName} moved to Solid. ${solid.displayName} moved to Camo.` });
       } catch (failure) {
         if (signal.aborted) return;
         const current = failure.data;
@@ -998,7 +1039,7 @@ export default function AdminFieldCheckIn({ request }) {
           needsRefresh = true;
         }
         setSwapNotice({ date: current?.date ?? date, error: true,
-          message: failure.message || 'Could not verify the swap. Check the current teams before trying again.' });
+          message: failure.message || unverified });
       }
     });
     if (needsRefresh) void refreshRoster();

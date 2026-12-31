@@ -1135,6 +1135,7 @@ test('swap guidance distinguishes an empty field, a partial roster and balanced 
 
 const swapped = {
   ...swapBoard, swapVersion: 'swap-two', outcome: 'swapped',
+  undoSwap: { id: 'last-swap', camoId: 'FalconMember', solidId: 'BearMember' },
   balance: { camo: { strength: 520, objectivePlayers: 3 }, solid: { strength: 370, objectivePlayers: 1 } },
   playingBalance: { camo: { strength: 370, objectivePlayers: 2 }, solid: { strength: 370, objectivePlayers: 1 } },
   players: swapBoard.players.map(player => {
@@ -1203,6 +1204,7 @@ test('one confirmed swap updates both roster rows, the totals and suggestions an
   expect(screen.getByLabelText('Solid Objective Players playing this round')).toHaveTextContent('Objective Players 1');
   expect(screen.getByText(/already even or within one/)).toBeVisible();
   expect(screen.queryByRole('button', { name: /Swap players/ })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Undo swap' })).toBeEnabled();
   expect(screen.getByRole('button', {name:'Refresh'})).toBeEnabled();
   expect(roster.getByRole('button', {name:/^Bear/})).toBeEnabled();
 });
@@ -1273,4 +1275,124 @@ test('an incomplete swap response requires a roster refresh before either move i
   expect(request.mock.calls.map(([,options]) => options.body?.action)).toEqual([undefined, 'swapPlayers', undefined]);
   expect(screen.queryByText('Falcon moved to Solid. Bear moved to Camo.')).toBeNull();
   expect(await screen.findByText(/Could not verify the swap/)).toBeVisible();
+});
+
+const restored = {
+  ...swapBoard, swapVersion: 'swap-three', undoSwap: null, outcome: 'swapUndone',
+  players: swapBoard.players.map(player => ['Falcon', 'Bear'].includes(player.displayName)
+    ? { ...player, revision: player.revision + 2 } : player),
+};
+
+test('undo from another desk clears a stale player selection even without fresh objective stats', async () => {
+  const request = jest.fn().mockResolvedValueOnce(swapped).mockResolvedValueOnce({ ...swapped, player: swapped.players[0] })
+    .mockResolvedValueOnce({ ...restored, swapVersion: null });
+  render(<AdminFieldCheckIn request={request} />);
+  await screen.findByRole('button', { name: 'Undo swap' });
+  const roster = within(screen.getByRole('list', { name: 'Checked-in players' }));
+  fireEvent.click(roster.getByRole('button', { name: /^Falcon/ }));
+  await screen.findByRole('heading', { name: 'Falcon' });
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  expect(await screen.findByText('This player’s assignment changed. Select them again from the roster.')).toBeVisible();
+  expect(screen.queryByRole('heading', { name: 'Falcon' })).toBeNull();
+  expect(roster.getByRole('button', { name: /^Falcon/ })).toHaveTextContent('Camo');
+});
+
+test('undo is visible with suggestions closed, reviews both return moves and can be cancelled', async () => {
+  const request = jest.fn().mockResolvedValueOnce({ ...swapped, swapVersion: null });
+  render(<AdminFieldCheckIn request={request} />);
+  const button = await screen.findByRole('button', { name: 'Undo swap' });
+  expect(button).toBeVisible();
+  expect(screen.getByText('Undo returns Falcon to Camo and Bear to Solid.')).toBeVisible();
+  expect(screen.getByText('Suggested swaps').closest('details')).not.toHaveAttribute('open');
+  fireEvent.click(button);
+  const review = screen.getByRole('dialog', { name: 'Undo the last swap?' });
+  expect(review).toHaveTextContent('Falcon · Solid → Camo');
+  expect(review).toHaveTextContent('Bear · Camo → Solid');
+  fireEvent.click(within(review).getByRole('button', { name: 'Cancel' }));
+  expect(review).not.toBeInTheDocument();
+  expect(button).toBeEnabled();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+test('confirm undo submits only the saved swap once, restores both teams and updates totals and recommendations', async () => {
+  let finish;
+  const request = jest.fn().mockResolvedValueOnce({ ...swapped, swapVersion: null })
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  render(<AdminFieldCheckIn request={request} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Undo swap' }));
+  const confirm = screen.getByRole('button', { name: 'Confirm undo' });
+  fireEvent.click(confirm);
+  fireEvent.click(confirm);
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(request.mock.calls[1][0]).toBe('/api/game-day-check-in');
+  expect(request.mock.calls[1][1].method).toBe('POST');
+  expect(request.mock.calls[1][1].body).toEqual({
+    action: 'undoSwap', date, rosterVersion: 'swap-day', swapId: 'last-swap', confirmed: true,
+  });
+  const roster = within(screen.getByRole('list', { name: 'Checked-in players' }));
+  expect(roster.getByRole('button', { name: /^Falcon/ })).toHaveTextContent('Solid');
+  expect(screen.getByRole('button', { name: 'Undo swap' })).toBeDisabled();
+  await act(async () => { finish(restored); });
+  expect(screen.getByText('Swap undone. Falcon returned to Camo. Bear returned to Solid.')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Undo swap' })).toBeNull();
+  expect(roster.getByRole('button', { name: /^Falcon/ })).toHaveTextContent('Camo');
+  expect(roster.getByRole('button', { name: /^Bear/ })).toHaveTextContent('Solid');
+  expect(screen.getByLabelText('Camo Objective Players playing this round')).toHaveTextContent('Objective Players 3');
+  expect(screen.getByLabelText('Solid Objective Players playing this round')).toHaveTextContent('Objective Players 0');
+  fireEvent.click(screen.getByText('Suggested swaps'));
+  expect(await screen.findByRole('button', { name: 'Swap players · Falcon and Bear' })).toBeEnabled();
+});
+
+test('a changed or locked swap cancels the open undo', async () => {
+  const request = jest.fn().mockResolvedValueOnce(swapped)
+    .mockResolvedValueOnce({ ...swapped, undoSwap: { ...swapped.undoSwap, id: 'newer' } })
+    .mockResolvedValueOnce({ ...swapped, swapLocked: true });
+  render(<AdminFieldCheckIn request={request} />);
+  const refresh = () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Undo swap' }));
+  refresh();
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  fireEvent.click(screen.getByRole('button', { name: 'Undo swap' }));
+  refresh();
+  expect(await screen.findByText('Undo is available between rounds.')).toBeVisible();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Undo swap' })).toBeDisabled();
+  expect(request.mock.calls.every(([, options]) => !options.body)).toBe(true);
+});
+
+test.each([
+  ['wrong teams', swapBoard.players],
+  ['an incomplete roster', swapped.players.slice(0, -1)],
+  ['an invalid revision', swapped.players.map(row => row.displayName === 'Bear' ? { ...row, revision: -1 } : row)],
+  ['an incoming Battle Buddy', swapped.players.map(row => row.displayName === 'Fox' ? { ...row, buddyId: 'FalconMember' } : row)],
+])('undo is hidden for %s', async (_, players) => {
+  const request = jest.fn().mockResolvedValueOnce({ ...swapped, players });
+  render(<AdminFieldCheckIn request={request} />);
+  await screen.findByText('7 checked in');
+  expect(screen.queryByRole('button', { name: 'Undo swap' })).toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+test('undo conflict replaces stale assignments without retrying or opening suggestions', async () => {
+  const conflict = Object.assign(new Error('Another desk undid that swap.'), { status: 409, data: restored });
+  const request = jest.fn().mockResolvedValueOnce(swapped).mockRejectedValueOnce(conflict);
+  render(<AdminFieldCheckIn request={request} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Undo swap' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm undo' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Another desk undid that swap.');
+  expect(screen.queryByRole('button', { name: 'Undo swap' })).toBeNull();
+  expect(screen.getByLabelText('Camo Objective Players playing this round')).toHaveTextContent('Objective Players 3');
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+test('an unverified undo refreshes the roster without repeating the operation or reporting success', async () => {
+  const request = jest.fn().mockResolvedValueOnce(swapped)
+    .mockResolvedValueOnce({ ...restored, players: swapped.players }).mockResolvedValueOnce(swapped);
+  render(<AdminFieldCheckIn request={request} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Undo swap' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm undo' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(/Could not verify the undo/);
+  expect(await screen.findByRole('button', { name: 'Undo swap' })).toBeEnabled();
+  expect(request.mock.calls.map(([, options]) => options.body?.action)).toEqual([undefined, 'undoSwap', undefined]);
+  expect(screen.queryByText(/Swap undone/)).toBeNull();
 });

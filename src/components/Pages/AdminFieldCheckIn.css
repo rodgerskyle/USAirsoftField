@@ -129,6 +129,20 @@
 .admin-checkin__swaps th:first-child { text-align: left; }
 .admin-checkin__swaps th[scope="col"] { vertical-align: bottom; line-height: 1.25; }
 .admin-checkin__swap-action { width: 100%; margin-top: .8rem; }
+.admin-checkin__undo {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .75rem;
+  margin-top: .75rem;
+  padding: .75rem;
+  border: 1px solid var(--usaw-line, #ccd6e1);
+  border-radius: .6rem;
+  background: var(--usaw-surface, #fff);
+  overflow-wrap: anywhere;
+}
+.admin-checkin__undo > div { flex: 1 1 18rem; }
+.admin-checkin__undo .admin-checkin__swap-action { width: auto; margin: 0; }
 .admin-checkin__swap-review {
   width: min(25rem, calc(100% - 2rem));
   border: 1px solid var(--usaw-line, #ccd6e1);
