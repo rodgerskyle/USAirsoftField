@@ -758,6 +758,37 @@ test.each([undefined, 'private@example.org'])('public profile refuses private fi
   expect(screen.queryByText('Unaffiliated')).toBeNull();
 });
 
+test('public profiles show both public team links without reading team or account records', async () => {
+  mockStandings.mockResolvedValueOnce(standingsResponse([
+    { id: playerId, name: 'Sky Hawk', team: 'Private team', rank: 1, points: 22 },
+  ]));
+  mockTeamLookup.mockResolvedValueOnce({ ok: true, json: async () => ({
+    team: { ...companionTeam, hasLogo: true }, fieldTeam: { id: 'red fox', name: 'Red Fox' },
+  }) });
+  renderPage(<Routes><Route path="/profilelookup/:id" element={<ProfileLookup />} /></Routes>,
+    { path: '/profilelookup/' + playerId });
+  expect(await screen.findByRole('link', { name: /Red Fox/ })).toHaveAttribute('href', '/teams/red%20fox');
+  expect(screen.getByRole('link', { name: /Rebels/ })).toHaveAttribute('href', '/teams/' + companionTeam.id + '?source=companion');
+  expect(screen.queryByText('Private team')).toBeNull();
+  expect(mockTeamLookup).toHaveBeenCalledWith('https://app.usairsoftfield.com/api/player-team?id=' + playerId,
+    expect.objectContaining({ credentials: 'omit', redirect: 'error', headers: { Accept: 'application/json' } }));
+  expect(onValue).not.toHaveBeenCalled();
+  expect(getDownloadURL).not.toHaveBeenCalled();
+});
+
+test('a failed team request leaves the public profile intact and a missing profile skips the request', async () => {
+  mockStandings.mockResolvedValueOnce(standingsResponse([{ id: playerId, name: 'Sky Hawk', rank: 1, points: 22 }]));
+  mockTeamLookup.mockRejectedValueOnce(new Error('offline'));
+  renderPage(<><Link to="/profilelookup/missing-player">Next</Link>
+    <Routes><Route path="/profilelookup/:id" element={<ProfileLookup />} /></Routes></>, { path: '/profilelookup/' + playerId });
+  expect(await screen.findByRole('heading', { name: 'Sky Hawk' })).toBeVisible();
+  expect(screen.queryByText('Unaffiliated')).toBeNull();
+  fireEvent.click(screen.getByRole('link', { name: 'Next' }));
+  expect(await screen.findByRole('heading', { name: 'Player profile not found' })).toBeVisible();
+  expect(mockTeamLookup).toHaveBeenCalledTimes(1);
+  expect(onValue).not.toHaveBeenCalled();
+});
+
 test('shows the Companion team on the account page', async () => {
   const account = true;
   let resolveTeam;

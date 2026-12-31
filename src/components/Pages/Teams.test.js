@@ -74,6 +74,7 @@ beforeEach(() => {
     });
     global.fetch = jest.fn(async url => typeof url === 'string' && url.includes('/api/team-leaderboard')
         ? response({ page: 1, totalPages: 1, teams: [{ ...legacy, id: 'rebels', source: 'field', rank: 1 }] })
+        : typeof url === 'string' && url.includes('/api/official-teams') ? { ok: false, status: 403 }
         : url.searchParams.has('id')
         ? response({ team, ownTeamId: id }) : response({ teams: [team], ownTeamId: id }));
 });
@@ -118,7 +119,8 @@ test('requires membership for Companion profiles and keeps field team summaries 
     expect(await screen.findByRole('heading', {name:'Rebels'})).toBeInTheDocument();
     expect(screen.queryByText('USAW field team')).toBeNull();
     expect(screen.getByRole('link', { name: 'Sign in to request to join' })).toHaveAttribute('href', '/login?team=rebels');
-    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(3));
+    expect(screen.queryByRole('region', { name: 'Team roster' })).toBeNull();
 });
 
 
@@ -129,6 +131,27 @@ test('public field team details never load private rosters, removed players or c
     expect(screen.queryByText('Field Captain')).toBeNull();
     expect(screen.queryByText('Team captain')).toBeNull();
     expect(onValue).not.toHaveBeenCalled();
+});
+
+test('signed-out field team details link only projected public aliases, including the captain', async () => {
+    const member = 'member-alias-456';
+    global.fetch.mockResolvedValueOnce(response({ page: 1, totalPages: 1, teams: [
+        { ...legacy, id: 'rebels', source: 'field', rank: 1 },
+    ] })).mockResolvedValueOnce(response({ team: {
+        id: 'rebels', name: 'Untrusted title', captainId, description: 'Private notes',
+        members: [{ id: captainId, name: 'Night Hawk' }, { id: member, name: 'Blue Jay' },
+            ...legacy.members, { id: 'removed-player', name: 'Hidden Member', accountRemovedAt: 1 }],
+    } }));
+    mount(null, '/teams/rebels');
+    const roster = within(await screen.findByRole('region', { name: 'Team roster' }));
+    expect(roster.getAllByRole('link')).toHaveLength(2);
+    expect(roster.getByRole('link', { name: /Night Hawk Captain/ })).toHaveAttribute('href', '/profilelookup/' + captainId);
+    expect(roster.getByRole('link', { name: /Blue Jay Member/ })).toHaveAttribute('href', '/profilelookup/' + member);
+    expect(screen.getByRole('link', { name: 'Night Hawk' })).toHaveAttribute('href', '/profilelookup/' + captainId);
+    expect(screen.queryByText(/Field Captain|Hidden Member|Untrusted title|Private notes/)).toBeNull();
+    expect(onValue).not.toHaveBeenCalled();
+    expect(global.fetch).toHaveBeenCalledWith('https://app.usairsoftfield.com/api/official-teams?id=rebels',
+        expect.objectContaining({ credentials: 'omit', redirect: 'error', headers: { Accept: 'application/json' } }));
 });
 
 test('field team lookup fails closed when the summary service fails', async () => {

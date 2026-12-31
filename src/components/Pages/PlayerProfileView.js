@@ -143,11 +143,11 @@ function useProfileImage(firebase, playerId, hasProfilePicture) {
   return hasProfilePicture && image?.playerId === playerId ? image.url : defaultProfile;
 }
 
-function ProfileTeamCard({ firebase, team }) {
+function ProfileTeamCard({ firebase, team, publicTeam = false }) {
   const teamId = team.id.toLowerCase();
   const validId = !/[.#$[\]/]/.test(teamId);
   const { logo, clearLogo } = useTeamLogo(firebase, {
-    id: validId ? teamId : null,
+    id: validId && !publicTeam ? teamId : null,
     source: team.source,
     hasLogo: team.hasLogo,
     user: team.source === 'companion' ? firebase.auth?.currentUser : null,
@@ -304,7 +304,7 @@ function GameFeed({ games }) {
   );
 }
 
-export default function PlayerProfileView({ firebase, user, playerId, account = false, publicAlias = '' }) {
+export default function PlayerProfileView({ firebase, user, playerId, account = false, publicAlias = '', publicTeams = [] }) {
   const authUser = useContext(AuthUserContext);
   const [params] = useSearchParams();
   const { key: locationKey } = useLocation();
@@ -405,6 +405,9 @@ export default function PlayerProfileView({ firebase, user, playerId, account = 
               <h1 id="player-profile-title">{displayName}</h1>
               {showRegisteredName && <p className="player-profile__real-name">{registeredName}</p>}
               {team && <ProfileTeamCard key={`${team.source}:${team.id}`} firebase={firebase} team={team} />}
+              {!account && publicTeams.map(item => (
+                <ProfileTeamCard key={`${item.source}:${item.id}`} firebase={firebase} team={item} publicTeam />
+              ))}
               {account && (!team || user.renewal) && (
                 <dl className="player-profile__metadata">
                   {!team && <div><dt>Team</dt><dd>{teamStatusText}</dd></div>}

@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowLeft, faArrowRight, faPeopleGroup, faUser } from '@fortawesome/free-solid-svg-icons';
-import { publicFieldTeams } from '../utils/publicStandings';
+import { publicFieldRoster, publicFieldTeams } from '../utils/publicStandings';
 import { withFirebase } from '../Firebase';
 import { AuthUserContext } from '../session';
 import SharePageLink from '../constants/SharePageLink';
@@ -36,12 +36,17 @@ function TeamDetail({ firebase, teamId, source }) {
             if (signal.aborted) return;
             setFieldTeam(record);
             setFieldStatus(record ? 'ready' : 'missing');
+            if (!record) return;
+            publicFieldRoster(record.id, signal).then(roster => {
+                if (!signal.aborted && roster) setFieldTeam({ ...record, ...roster });
+            }).catch(() => {}); // A missing roster must not hide the public summary.
         }).catch(() => { if (!signal.aborted) setFieldStatus('error'); });
         return () => controller.abort();
     }, [companion, teamId]);
 
-    const captainId = companion ? team?.captainId : null;
-    const members = companion ? team?.members ?? [] : [];
+    const captainId = team?.captainId;
+    const hasRoster = companion || Array.isArray(team?.members);
+    const members = team?.members ?? [];
     const captain = members.find(member => member.id === captainId)?.name;
     const points = Number(team?.points);
     const title = team?.name || teamId;
@@ -101,12 +106,12 @@ function TeamDetail({ firebase, teamId, source }) {
                     </p>
                 ) : (
                     <>
-                        <dl className={`team-detail__stats${companion ? ' team-detail__stats--companion' : ''}`}>
+                        <dl className={`team-detail__stats${hasRoster ? ' team-detail__stats--companion' : ''}`}>
                             <div><dt>{companion ? 'Earned points' : 'Team points'}</dt><dd>{Number.isFinite(points) ? pointFormat.format(points) : '—'}</dd></div>
                             {companion && <div className="team-detail__wins"><dt>Wins</dt><dd>{pointFormat.format(team.wins)}</dd></div>}
                             {companion && <div className="team-detail__losses"><dt>Losses</dt><dd>{pointFormat.format(team.losses)}</dd></div>}
                             {!companion && <div><dt>Rank</dt><dd>{team.rank}</dd></div>}
-                            {companion && <><div><dt>Roster</dt><dd>{members.length}</dd></div>
+                            {hasRoster && <><div><dt>Roster</dt><dd>{members.length}</dd></div>
                             <div>
                                 <dt>Team captain</dt>
                                 <dd>{captain && captainId
@@ -115,7 +120,7 @@ function TeamDetail({ firebase, teamId, source }) {
                             </div></>}
                         </dl>
                         {companion && <p className="team-detail__score-note">Scores count games recorded after each player joined this team.</p>}
-                        {companion && <section aria-labelledby="team-roster">
+                        {hasRoster && <section aria-labelledby="team-roster">
                             <h2 id="team-roster">Team roster</h2>
                             {members.length ? (
                                 <ul className="team-detail__roster">

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { useParams } from 'react-router-dom';
-import { publicProfile } from '../utils/publicStandings';
+import { publicPlayerTeams, publicProfile } from '../utils/publicStandings';
 
 import { withFirebase } from '../Firebase';
 import PlayerProfileView, { ProfileState } from './PlayerProfileView';
@@ -13,7 +13,12 @@ function ProfileLookup({ firebase }) {
   useEffect(() => {
     const controller = new AbortController();
     publicProfile(id, controller.signal).then(user => {
-      if (!controller.signal.aborted) setResult({ id, status: user ? 'ready' : 'missing', user });
+      if (controller.signal.aborted) return;
+      setResult({ id, status: user ? 'ready' : 'missing', user });
+      if (!user) return;
+      publicPlayerTeams(id, controller.signal).then(teams => {
+        if (!controller.signal.aborted) setResult({ id, status: 'ready', user, teams });
+      }).catch(() => {}); // Keep the verified profile available without team links.
     }).catch(() => {
       if (!controller.signal.aborted) setResult({ id, status: 'unavailable' });
     });
@@ -21,7 +26,8 @@ function ProfileLookup({ firebase }) {
   }, [id]);
 
   if (result?.id === id && result?.status === 'ready') {
-    return <PlayerProfileView key={id} firebase={firebase} user={result.user} publicAlias={result.user.name} playerId={id} />;
+    return <PlayerProfileView key={id} firebase={firebase} user={result.user} publicAlias={result.user.name}
+      publicTeams={result.teams} playerId={id} />;
   }
 
   return (
