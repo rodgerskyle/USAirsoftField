@@ -85,11 +85,7 @@ const App = () => (
       {/* <Route exact path="/migrate">
                   <Migration />
                 </Route> */}
-      <Route exact path="/emailoptout/:secret"
-        render={(props) => (
-          <EmailOptOut {...props} />
-        )}
-      ></Route>
+      <Route path="/emailoptout/:secret?" element={<EmailOptOut />} />
       <Route exact path="/events" element={<Navigate to="/pricing" replace />} />
       <Route exact path="/schedule" element={<Schedule />} />
       <Route path="/live-polls" element={<LivePolls />} />
@@ -216,7 +212,8 @@ function NavigationRoute() {
 function FooterRoute() {
   const standalone = useStandaloneDisplay();
   const admin = useMatch('/admin/*');
-  return standalone || admin ? null : <Footer />;
+  const unsubscribe = useMatch('/emailoptout/:secret?');
+  return standalone || admin || unsubscribe ? null : <Footer />;
 }
 
 export default withAuthentication(App);
