@@ -85,11 +85,7 @@ const App = () => (
       {/* <Route exact path="/migrate">
                   <Migration />
                 </Route> */}
-      <Route exact path="/emailoptout/:secret"
-        render={(props) => (
-          <EmailOptOut {...props} />
-        )}
-      ></Route>
+      <Route path="/emailoptout/:secret" element={<EmailOptOut />} />
       <Route exact path="/events" element={<Navigate to="/pricing" replace />} />
       <Route exact path="/schedule" element={<Schedule />} />
       <Route path="/live-polls" element={<LivePolls />} />

@@ -1,3 +1,5 @@
+import { restrictedProfile, ACCOUNT_HELP } from './components/utils/playerPrivacy';
+import PrivacyLinks from './components/Pages/PrivacyLinks';
 import React, { Component } from 'react';
 import { withRouter } from './components/constants/withRouter';
 import logo from './assets/usairsoft-small-logo.png';
@@ -89,9 +91,9 @@ class SignInFormBase extends Component {
         .then(async ({ user }) => {
           const snapshot = await get(this.props.firebase.user(user.uid));
           const userObject = snapshot.val();
-          if (!userObject || userObject.accountRemovedAt) {
+          if (restrictedProfile(userObject)) {
             await this.props.firebase.doSignOut();
-            this.setState({ ...INITIAL_STATE, error: 'This USAW player account is unavailable. Contact the field for help.' });
+            this.setState({ ...INITIAL_STATE, error: userObject && !userObject.accountRemovedAt ? ACCOUNT_HELP : 'This USAW player account is unavailable. Contact the field for help.' });
             return;
           }
           this.setState({ ...INITIAL_STATE });
@@ -119,7 +121,6 @@ class SignInFormBase extends Component {
           }
         })
         .catch(error_p => {
-          console.log(error_p);
           this.setState({ error: "The Email or Password is incorrect", robot: true });
         });
     }
@@ -140,6 +141,7 @@ class SignInFormBase extends Component {
           <title>US Airsoft Field: Login</title>
         </Helmet>
         <Form className="login-form" onSubmit={this.onSubmit}>
+          <PrivacyLinks />
           <Form.Group controlId="login-email">
             <Form.Label className="form-label-login">Email:</Form.Label>
             <Form.Control

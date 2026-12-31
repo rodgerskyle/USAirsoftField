@@ -37,6 +37,7 @@ function renderRoute(initialPath, roles = {}) {
     },
     user: uid => uid,
     checkRecaptcha: () => async () => ({ data: { status: 'success.' } }),
+    doSignOut: jest.fn().mockResolvedValue(),
     doSignInWithEmailAndPassword: async () => ({ user: { uid: 'desk-test' } }),
   };
   get.mockResolvedValue({ val: () => ({ roles }) });
@@ -51,6 +52,7 @@ function renderRoute(initialPath, roles = {}) {
     </MemoryRouter>
   </HelmetProvider>);
   return {
+    doSignOut: firebase.doSignOut,
     signedOut: () => act(() => signOut()),
     signedIn: user => act(() => existingUser(user)),
   };
@@ -131,3 +133,13 @@ test('member sign-in returns to the same private waiver invitation using its fra
   await signIn();
   await waitFor(() => expect(screen.getByLabelText('Current route').textContent).toBe('/waiver?member=self#party/' + token));
 });
+
+test.each([{ privacyRestricted:true }, { under13:true }, { age:12 }, { dob:'2020-01-01' }])(
+  'a restricted player cannot sign in or proceed to an account (%o)', async profile => {
+    const { doSignOut } = renderRoute('/login');
+    get.mockResolvedValue({ val: () => profile });
+    await signIn();
+    expect(await screen.findByRole('alert')).toHaveTextContent('parent or legal guardian');
+    expect(doSignOut).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText('Current route').textContent).toBe('/login');
+  });
