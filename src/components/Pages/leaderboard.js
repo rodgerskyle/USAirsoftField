@@ -1,6 +1,6 @@
-import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
-import { onValue } from 'firebase/database';
+import { publicProfile, publicStandings } from '../utils/publicStandings';
 import { Helmet } from 'react-helmet-async';
 import { Pagination } from '@mui/material';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -8,43 +8,20 @@ import { faMagnifyingGlass, faTrophy } from '@fortawesome/free-solid-svg-icons';
 
 import ranks from '../constants/ranks';
 import rankImages from '../constants/rankimgs';
-import * as ROLES from '../constants/roles';
 import SharePageLink from '../constants/SharePageLink';
-import { badgeById, getFeaturedBadges } from '../constants/playerBadges';
-import { getAllPlayerDisplayNames } from '../constants/playerDisplayNames';
-import { getLeaderboardPrestige, profileRank } from '../constants/playerPrestige';
-import { withFirebase } from '../Firebase';
+import { badgeById } from '../constants/playerBadges';
+import { profileRank } from '../constants/playerPrestige';
 import { AuthUserContext } from '../session';
 import LeaderboardTvDisplay from './LeaderboardTvDisplay';
 import { PrestigeEmblem } from './PlayerPrestige';
 import './leaderboard.css';
 
 const FIRST_YEAR = 2021;
-const PAGE_SIZE = 50;
 const MONTHS = [
     'January', 'February', 'March', 'April', 'May', 'June',
     'July', 'August', 'September', 'October', 'November', 'December',
 ];
 const formatScore = new Intl.NumberFormat('en-US').format;
-
-function scoreValue(value) {
-    const number = Number(value);
-    return Number.isFinite(number) ? number : 0;
-}
-
-function monthlyStats(games, month, year) {
-    let wins = 0;
-    let losses = 0;
-    for (const [date, game] of Object.entries(games ?? {})) {
-        // Match history uses zero-based months, as written by the win/loss tools.
-        const [gameYear, gameMonth] = date.split('-').map(Number);
-        if (gameYear === year && gameMonth === month) {
-            wins += scoreValue(game?.wins);
-            losses += scoreValue(game?.losses);
-        }
-    }
-    return { wins, losses, points: wins * 10 + losses * 3 };
-}
 
 function profilePath(player) {
     return `/profilelookup/${encodeURIComponent(player.uid)}`;
@@ -87,40 +64,14 @@ function LeaderboardPlayer({ player, featuredBadge, prestige, readOnly }) {
 }
 
 function LeaderboardRows({ players, personalUid, readOnly }) {
-    const [featured, setFeatured] = useState({});
-    const [prestigeByPlayer, setPrestigeByPlayer] = useState(() => new Map());
-    const playerIdsKey = JSON.stringify(players.map(player => player.uid).sort());
-
-    useEffect(() => {
-        const ids = JSON.parse(playerIdsKey);
-        let request;
-        function refreshPlayerDetails() {
-            request?.abort();
-            request = new AbortController();
-            const { signal } = request;
-            getLeaderboardPrestige(ids, { signal })
-                .then(records => { if (!signal.aborted) setPrestigeByPlayer(records); })
-                .catch(() => {});
-            getFeaturedBadges(ids, { signal })
-                .then(badges => { if (!signal.aborted) setFeatured(badges); })
-                .catch(() => {});
-        }
-        refreshPlayerDetails();
-        window.addEventListener('focus', refreshPlayerDetails);
-        return () => {
-            request?.abort();
-            window.removeEventListener('focus', refreshPlayerDetails);
-        };
-    }, [playerIdsKey]);
-
     return (
         <tbody>
             {players.map(player => (
                 <tr key={player.uid} className={player.uid === personalUid ? 'field-lb-own-row' : undefined}>
                     <td><span className="field-lb-place">#{player.position}</span></td>
                     <th scope="row">
-                        <LeaderboardPlayer player={player} featuredBadge={badgeById[featured[player.uid]]}
-                            prestige={prestigeByPlayer.get(player.uid)} readOnly={readOnly} />
+                        <LeaderboardPlayer player={player} featuredBadge={badgeById[player.featuredBadgeId]}
+                            prestige={player.prestigeCount === null ? null : player} readOnly={readOnly} />
                     </th>
                     <td className="field-lb-wins">{formatScore(player.wins)}</td>
                     <td className="field-lb-losses">{formatScore(player.losses)}</td>
@@ -151,7 +102,7 @@ function LeaderboardTable({ playerBatches, personalUid, period, readOnly = false
     );
 }
 
-function Leaderboard({ firebase }) {
+function Leaderboard() {
     const authUser = useContext(AuthUserContext);
     const { view: legacyView } = useParams();
     const [params, setParams] = useSearchParams();
@@ -165,11 +116,11 @@ function Leaderboard({ firebase }) {
     const currentMonth = monthNumber >= 1 && monthNumber <= MONTHS.length && Number.isInteger(monthNumber)
         ? monthNumber - 1 : now.getMonth();
     const period = monthly ? `${MONTHS[currentMonth]} ${currentYear}` : 'All time';
-    const [players, setPlayers] = useState([]);
+    const [board, setBoard] = useState(null);
     const [status, setStatus] = useState('loading');
     const [search, setSearch] = useState('');
     const [page, setPage] = useState(1);
-    const [displayNames, setDisplayNames] = useState({});
+    const [refresh, setRefresh] = useState(0);
     const [tvBatchCount, setTvBatchCount] = useState(1);
     const tvSwitch = useRef(null);
     const restoreSwitchFocus = useRef(false);
@@ -179,52 +130,63 @@ function Leaderboard({ firebase }) {
         restoreSwitchFocus.current = false;
     }, [presentation]);
 
+    const monthKey = monthly ? currentYear + '-' + String(currentMonth + 1).padStart(2, '0') : '';
+    const query = presentation ? '' : search.trim();
+    const currentUid = !presentation && !authUser?.roles?.WAIVER ? authUser?.uid : null;
+    const requestPage = presentation ? tvBatchCount : page;
+    const boardKey = JSON.stringify([monthKey, query, currentUid, presentation]);
+
     useEffect(() => {
-        const controller = new AbortController();
-        getAllPlayerDisplayNames({ signal: controller.signal })
-            .then((names) => { if (!controller.signal.aborted) setDisplayNames(names); })
-            .catch(() => {});
-        return () => controller.abort();
+        const reload = () => setRefresh(value => value + 1);
+        const interval = window.setInterval(reload, 60000);
+        window.addEventListener('focus', reload);
+        return () => {
+            window.clearInterval(interval);
+            window.removeEventListener('focus', reload);
+        };
     }, []);
 
-    useEffect(() => onValue(firebase.users(), snapshot => {
-        const publicPlayers = Object.entries(snapshot.val() ?? {})
-            .filter(([, player]) => player && !player.accountRemovedAt && !player.roles?.[ROLES.WAIVER])
-            .map(([uid, player]) => ({
-                uid,
-                name: typeof player.name === 'string' && player.name.trim() ? player.name : 'Unnamed player',
-                careerPoints: scoreValue(player.points),
-                wins: scoreValue(player.wins),
-                losses: scoreValue(player.losses),
-                games: player.games,
-                personalEligible: !player.roles,
-            }));
-        setPlayers(publicPlayers);
-        setStatus('ready');
-    }, () => {
-        setPlayers([]);
-        setStatus('error');
-    }), [firebase]);
+    useEffect(() => {
+        const controller = new AbortController();
+        const { signal } = controller;
+        if (!presentation || requestPage === 1) setStatus('loading');
+        const timer = window.setTimeout(async () => {
+            try {
+                const read = (page, q = query) => publicStandings({ month: monthKey, page, query: q, signal });
+                const first = await read(presentation ? 1 : requestPage);
+                // In TV mode request additional pages only as the viewer scrolls.
+                const batches = [first.players];
+                if (presentation) {
+                    for (let i = 2; i <= Math.min(first.pages, requestPage); i++) {
+                        const next = await read(i);
+                        if (next.page !== i) break;
+                        batches.push(next.players);
+                    }
+                }
+                const top = query || presentation ? [] : first.page === 1 ? first.players : (await read(1)).players;
+                const own = currentUid && (first.players.find(player => player.uid === currentUid)
+                    || await publicProfile(currentUid, signal, monthKey).catch(() => null));
+                if (signal.aborted) return;
+                setBoard({ ...first, key: boardKey, batches, own, top });
+                setStatus('ready');
+            } catch {
+                if (signal.aborted) return;
+                setBoard(null);
+                setStatus('error');
+            }
+        }, query ? 250 : 0);
+        return () => {
+            window.clearTimeout(timer);
+            controller.abort();
+        };
+    }, [boardKey, monthKey, query, currentUid, presentation, requestPage, refresh]);
 
-    const standings = useMemo(() => {
-        const scoredPlayers = players.map(player => ({
-            ...player,
-            name: typeof displayNames[player.uid] === 'string' ? displayNames[player.uid] : player.name,
-            ...(monthly ? monthlyStats(player.games, currentMonth, currentYear) : { points: player.careerPoints }),
-        }));
-        // Match the original ordering for tied scores on the initial board.
-        return scoredPlayers.reverse().sort((a, b) => b.points - a.points)
-            .map((player, index) => ({ ...player, position: index + 1 }));
-    }, [players, displayNames, monthly, currentMonth, currentYear]);
-    const personalPlayer = standings.find(player => player.uid === authUser?.uid && player.personalEligible);
-    const leaders = standings.slice(0, 3).filter(player => !monthly || player.points > 0);
-    const query = search.trim().toLowerCase();
-    const results = useMemo(() => query
-        ? standings.filter(player => player.name.toLowerCase().includes(query))
-        : standings, [query, standings]);
-    const pageCount = Math.max(1, Math.ceil(results.length / PAGE_SIZE));
-    const currentPage = Math.min(page, pageCount);
-    const offset = (currentPage - 1) * PAGE_SIZE;
+    const current = board?.key === boardKey ? board : null;
+    const personalPlayer = current?.own;
+    const leaders = (current?.top || []).slice(0, 3).filter(player => !monthly || player.points > 0);
+    const results = current?.players || [];
+    const pageCount = current?.pages || 1;
+    const currentPage = current?.page || 1;
 
     function changePeriod(view, month = currentMonth, year = currentYear) {
         if (presentation && monthly === (view === 'monthly')) return;
@@ -238,7 +200,7 @@ function Leaderboard({ firebase }) {
     }
 
     function changeSearch(value) {
-        setSearch(value);
+        setSearch(value.slice(0, 80));
         setPage(1);
     }
 
@@ -266,15 +228,13 @@ function Leaderboard({ firebase }) {
     );
 
     if (presentation) {
-        // Both badge and Prestige lookups accept at most PAGE_SIZE players per request.
-        const totalBatches = Math.ceil(standings.length / PAGE_SIZE);
-        const playerBatches = Array.from({ length: Math.min(tvBatchCount, totalBatches) }, (_, index) =>
-            standings.slice(index * PAGE_SIZE, (index + 1) * PAGE_SIZE));
+        const playerBatches = current?.batches || [];
+        const canLoad = current && tvBatchCount < pageCount && tvBatchCount === playerBatches.length;
         return (
-            <LeaderboardTvDisplay status={status} playerCount={standings.length}
+            <LeaderboardTvDisplay status={status} playerCount={current?.ranked || 0}
                 title={monthly ? `${period} Leaderboard` : 'All-Time Leaderboard'} periodControls={periodControls}
                 tvControl={tvControl}
-                onLoadMore={tvBatchCount < totalBatches ? () => setTvBatchCount(tvBatchCount + 1) : undefined}>
+                onLoadMore={canLoad ? () => setTvBatchCount(tvBatchCount + 1) : undefined}>
                 <LeaderboardTable playerBatches={playerBatches} period={period} readOnly />
             </LeaderboardTvDisplay>
         );
@@ -292,7 +252,7 @@ function Leaderboard({ firebase }) {
                     </div>
                     {status === 'ready' && (
                         <dl className="field-lb-hero-stats">
-                            <div><dt>Ranked players</dt><dd>{formatScore(standings.length)}</dd></div>
+                            <div><dt>Ranked players</dt><dd>{formatScore(current?.ranked || 0)}</dd></div>
                             {personalPlayer && (
                                 <div>
                                     <dt>Your position</dt>
@@ -360,7 +320,7 @@ function Leaderboard({ firebase }) {
                         <div>
                             <h2 id="field-lb-standings-title">{period} standings</h2>
                             {status === 'ready' && (
-                                <p aria-live="polite">{formatScore(results.length)} {results.length === 1 ? 'player' : 'players'}{query && ' found'}</p>
+                                <p aria-live="polite">{formatScore(current?.total || 0)} {current?.total === 1 ? 'player' : 'players'}{query && ' found'}</p>
                             )}
                         </div>
                         {!legacyMonthly && <SharePageLink title={`USAW ${period} standings`} label="Share standings" className="field-lb-share" />}
@@ -374,7 +334,7 @@ function Leaderboard({ firebase }) {
                         </div>
                     ) : (
                         <>
-                            <LeaderboardTable playerBatches={[results.slice(offset, offset + PAGE_SIZE)]}
+                            <LeaderboardTable playerBatches={[results]}
                                 personalUid={personalPlayer?.uid} period={period} />
                             {pageCount > 1 && (
                                 <div className="field-lb-pagination">
@@ -399,4 +359,4 @@ export function LegacyLeaderboardTvRedirect() {
     return <Navigate to={{ pathname: '/leaderboard', search: `?${next}` }} replace />;
 }
 
-export default withFirebase(Leaderboard);
+export default Leaderboard;

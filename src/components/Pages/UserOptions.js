@@ -254,6 +254,8 @@ class UserOptions extends Component {
                 <h3 id="admin-account-removal-title">Permanently delete player</h3>
                 <p>This deletes the player’s sign-in and profile and frees their email and username for registration.
                     Signed waivers keep their one-year window. Past check-ins and rental records stay on file.</p>
+                <p>The mailing list is separate. Honor a request to unsubscribe through the mailing list tools.
+                    Verify the address before changing a shared family subscription.</p>
                 {removeTarget?.uid !== playerId ? (
                     <Button type="button" variant="outline-danger" ref={this.reviewRemovalButton} disabled={saving}
                         onClick={() => this.setState({ removeTarget: {

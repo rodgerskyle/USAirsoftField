@@ -1,3 +1,5 @@
+import { ACCOUNT_HELP, canRegister } from '../utils/playerPrivacy';
+import PrivacyLinks from './PrivacyLinks';
 import React, { useEffect, useRef, useState } from 'react';
 import { Button, Form } from 'react-bootstrap';
 import { requestStaffFieldTool } from '../constants/fieldStaffApi';
@@ -41,6 +43,10 @@ export default function MembershipWaiverCheck({ firebase, member, initial, onUse
   }
   async function find(event) {
     event.preventDefault();
+    if (!canRegister(dob)) {
+      setLookup({ kind: 'searchError', message: ACCOUNT_HELP });
+      return;
+    }
     active.current?.abort();
     const controller = new AbortController();
     active.current = controller;
@@ -55,6 +61,8 @@ export default function MembershipWaiverCheck({ firebase, member, initial, onUse
     }
   }
   return <section className="membership-waiver-check" aria-label="Membership waiver check">
+    <PrivacyLinks />
+    <p>Accounts are for ages 13 and up. For younger participants, a parent or legal guardian can complete a <a href="/waiver">guest waiver</a>.</p>
     <h3>Check for a signed waiver</h3>
     {member && <p>Member <strong>{member.name}</strong></p>}
     {lookup.kind === 'checking' && <p role="status">Checking this member’s waiver…</p>}

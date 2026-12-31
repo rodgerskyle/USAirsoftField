@@ -1,3 +1,4 @@
+import { ACCOUNT_HELP, canRegister, restrictedProfile } from '../utils/playerPrivacy';
 import { waiverAge } from '../utils/waiverAge';
 import React, { Component } from 'react';
 import '../../App.css';
@@ -12,7 +13,8 @@ import { memberWaiverSaver } from './saveMemberWaiver';
 import MembershipWaiverCheck, { membershipWaiverRequest } from './MembershipWaiverCheck';
 import { memberWaiverDocument } from '../utils/memberWaiverDocument';
 import SignatureCanvas from 'react-signature-canvas';
-import waiver from '../../assets/Waiver-cutoff.png'
+import WaiverAgreement from './WaiverAgreement';
+import PrivacyLinks from './PrivacyLinks';
 
 import logo from '../../assets/usairsoft-small-logo.png';
 
@@ -102,7 +104,7 @@ class RenewSubscription extends Component {
     componentDidMount() {
         this.unsubscribeUsers = onValue(this.props.firebase.users(), snapshot => {
             const users = Object.entries(snapshot.val() ?? {})
-                .filter(([, user]) => user && typeof user === 'object' && !Array.isArray(user) && !user.accountRemovedAt)
+                .filter(([, user]) => user && typeof user === 'object' && !Array.isArray(user) && !restrictedProfile(user))
                 .map(([uid, user]) => {
                     const username = typeof user.username === 'string' ? user.username.trim() : '';
                     const name = typeof user.name === 'string' ? user.name.trim() : '';
@@ -141,6 +143,7 @@ class RenewSubscription extends Component {
         this.setState({ submitted: true, errorWaiver: null });
         const uid = this.state.uid;
         try {
+            if (selected.ref && !canRegister(identity.dob)) throw new Error(ACCOUNT_HELP);
             const body = selected.ref
                 ? { action: 'link', memberId: uid, dob: identity.dob, ...selected }
                 : { action: 'current', memberId: uid };
@@ -340,7 +343,7 @@ class RenewSubscription extends Component {
                                                             </div>
                                                             {!hideWaiver ?
                                                                 <div className="admin-renew-waiver-image-shell">
-                                                                    <img src={waiver} alt="US Airsoft waiver" className="waiver-rp" />
+                                                                    <WaiverAgreement /><PrivacyLinks />
                                                                 </div>
                                                                 : null}
                                                         </div>
@@ -599,7 +602,8 @@ class RenewSubscription extends Component {
                                                     <Row className="nav-row-rp admin-renew-nav">
                                                         <Button className="next-button-rp" variant="info" type="button" disabled={this.state.pageIndex === 1 || submitted}
                                                             onClick={() => {
-                                                                if (address === "" || fname === "" || lname === "" || email === "" || address === "" ||
+                                                                if (!canRegister(dob)) this.setState({ errorWaiver: ACCOUNT_HELP });
+                                                                else if (address === "" || fname === "" || lname === "" || email === "" || address === "" ||
                                                                     city === "" || state === "" || zipcode === "" || phone === "" || dob === "") {
                                                                     this.setState({ errorWaiver: "Please fill out all boxes with your information." })
                                                                 }
@@ -608,9 +612,6 @@ class RenewSubscription extends Component {
                                                                 }
                                                                 else if (this.state.participantImg === null || (this.state.pgImg === null && age < 18)) {
                                                                     this.setState({ errorWaiver: "Please sign and save the signature in the box." })
-                                                                }
-                                                                else if (age < 8) {
-                                                                    this.setState({ errorWaiver: "Participant must be older than 8 years." })
                                                                 }
                                                                 else if (age > 85) {
                                                                     this.setState({ errorWaiver: "Participant must be younger than 85 years." })

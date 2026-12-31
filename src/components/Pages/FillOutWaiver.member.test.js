@@ -6,6 +6,7 @@ jest.mock('firebase/database', () => ({ push: jest.fn(), set: jest.fn() }));
 jest.mock('./MembershipWaiverCheck', () => ({ membershipWaiverRequest: jest.fn() }));
 jest.mock('@react-pdf/renderer', () => ({ pdf: jest.fn() }));
 jest.mock('./SignedWaiver', () => () => null);
+jest.mock('./Rentals/utils/waiverRentalParticipant', () => ({ appendWaiverParticipant: jest.fn(), selectWaiverRental: jest.fn() }));
 
 beforeEach(() => { jest.clearAllMocks(); });
 
@@ -50,4 +51,57 @@ test('a walk-on waiver at the same desk never binds to the signed-in staff membe
   await desk.completeWaiver();
   expect(desk.state.submitted).toBe(true);
   expect(membershipWaiverRequest).not.toHaveBeenCalled();
+});
+
+test('desk does not subscribe anyone before a successful signature and submits only one opt-in', async () => {
+  push.mockReturnValue({ key: 'desk-waiver' });
+  set.mockRejectedValueOnce(new Error('Offline')).mockResolvedValue();
+  const desk = deskForm(null);
+  const subscribe = jest.fn().mockResolvedValue({ data: { status: 'Subscribed' } });
+  desk.props.firebase.emailOptMenu = () => subscribe;
+  Object.assign(desk.state, { email: 'Sample@Example.test', acceptEmailSubscription: true });
+  await desk.completeWaiver();
+  expect(subscribe).not.toHaveBeenCalled();
+  await desk.completeWaiver();
+  expect(subscribe).toHaveBeenCalledTimes(1);
+  expect(subscribe.mock.calls[0][0].choice).toEqual('in');
+  expect(desk.state.submitted).toBe(true);
+  expect(push).toHaveBeenCalledTimes(1);
+});
+
+test('a child guest requires a parent, both signatures and no newsletter, even with stale opt-in', async () => {
+  push.mockReturnValue({ key: 'family-waiver' });
+  set.mockResolvedValue();
+  const desk = deskForm(null);
+  desk.props.firebase.emailOptMenu = jest.fn();
+  Object.assign(desk.state, { dob: '2018-01-01', age: 30, pgphone: '5555550123', pgname: 'Parent', acceptEmailSubscription: true });
+  await desk.completeWaiver();
+  expect(desk.state.errorWaiver).toMatch(/guardian/);
+  desk.state.guardianManaged = true;
+  await desk.completeWaiver();
+  expect(desk.state.errorWaiver).toMatch(/signatures/);
+  desk.state.pgImg = 'data:image/png;base64,ABC';
+  desk.state.selectedMember = { id: 'guardian', name: 'River Test' };
+  await desk.completeWaiver();
+  expect(desk.state.errorWaiver).toMatch(/guest waiver/);
+  expect(push).not.toHaveBeenCalled();
+  desk.state.selectedMember = null;
+  await desk.completeWaiver();
+  expect(set).toHaveBeenCalledTimes(1);
+  expect(set.mock.calls[0][1]).toMatchObject({
+    agreementVersion: 'us-airsoft-inc-v2', guardianManaged: true, acceptEmailSubscription: false, guardian: { name: 'Parent' },
+  });
+  expect(desk.props.firebase.emailOptMenu).not.toHaveBeenCalled();
+});
+
+test('a mailing service failure never makes the guest sign twice', async () => {
+  push.mockReturnValue({ key: 'desk-waiver' });
+  set.mockResolvedValue();
+  const desk = deskForm(null);
+  Object.assign(desk.state, { email: 'Sample@Example.test', acceptEmailSubscription: true });
+  desk.props.firebase.emailOptMenu = () => jest.fn().mockRejectedValue(new Error('Temporarily unavailable'));
+  await desk.completeWaiver();
+  expect(desk.state.showSuccessScreen).toBe(true);
+  expect(desk.state.newsletterNotice).toMatch(/could not be confirmed/);
+  expect(set).toHaveBeenCalledTimes(1);
 });

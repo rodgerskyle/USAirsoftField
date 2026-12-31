@@ -1,3 +1,4 @@
+import { CURRENT_AGREEMENT } from '../utils/playerPrivacy';
 import React, { Component } from 'react';
 import { Page, Text, Document, StyleSheet, Image } from '@react-pdf/renderer';
 import { waiverAge } from '../utils/waiverAge';
@@ -20,6 +21,10 @@ class SignedWaiver extends Component {
     // The public form nests participant details and uses separate guardian fields.
     // Desk waivers store participant details at the top level and a guardian object.
     const record = { ...this.props.additionalFields, ...this.props };
+    // Only signatures carrying this exact version use the revised agreement.
+    // Reprint untagged records with the original name, spelling and punctuation.
+    const current = record.agreementVersion === CURRENT_AGREEMENT;
+    const operator = current ? 'US Airsoft, Inc.' : 'US Airsoft World, Inc.';
     const { name, email, phone, address, city, state, zipcode, dob, participantSignature } = record;
     const guardian = {
       name: record.guardian?.name ?? record.guardianName,
@@ -42,10 +47,10 @@ class SignedWaiver extends Component {
       <Document>
         <Page style={styles.body}>
           <Text style={styles.title}>
-            US Airsoft World, Inc.
+            {operator}
           </Text>
           <Text style={styles.header}>
-            Recreational Activities Release of Liability, Waiver of Claims, Express Assumption of Risk and Indemnity Agreement – US Airsoft World, Inc.
+            Recreational Activities Release of Liability, Waiver of Claims, Express Assumption of Risk and Indemnity Agreement – {operator}
           </Text>
           <Text style={styles.warning}>
             THIS IS A RELEASE OF LIABILITY, WAIVER OF CLAIMS, ASSUMPTION OF RISK – PLEASE READ BEFORE SIGNING
@@ -56,18 +61,18 @@ class SignedWaiver extends Component {
           </Text>
           <Text style={styles.text}>
             I do hereby affirm and acknowledge that I have been fully informed and understand the inherent hazards and risks associated with the recreational activity generally described as Airsoft Game Play,
-            including the rental of equipment and transportation associated therewith of which I am about to engage in. In consideration of US Airsoft World, Inc. furnishing services and or equipment to enable
+            including the rental of equipment and transportation associated therewith of which I am about to engage in. In consideration of {operator} furnishing services and or equipment to enable
             me to participate. I do understand the activity involves risks, dangers and the use of equipment that may result in my injury, illness, potential for permanent disability and or death. I understand
             fully that this activity involves risks, bodily injury, strains, partial and or total paralysis, fractures, eye injuries, blindness, heat stroke, heart attack, disease, death or other ailments that
             could cause serious disability and or even death, which may be caused by my own actions or inaction, those of others participating in this recreational activity known as Airsoft Game Play, the
-            condition in which the event takes place, and or the negligence of the owners, agents, employees, officers, directors, stockholders of US Airsoft World, Inc.; accidents, breach of contract,
+            condition in which the event takes place, and or the negligence of the owners, agents, employees, officers, directors, stockholders of {operator}; accidents, breach of contract,
             force of nature or any other causes, and the negligence of others. I fully accept and assume all such risk and all responsibility for losses, costs, and damages I may incur as a result of my
-            participation in this activity. I hold harmless US Airsoft World Inc. for any such claim, release from any loss, liability, damages, or cost which any may incur as the result of such claim.
+            participation in this activity. I hold harmless {current ? operator : 'US Airsoft World Inc.'} for any such claim, release from any loss, liability, damages, or cost which any may incur as the result of such claim.
             Release of liability, Waiver of Claims.
           </Text>
           <Text style={styles.text}>
             I HEREBY RELEASE AND HOLD HARMLESS WITH RESPECT TO ANY AND ALL INJURY, DISABILITY, DEATH, OR LOSS OR DAMAGE TO PERSON OR PROPERTY, WHETHER CAUSED BY NEGLIGENCE OR OTHERWISE,
-            THE FOLLOWING NAMED PERSONS OR ENTITIES, HEREIN REFERRED TO AS RELEASES:     US Airsoft World, Inc., officers, employees, agents, stockholders, owners, representatives, and
+            THE FOLLOWING NAMED PERSONS OR ENTITIES, HEREIN REFERRED TO AS RELEASES:     {operator}, officers, employees, agents, stockholders, owners, representatives, and
             volunteers, from liability and responsibility whatsoever and for any claims or causes of action that I, my estate, heirs, survivors, executors, or assigns may have for personal
             injury, property damage, or wrongful death arising from the above activities weather caused by active or passive negligence of the release or otherwise. By executing this document,
             I agree to hold the releases as listed above harmless and identify there in conjunction with any injury, disability, death, or loss or damage to person or property that may occur

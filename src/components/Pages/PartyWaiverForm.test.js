@@ -22,7 +22,7 @@ afterEach(() => { window.history.replaceState(null, '', '/'); global.fetch = ori
 
 async function fillAgreement(container) {
   const submit = await screen.findByRole('button',{name:'Submit Waiver'});
-  const values = { fname:'Sample', lname:'Player', email:'sample@example.test', phone:'5551234567', address:'Example', city:'Example', state:'CA', zipcode:'96007', dob:'2000-05-10' };
+  const values = { dob:'2000-05-10', fname:'Sample', lname:'Player', email:'sample@example.test', phone:'5551234567', address:'Example', city:'Example', state:'CA', zipcode:'96007' };
   for (const [name, value] of Object.entries(values)) fireEvent.change(container.querySelector(`[name="${name}"]`), {target:{value}});
   fireEvent.click(screen.getByRole('button',{name:'Save Signature'}));
   fireEvent.click(submit);
@@ -39,7 +39,7 @@ test('the official public waiver form sends one protected party submission with 
   expect(await screen.findByText(/Waiver verified/)).toBeVisible();
   expect(firebase.submitWaiver).not.toHaveBeenCalled();
   expect(fetch.mock.calls.map(([,opts]) => opts.method)).toEqual(['GET','POST']);
-  expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({action:'signWaiver',waiverData:{name:'Sample Player',participantSignature:'data:image/png;base64,abc',recaptchaToken:'mock-recaptcha',additionalFields:{dob:'2000-05-10'}}});
+  expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({action:'signWaiver',waiverData:{name:'Sample Player',participantSignature:'data:image/png;base64,abc',recaptchaToken:'mock-recaptcha',additionalFields:{dob:'2000-05-10',acceptEmailSubscription:false,agreementVersion:'us-airsoft-inc-v2'}}});
 });
 
 test('opening the waiver without a party link still submits through the ordinary Firebase flow', async () => {
@@ -117,4 +117,48 @@ test.each(['STATIC', 'WAIVER', 'SUPER', 'ADMIN'])('shared %s sessions always sta
     <Waiver firebase={{}} />
   </AuthUserContext.Provider></HelmetProvider>);
   expect(screen.getByRole('radio', { name: 'Another participant' })).toBeChecked();
+});
+
+test('online newsletter defaults off and resets on contact or birthday changes', async () => {
+  const {container} = render(<HelmetProvider><Waiver firebase={{}} /></HelmetProvider>);
+  const input = name => container.querySelector('[name="' + name + '"]');
+  const optIn = screen.getByRole('checkbox', { name: /news and promotions/ });
+  expect(optIn).toBeDisabled();
+  expect(optIn).not.toBeChecked();
+  fireEvent.change(input('dob'), {target:{value:'1999-06-15'}});
+  fireEvent.click(optIn);
+  expect(optIn).toBeChecked();
+  fireEvent.change(input('email'), {target:{value:'updated@example.test'}});
+  expect(optIn).not.toBeChecked();
+  fireEvent.click(optIn);
+  fireEvent.change(input('dob'), {target:{value:'2018-06-15'}});
+  expect(optIn).toBeDisabled();
+  expect(optIn).not.toBeChecked();
+  expect(input('email')).toBeDisabled();
+});
+
+test('guardian-only online guest signing cannot enroll a child or link an account', async () => {
+  const signer = jest.fn().mockResolvedValue({ data: { success: true } });
+  const { container } = render(<HelmetProvider><Waiver firebase={{ submitWaiver: () => signer }} /></HelmetProvider>);
+  const fill = (name, value) => fireEvent.change(container.querySelector('[name="' + name + '"]'), { target: { value } });
+  fill('dob', '2018-06-01');
+  fireEvent.click(screen.getByRole('button', {name: 'Submit Waiver'}));
+  expect(signer).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('checkbox', {name: /this child’s parent/}));
+  const values = { fname:'Sample', lname:'Player', email:'parent@example.test', phone:'5551234567', address:'Example',
+    city:'Example', state:'CA', zipcode:'96007', pgname:'Adult Guardian', pgphone:'5551234567' };
+  for (const [name, value] of Object.entries(values)) fill(name, value);
+  fireEvent.click(screen.getByRole('button', { name:'Save Signature' }));
+  fireEvent.click(screen.getByRole('button', { name:'Save Guardian Signature' }));
+  for (const clear of screen.getAllByRole('button', { name:'Clear Saved Signature' })) fireEvent.click(clear);
+  fireEvent.click(screen.getByRole('button', { name:'Save Signature' }));
+  fireEvent.click(screen.getByRole('button', { name:'Save Guardian Signature' }));
+  fireEvent.click(screen.getByRole('button', { name:'Submit Waiver' }));
+  expect(await screen.findByText('Waiver Submitted Successfully!')).toBeVisible();
+  expect(signer.mock.calls[0][0].additionalFields).toMatchObject({
+    agreementVersion: 'us-airsoft-inc-v2', acceptEmailSubscription: false, guardianManaged: true,
+    guardianName: 'Adult Guardian', guardianSignature: 'data:image/png;base64,abc',
+  });
+  fireEvent.click(screen.getByRole('button', {name:'Submit Another Waiver'}));
+  expect(screen.getByRole('checkbox', { name: /news and promotions/ })).not.toBeChecked();
 });

@@ -72,7 +72,9 @@ beforeEach(() => {
         next({ val: () => data });
         return jest.fn();
     });
-    global.fetch = jest.fn(async url => url.searchParams.has('id')
+    global.fetch = jest.fn(async url => typeof url === 'string' && url.includes('/api/team-leaderboard')
+        ? response({ page: 1, totalPages: 1, teams: [{ ...legacy, id: 'rebels', source: 'field', rank: 1 }] })
+        : url.searchParams.has('id')
         ? response({ team, ownTeamId: id }) : response({ teams: [team], ownTeamId: id }));
 });
 
@@ -107,42 +109,31 @@ test('shows protected roster and membership operations for the matching Companio
     expect(onValue).not.toHaveBeenCalled();
 });
 
-test('requires membership for Companion profiles and keeps the legacy Firebase profile available', async () => {
+test('requires membership for Companion profiles and keeps field team summaries available', async () => {
     global.fetch.mockResolvedValueOnce({ ok: false, status: 403 });
     mount(account('expired-player'), profile);
     expect(await screen.findByText('An active USAW membership is required to see this team.')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Team roster' })).not.toBeInTheDocument();
     mount(null, '/teams/rebels');
-    expect(await screen.findByText('USAW field team')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', {name:'Rebels'})).toBeInTheDocument();
+    expect(screen.queryByText('USAW field team')).toBeNull();
     expect(screen.getByRole('link', { name: 'Sign in to request to join' })).toHaveAttribute('href', '/login?team=rebels');
-    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2));
 });
 
 
-test('field rosters require a live profile and stop displaying a removed account when its marker disappears', () => {
-    const active = 'active-id-001';
-    const former = 'former-id-001';
-    const roster = { ...legacy, leader: active, members: [['Field Captain', active], ['Former player', former]] };
-    const listeners = new Map();
-    onValue.mockImplementation((path, next) => {
-        listeners.set(path, value => next({ val: () => value }));
-        if (path === 'teams/rebels') next({ val: () => roster });
-        return () => listeners.delete(path);
-    });
+test('public field team details never load private rosters, removed players or captains', async () => {
     mount(null, '/teams/rebels');
-    const list = within(screen.getByRole('region', { name: 'Team roster' }));
-    const publish = (uid, field, value) => act(() => listeners.get(`users/${uid}/${field}`)(value));
-    publish(former, 'accountRemovedAt', 123);
-    expect(list.queryAllByRole('link')).toHaveLength(0);
-    publish(active, 'accountRemovedAt', null);
-    publish(active, 'name', 'Field Captain');
-    expect(list.getByRole('link', { name: /Field Captain/ })).toBeVisible();
-    publish(former, 'accountRemovedAt', null);
-    expect(list.queryByRole('link', { name: /Former player/ })).toBeNull();
-    publish(former, 'name', null);
-    expect(list.queryByRole('link', { name: /Former player/ })).toBeNull();
-    publish(active, 'accountRemovedAt', 124);
-    expect(list.queryAllByRole('link')).toHaveLength(0);
-    expect(screen.queryByRole('link', { name: 'Field Captain' })).toBeNull();
-    expect(onValue.mock.calls.map(([path]) => path)).not.toContain(`users/${former}`);
+    expect(await screen.findByRole('heading', { name: 'Rebels' })).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Team roster' })).toBeNull();
+    expect(screen.queryByText('Field Captain')).toBeNull();
+    expect(screen.queryByText('Team captain')).toBeNull();
+    expect(onValue).not.toHaveBeenCalled();
+});
+
+test('field team lookup fails closed when the summary service fails', async () => {
+    global.fetch.mockResolvedValueOnce({ ok: false, status: 503 });
+    mount(null, '/teams/rebels');
+    expect(await screen.findByRole('alert')).toHaveTextContent('temporarily unavailable');
+    expect(onValue).not.toHaveBeenCalled();
 });

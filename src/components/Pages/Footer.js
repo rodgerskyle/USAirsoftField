@@ -1,3 +1,4 @@
+import { PRIVACY_URL, DELETE_URL } from '../utils/playerPrivacy';
 import React, { Component, useState } from 'react';
 import { Container, Row, Col, InputGroup, FormControl, Button } from 'react-bootstrap/';
 import { Link } from "react-router-dom";
@@ -15,7 +16,9 @@ const FOOTER_LINKS = [
   { label: 'Store', href: 'https://www.usairsoft.com', external: true },
   { label: 'About Us', href: '/about' },
   { label: 'Contact Us', href: '/contact' },
-  { label: 'Privacy Policy', href: '/privacy' },
+  { label: 'Party text privacy', href: '/privacy' },
+  { label: 'Player privacy policy', href: PRIVACY_URL, external: true },
+  { label: 'Delete an account', href: DELETE_URL, external: true },
   { label: 'Terms & Conditions', href: '/terms' },
   { label: 'Suggestion Box', href: '/suggestions' },
 ];
@@ -136,6 +139,7 @@ const FooterAuth = () => (
 function FooterNonAuth({ emailMenu }) {
   const [status, setStatus] = useState(null);
   const [value, setValue] = useState("");
+  const [optIn, setOptIn] = useState(false);
 
   return (
     <FooterLayout>
@@ -146,12 +150,15 @@ function FooterNonAuth({ emailMenu }) {
             aria-label="Subscribe to our mailing list"
             className="footer-text"
             value={value}
-            onChange={(e) => setValue(e.target.value)}
+            onChange={(e) => { setValue(e.target.value); setOptIn(false); }}
           />
           <Button
             variant="outline-primary"
             className="footer-text public-footer-subscribe-button"
+            disabled={!optIn}
             onClick={(e) => {
+              if (!optIn) return;
+              setOptIn(false);
               subscribe(e, value, emailMenu, setStatus);
               setValue("");
             }}
@@ -159,6 +166,9 @@ function FooterNonAuth({ emailMenu }) {
             Subscribe
           </Button>
         </InputGroup>
+        <label><input type="checkbox" checked={optIn} onChange={e => setOptIn(e.target.checked)} />
+          {' '}I am at least 13 and want US Airsoft news and promotions by email.
+        </label>
         {status ? <div className="status-row-footer">{status}</div> : null}
       </div>
     </FooterLayout>

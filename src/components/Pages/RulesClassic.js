@@ -44,7 +44,7 @@ class Rules extends Component {
                                 Safety Meeting Brief 
                                 </ListGroup.Item>
                                 <ListGroup.Item action href="#link5">
-                                US Airsoft World, Inc. Officials
+                                US Airsoft, Inc. Officials
                                 </ListGroup.Item>
                                 <ListGroup.Item action href="#link6">
                                 Arena Play Days
@@ -96,7 +96,7 @@ const FacilityRules = () => (
             Release of Liability -
             <ul>
                 <li>
-                    The US Airsoft World, Inc. Form - Release of Liability, waiver of Claims, Express Assumption of Risk and Indemnity Agreement, must be signed prior to play.
+                    The US Airsoft, Inc. Form - Release of Liability, waiver of Claims, Express Assumption of Risk and Indemnity Agreement, must be signed prior to play.
                 </li>
             </ul>
         </li>
@@ -441,7 +441,7 @@ const PersonalSafety = () => (
 const Equipment = () => (
     <ol className="ol-rules">
         <li className="li-content-rules">
-            All airsoft guns must be transferred and brought into the facility “US Airsoft World, Inc.” in the box 
+            All airsoft guns must be transferred and brought into the facility “US Airsoft, Inc.” in the box
             it was purchased with, a soft or hard case. 
         </li>
         <li className="li-content-rules">

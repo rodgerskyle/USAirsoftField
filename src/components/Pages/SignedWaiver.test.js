@@ -42,3 +42,15 @@ test('prints the signing date for adults without adding a guardian section', () 
   expect(screen.queryByText(/Print Parent or Guardian/)).toBeNull();
   expect(screen.getAllByAltText('Waiver signature')).toHaveLength(1);
 });
+
+test.each([
+  [{}, 'US Airsoft World, Inc.'],
+  [{ agreementVersion: 'unknown' }, 'US Airsoft World, Inc.'],
+  [{ agreementVersion: 'us-airsoft-inc-v2' }, 'US Airsoft, Inc.'],
+  [{ additionalFields: { agreementVersion: 'us-airsoft-inc-v2' } }, 'US Airsoft, Inc.'],
+])('uses only an explicit agreement version for reprints (%j)', (version, expected) => {
+  const { container } = render(<SignedWaiver {...record} {...details} {...version} guardian={guardian} />);
+  expect(screen.getByText(expected)).toBeVisible();
+  expect(container.textContent).not.toContain(expected === 'US Airsoft, Inc.' ? 'US Airsoft World' : 'US Airsoft, Inc.');
+  expect(screen.getAllByAltText('Waiver signature').map(node => node.getAttribute('src'))).toEqual([participant, guardianInk]);
+});

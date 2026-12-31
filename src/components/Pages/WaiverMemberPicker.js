@@ -1,3 +1,4 @@
+import { restrictedProfile } from '../utils/playerPrivacy';
 import React, { useEffect, useRef, useState } from 'react';
 import { AsyncTypeahead } from 'react-bootstrap-typeahead';
 import { get } from 'firebase/database';
@@ -40,7 +41,7 @@ export default function WaiverMemberPicker({ firebase, selected, onChange, disab
     try {
       const snapshot = await get(firebase.user(candidate.id));
       const profile = snapshot.val();
-      if (!profile?.name?.trim() || profile.accountRemovedAt) throw new Error();
+      if (!profile?.name?.trim() || restrictedProfile(profile)) throw new Error();
       if (revision === selection.current) onChange({ id: candidate.id, name: profile.name.trim(), username: profile.username });
     } catch {
       if (revision === selection.current) setError('Could not verify this member. Clear the selection and search again.');
