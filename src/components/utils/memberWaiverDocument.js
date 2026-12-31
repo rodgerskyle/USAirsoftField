@@ -1,3 +1,4 @@
+import { CURRENT_AGREEMENT, ACCOUNT_HELP } from './playerPrivacy';
 import { waiverAge } from './waiverAge';
 
 // Signup and renewal use the canvas field names. The PDF renderer expects
@@ -6,13 +7,14 @@ export function memberWaiverDocument({ fname, lname, email, address, city, state
     pgname, pgphone, participantImg, pgImg }) {
     const signature = value => typeof value === 'string' && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]/.test(value);
     const age = waiverAge(dob);
-    if (!fname.trim() || !lname.trim() || age === null ||
+    if (age === null || age < 13) throw new Error(ACCOUNT_HELP);
+    if (!fname.trim() || !lname.trim() ||
         !signature(participantImg) || (age < 18 && (!pgname.trim() || !signature(pgImg)))) {
         throw new Error('Complete the participant details and all required signatures.');
     }
     return {
         name: (fname.trim() + ' ' + lname.trim()), email, address, city, state, zipcode, phone, dob, age,
-        participantSignature: participantImg,
+        agreementVersion: CURRENT_AGREEMENT, participantSignature: participantImg,
         ...(age < 18 && { guardian: { name: pgname.trim(), phone: pgphone, signature: pgImg } }),
     };
 }
