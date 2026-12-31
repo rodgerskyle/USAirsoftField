@@ -11,12 +11,20 @@ test('only specified fields of the exact public player are used', async () => {
       username: 'realname', renewal: 'private', freegames: 5, roles: { ADMIN: true }, profilepic: true, team: 'private', points: 10 }]));
   const player = await publicProfile(uid);
   expect(player.name).toBe('Falcon');
+  expect(player.publicAlias).toBe('Falcon');
   expect(player.points).toBe(10);
   for (const field of ['email', 'username', 'dob', 'renewal', 'freegames', 'roles', 'profilepic', 'team']) {
     expect(player).not.toHaveProperty(field);
   }
   expect(fetch).toHaveBeenCalledWith(expect.stringContaining('q=example-member-id'), expect.objectContaining({ credentials: 'omit', cache: 'no-store' }));
   expect(await publicProfile('nomatch-1234')).toBeNull();
+});
+
+test.each([null, undefined, '  ', 'hidden@example.org'])('a visible registered name is never a chosen alias when displayName is %p', async displayName => {
+  global.fetch = jest.fn(async () => response([{ id: uid, name: 'Registered Name', displayName }]));
+  const player = await publicProfile(uid);
+  expect(player.name).toBe('Registered Name');
+  expect(player).not.toHaveProperty('publicAlias');
 });
 
 test('unavailable, missing, or malformed public data never falls back to a raw account', async () => {

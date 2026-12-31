@@ -17,11 +17,16 @@ export async function publicStandings({ month, page = 1, query = '', signal } = 
     || !Number.isInteger(data.page) || !Number.isInteger(data.rankedPlayers)) throw new Error('Invalid standings.');
   return {
     page: data.page, pages: data.totalPages, total: data.totalPlayers, ranked: data.rankedPlayers,
-    players: data.players.filter(row => validId(row?.id)).map(row => ({
-      uid: row.id, name: text(row.displayName) || text(row.name) || 'USAW player',
-      position: row.rank, careerPoints: row.careerPoints, points: row.points,
-      wins: row.wins, losses: row.losses, prestigeCount: row.prestigeCount, featuredBadgeId: row.featuredBadgeId,
-    })),
+    players: data.players.filter(row => validId(row?.id)).map(row => {
+      // The visible name may be a registered name. Only a chosen alias can be copied to a roster.
+      const publicAlias = text(row.displayName);
+      return {
+        uid: row.id, name: publicAlias || text(row.name) || 'USAW player',
+        ...(publicAlias ? { publicAlias } : {}),
+        position: row.rank, careerPoints: row.careerPoints, points: row.points,
+        wins: row.wins, losses: row.losses, prestigeCount: row.prestigeCount, featuredBadgeId: row.featuredBadgeId,
+      };
+    }),
   };
 }
 
