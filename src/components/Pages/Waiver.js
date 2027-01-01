@@ -15,6 +15,7 @@ import SignaturePad from 'react-signature-pad-wrapper';
 import { Checkbox, FormControlLabel } from '@mui/material';
 import ReCAPTCHA from "react-google-recaptcha";
 import { withFirebase } from '../Firebase';
+import { waiverRoute, submitGuest } from '../../guestWaiverV2';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faCheckCircle } from '@fortawesome/free-solid-svg-icons';
 
@@ -109,6 +110,7 @@ const WaiverForm = (props) => {
     const [errorWaiver, setErrorWaiver] = useState(null);
     const [age, setAge] = useState(null);
     const recaptchaRef = useRef();
+    const route = waiverRoute(pending.current?.uid || selfUid, props.signPartyWaiver);
     const [showSuccessScreen, setShowSuccessScreen] = useState(false);
     const isMinor = age !== null && age < 18;
     const child = isMinor && age < 13;
@@ -231,9 +233,12 @@ const WaiverForm = (props) => {
             const signingAge = participantAge({
                 dob: formState.values.dob, member: uid ? account : null, guardianManaged,
             });
-            recaptchaRef.current?.reset?.();
+            if (route.v2 && !route.sitekey) throw new Error('Guest verification is unavailable. Please contact the field.');
+            const widget = recaptchaRef.current;
+            widget?.reset?.();
             const token = await executeRecaptcha('submit_waiver');
             if (!active.current) return;
+            if (widget !== recaptchaRef.current) throw new Error('The signing option changed. Please verify again.');
 
             const bearer = uid ? await memberToken(firebase, uid) : null;
             if (!active.current) return;
@@ -281,7 +286,7 @@ const WaiverForm = (props) => {
                 else setShowSuccessScreen(true);
                 return;
             }
-            const result = await firebase.submitWaiver()(waiverData);
+            const result = await submitGuest(firebase, route, waiverData);
             if (!active.current) return;
 
             if (result.data.success) {
@@ -765,12 +770,17 @@ const WaiverForm = (props) => {
                 </Container>
             </div>
 
-            <ReCAPTCHA
-                ref={recaptchaRef}
-                sitekey={process.env.REACT_APP_RECAPTCHA_V3_SITE_KEY}
-                size="invisible"
-                badge="bottomright"
-            />
+            {route.v2 && !route.sitekey ? (
+                <p role="alert">Guest verification is unavailable. Please contact the field.</p>
+            ) : (
+                <ReCAPTCHA
+                    key={route.v2 ? 'guest-v2' : 'shared'}
+                    ref={recaptchaRef}
+                    sitekey={route.sitekey}
+                    size="invisible"
+                    badge="bottomright"
+                />
+            )}
         </div>
     );
 };
