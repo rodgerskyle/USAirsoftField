@@ -135,13 +135,28 @@ function drawObjectives(layer,points,value,zoom,svg) {
 }
 
 // Player-facing artwork has no staff controls, device IDs or score data.
-export function mountObjectives({outer,legend,layer,svg,editable,scoreKey,initial,onChange}) {
+export function mountObjectives({outer,legend,layer,svg,editable,scoreKey,initial,onChange,heistDrop=false}) {
   let current=initial,referee,note;
   const banner=document.createElement('div');
   banner.className='rbm-objectives';
   legend.after(banner);
   const selects=[],calls=[];
   const modeId=initial.modeId;
+  const twoCaches=heistDrop && modeId==='skirmesh-dead-drop';
+  const visiblePoints=value=>twoCaches ? objectivePoints(value).slice(0,4) : objectivePoints(value);
+  // Keep the six-slot Dead Drop format. If a hidden slot occupies a chosen
+  // landmark, trade it for the visible slot's old location in the draft only.
+  function move(value,key,id) {
+    const next={...value,[key]:id};
+    if(twoCaches && !validObjectives(next,modeId) && validObjectives(value,modeId)){
+      const previous=objectivePoints(value).find(p=>p.key===key).id;
+      for(const spare of ['e','f']){
+        const swapped={...next,[spare]:previous};
+        if(validObjectives(swapped,modeId))return swapped;
+      }
+    }
+    return next;
+  }
   const change=patch=>{
     const next={...current,...patch};
     if(validObjectives(next,modeId)) onChange(normalizeObjectives(next,modeId));
@@ -149,10 +164,10 @@ export function mountObjectives({outer,legend,layer,svg,editable,scoreKey,initia
   const onCall=call=>change({call});
   if(editable){
     const tools=add(outer,'div','',{class:'rbm-placement'});
-    for(const {key,letter,role,device} of objectivePoints(defaultObjectives(modeId))){
+    for(const {key,letter,role,device} of visiblePoints(defaultObjectives(modeId))){
       const label=[letter,timedCalls(modeId)?'':role,device].filter(Boolean).join(' · ');
       const select=add(add(tools,'label',label),'select','',{'data-objective':key});
-      select.addEventListener('change',()=>change({[key]:Number(select.value)}));
+      select.addEventListener('change',()=>change(move(current,key,Number(select.value))));
       selects.push({select,key});
     }
     if(modeId==='sticky-bomb'){
@@ -188,11 +203,11 @@ export function mountObjectives({outer,legend,layer,svg,editable,scoreKey,initia
       add(banner,'strong','Waiting for the latest field locations…');
       return;
     }
-    const points=objectivePoints(value);
+    const points=visiblePoints(value);
     drawObjectives(layer,points,value,zoom,svg);
     banner.replaceChildren();
     banner.dataset.items=String(points.length);
-    add(banner,'strong',objectiveCaption(value));
+    add(banner,'strong',twoCaches?'Two caches · Four tagged cash packets each · Carry one at a time':objectiveCaption(value));
     for(const p of points){
       const item=add(banner,'span','',{'data-highlight':highlight(value,p.letter)});
       add(item,'b',p.letter);
@@ -217,7 +232,7 @@ export function mountObjectives({outer,legend,layer,svg,editable,scoreKey,initia
           }
           select.value=String(point.id);
           for(const opt of select.options) opt.disabled=opt.hasAttribute('data-retired') ||
-            !validObjectives({...value,[key]:Number(opt.value)},modeId);
+            !validObjectives(move(value,key,Number(opt.value)),modeId);
         });
         calls.forEach((btn,i)=>btn.setAttribute('aria-pressed',String(i===value.call)));
       }
@@ -227,6 +242,7 @@ export function mountObjectives({outer,legend,layer,svg,editable,scoreKey,initia
       const preset=defaultObjectives(modeId);
       const suggested=points.filter(p=>p.suggested).map(p=>p.letter);
       const detail=modeId==='sticky-bomb' ? 'Confirm both target sites with the ref.' :
+        twoCaches ? 'A and B are team drops. Put four tagged cash packets at C and four at D. Neither cache needs a reader.' :
         modeId==='skirmesh-dead-drop' ? 'A and B are team drops. Caches C–F use six packs each and no readers.' :
         modeId==='skirmesh-shield-down' ? 'Keep target 8B 41 with the checkpoint at D.' :
         'A and B default to the Blue Conexes. Confirm all locations before play.';
