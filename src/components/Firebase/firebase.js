@@ -137,6 +137,9 @@ class Firebase {
 
     submitWaiver = () => httpsCallable(this.func, 'submitWaiver');
 
+    // Reuse this app's existing default us-central1 Functions instance.
+    submitGuestWaiverV2 = () => httpsCallable(this.func, 'submitGuestWaiverV2');
+
     // Storage Database API
 
     membersWaivers = pdf => st_ref(this.st, `waivers/members/${pdf}`);
