@@ -1,14 +1,15 @@
 // Shared staff workspace for Field Companion and the main website. All durable
 // state, including the timer, comes from the authenticated event service.
 import { mountBriefingMap } from './round-briefing-map.js';
-import { defaultObjectives, isPlaytestMode, layoutModes, resolveLayoutMode } from './skirmesh-layouts.js';
+import { defaultObjectives, isPlaytestMode, layoutModes, objectivePoints, resolveLayoutMode, validObjectives } from './skirmesh-layouts.js';
 import { SKIRMESH_ROUND_MISSIONS } from './skirmesh-round-rules.js';
 import { cashLabel, cashMeters, heistCash, heistTotals, roundCash } from './heist-cash.js';
 const layoutId=r=>resolveLayoutMode(r.modeId,r.title);
 const playtests=layoutModes.filter(mode=>isPlaytestMode(mode.id));
 const playtest=r=>playtests.find(mode=>mode.id===layoutId(r));
 const skirmeshMode=r=>SKIRMESH_ROUND_MISSIONS.find(m=>m.id===layoutId(r));
-const mapHint=id=>isPlaytestMode(id)?'Box playtest · Staff score manually. No automated missions or patches.':
+const getawayId='heist-last-getaway';
+const mapHint=id=>id===getawayId?'Confirm the four starting bags. Map edits do not move readers in Skirmesh.':isPlaytestMode(id)?'Box playtest · Staff score manually. No automated missions or patches.':
   'Check the objective locations before the briefing. Only verified Skirmesh actions count toward missions.';
 const playerOutcome={camo:'Camo wins',solid:'Solid wins',both_win:'Both teams win',both_loss:'Both teams lose'};
 const sides = {camo:'Camo',solid:'Solid',draw:'Draw',skip:'Skipped'};
@@ -21,17 +22,40 @@ const isHeist = item=>item?.format==='heist';
 // Previously played heists have no jackpot draw. Keep their saved scoring rules.
 const cashEvent = item=>isHeist(item)&&Number.isInteger(item.jackpotJob);
 const lastJob = 5;
+// A cash finale has its own layout. Never submit it as a mission or a regular game.
+const eventLayout=(plan,i,round=plan.rounds[i])=>isHeist(plan) && plan.date===heistDate && i===lastJob &&
+  round.title==='The Last Getaway' && !round.modeId ? getawayId : layoutId(round);
+function getawayLocations(round) {
+  const positions=round.briefingMap?.objectives ?? defaultObjectives(getawayId);
+  if(!validObjectives(positions,getawayId))return '<small>Check the saved locations on the briefing map.</small>';
+  const [a,b,c,d,west,east,...starts]=objectivePoints(positions).map(point=>e(point.name));
+  return '<small><strong>Bank all game · $10,000</strong> A · Camo at '+a+' / B · Solid at '+b+'</small>'+
+    '<small><strong>Extraction at 5:00 left · $20,000</strong> C · Camo at '+c+' / D · Solid at '+d+'</small>'+
+    '<small><strong>Release at 5:00 left</strong> E · Bag 05 at '+west+' / F · Bag 06 at '+east+'</small>'+
+    '<small><strong>Opening bags</strong> '+starts.map((name,i)=>'0'+(i+1)+' · '+name).join(' / ')+'</small>';
+}
 const tvDisclosure = 'Anyone with the TV link can see the event name and date, current and past round names, clock, points, results and all-time series wins and draws. During a map briefing, viewers also see objectives and map drawings. Staff notes and referee briefings stay private.';
 const heistDisclosure = 'Anyone with the TV link can see the event, jobs, clock, results and vault totals. Barracks TV hides balances from 5:00 left in the Getaway until you confirm the event winner or draw. Map briefings show objectives and drawings. Staff notes, briefing text, slip numbers and the jackpot schedule stay private.';
 const priorRules = 'Jobs 1–5 award 2 points each. The finale awards 4. Draws split the points equally. Skipped jobs score zero. The crew with the most event points wins the day.';
 const cashRules = 'The crew with the most cash in its vault wins the day. Equal vaults are a draw. Skipped jobs pay nothing.';
 const heistNotes = (text='')=>text.replace(priorRules,cashRules);
 const heistBrief = (text='')=>text.replace('one three-point case','one case worth three packets');
-const eventNotes = item=>cashEvent(item)?heistNotes(item.notes):item.notes;
+function eventNotes(item) {
+  const text=cashEvent(item)?heistNotes(item.notes):item.notes;
+  if (isHeist(item) && item.date===heistDate && ['planned','live'].includes(item.status) &&
+      text===templates.heist().notes.replace('Jobs 1–5 use A and B for the Blue Conexes and C and D for field readers. For the finale, follow its own map.',
+        'A = Blue Conex 1, B = Blue Conex 2, C = Field 1, D = Field 2.')) return templates.heist().notes;
+  return text;
+}
 // Some Jan 1 plans were saved before the packet count changed. Only adapt
 // the original Job 4 text for staff, leaving custom briefings and history alone.
 const previousSplitBriefing = 'Four caches contain six tagged packets each. Carry one to your crew’s Blue Conex. A is Camo, B is Solid. Scan and hand it to the ref. Set it down on a hit. Each accepted delivery counts once. Packet 24 counts as three only in the referee tally. The higher tally wins. Ties draw. If all 24 arrive early, hunt hidden cash until the horn.';
+const previousGetawayBriefing='Four bags start at neutral sites. Take one visible bag. Set it down on a hit. Either crew can recover it. A handoff at your bank pays $10,000 all game. With 5:00 left, two more bags appear, one per Blue Conex, and the special extraction opens for $20,000 per bag. One handoff per ID. Slips and any gold bar go to your bank only. Unbanked bags score zero. No win bonus. The crew with the most total event cash wins.';
 function scheduledBriefing(item,r) {
+  if (item.rounds[lastJob]===r && (item.status==='planned'||item.status==='live') && !r.result &&
+      r.briefing===previousGetawayBriefing && eventLayout(item,lastJob)===getawayId) {
+    return templates.heist().rounds[lastJob].briefing;
+  }
   if (isHeist(item) && item.date===heistDate && (item.status==='planned'||item.status==='live') &&
       item.rounds[3]===r && !r.result && r.title==='Split the Score' &&
       r.modeId==='skirmesh-dead-drop' && r.briefing===previousSplitBriefing) {
@@ -50,7 +74,7 @@ const heistDate = '2027-01-01';
 const heistJob = (title,modeId,briefing) => ({...blankRound(title,briefing,0),modeId});
 const templates = {
   heist:()=>({format:'heist',title:'The Countdown Heist',date:heistDate,
-    notes:'9 AM – 3 PM Pacific in Anderson, CA. HK Army raffle prize – Hostile Boogie Man Hi-Capa airsoft pistol. Camo is yellow. Solid is blue. A = Blue Conex 1, B = Blue Conex 2, C = Field 1, D = Field 2. Secure one safe per crew. Eight numbered cash packs per round. Hide the one gold bar only in the secret round picked by the desk. It pays $5,000 once at a crew bank before the horn, never double at extraction. Carry one item, drop on a hit. Skirmesh scores do not convert to cash. '+cashRules,
+    notes:'9 AM – 3 PM Pacific in Anderson, CA. HK Army raffle prize – Hostile Boogie Man Hi-Capa airsoft pistol. Camo is yellow. Solid is blue. Jobs 1–5 use A and B for the Blue Conexes and C and D for field readers. For the finale, follow its own map. Secure one safe per crew. Eight numbered cash packs per round. Hide the one gold bar only in the secret round picked by the desk. It pays $5,000 once at a crew bank before the horn, never double at extraction. Carry one item, drop on a hit. Skirmesh scores do not convert to cash. '+cashRules,
     rounds:[
       heistJob('Secure the Routes','skirmesh-gridlock',
         'Capture and hold both Blue Conexes and Field 1 and 2. All four are equal. Help teammates finish captures. Only steady lights earn hold points. Highest Skirmesh control score at 25 minutes wins. Equal scores draw. Hand numbered cash to your bank ref.'),
@@ -63,7 +87,7 @@ const templates = {
       heistJob('Beat the Lockdown','skirmesh-ghost-run',
         'Players vote on direction before setup. Both crews run the winning route, C to D or D to C. A tie goes C to D. Use the same band at entry, both different Blue Conexes in either order and exit. Finish within 20 minutes and before the horn. Hits do not reset the clock. Re-enter for another attempt. The crew with more confirmed finishes wins. Equal totals draw.'),
       {...blankRound('The Last Getaway',
-        'Four bags start at neutral sites. Take one visible bag. Set it down on a hit. Either crew can recover it. A handoff at your bank pays $10,000 all game. With 5:00 left, two more bags appear, one per Blue Conex, and the special extraction opens for $20,000 per bag. One handoff per ID. Slips and any gold bar go to your bank only. Unbanked bags score zero. No win bonus. The crew with the most total event cash wins.',0),minutes:15},
+        '15 minutes. Bags 01–04 start at G–J. Carry one visible bag. If hit, drop it where you fell. Either crew can recover it. Bank any bag all game for $10,000 at A (Camo) or B (Solid). With 5:00 left, release bags 05 and 06 at the Blue Conexes (E and F). Open extraction for $20,000 per bag at C (Camo) or D (Solid). Scan once at your crew’s reader and give the bag to the ref. Retire each accepted bag. Slips and the gold bar go to bank refs only. Bags in play at the horn pay zero. No win bonus. Most event cash wins.',0),minutes:15},
     ]}),
   cold:()=>({title:'Operation Cold Start',date:'',notes:'Track time advantages in the round notes. Confirm the overall winner after the finale.',
     rounds:[blankRound('Bottle Domination'),blankRound('Power Struggle','The winning team gets a 15-second advantage in the finale. A draw gives neither team an advantage.'),
@@ -82,7 +106,7 @@ function staffEvent(item) {
 }
 function planOf(item) {
   const {title,date,notes}=item;
-  return {title,date,notes:isHeist(item)?heistNotes(notes):notes,...(isHeist(item)?{format:'heist'}:{}),
+  return {title,date,notes:isHeist(item)?heistNotes(eventNotes(item)):notes,...(isHeist(item)?{format:'heist'}:{}),
     rounds:item.rounds.map(r=>{
       const {title,minutes,points,modeId,briefingMap}=r;
       const briefing=isHeist(item)?heistBrief(scheduledBriefing(item,r)):r.briefing;
@@ -195,7 +219,8 @@ function roundList(item,current,controls=false) {
       (playtest(r)?'<small>Box playtest · '+e(playtest(r).name)+'</small>':'')+
       (skirmeshMode(r)?'<small>Skirmesh · '+e(skirmeshMode(r).name)+'</small>':'')+
       (r.playerResult&&r.credit?'<small>'+playerOutcome[r.playerResult]+' · '+r.credit.saved+' of '+(r.credit.camo+r.credit.solid)+' player records saved</small>':'')+
-      (r.briefing?'<details><summary>Briefing</summary>'+notes(briefFor(item,r))+'</details>':'')+'</div>'+
+      (r.briefing?'<details><summary>Briefing</summary>'+notes(briefFor(item,r))+
+        (finale && !r.result && ['planned','live'].includes(item.status) && eventLayout(item,i)===getawayId?getawayLocations(r):'')+'</details>':'')+'</div>'+
       '<div class="ops-outcome">'+(r.result?'<b data-side="'+r.result+'">'+sides[r.result]+'</b>':now?'<b>'+(r.startedAt?'Current':'Next')+'</b>':'')+actions+'</div></li>';
   }).join('')+'</ol></section>';
 }
@@ -300,6 +325,9 @@ function activeRound(item,index) {
   const choices=finale?(r.loot?[cash?leader(roundCash(r,index)):lootWinner(r.loot),'skip']:['skip']):undefined;
   const mission=skirmeshMode(r),layout=playtest(r);
   const briefing=(r.briefing?'<div class="ops-brief"><h4>Referee briefing · Staff only</h4>'+notes(briefFor(item,r))+'</div>':'')+
+    (eventLayout(item,index)===getawayId?'<div class="ops-brief"><h4>Skirmesh · The Last Getaway</h4>'+
+      getawayLocations(r)+roundMapControls(r,index,false)+
+      '<small>Run The Last Getaway in Skirmesh. Staff both extraction readers and keep them closed until 5:00. Collect each bag after one scan. Enter deposits by crew and destination here. Tag points do not set the cash payout.</small></div>':'')+
     (layout?'<div class="ops-brief"><h4>Box playtest · '+e(layout.name)+'</h4>'+
       roundMapControls(r,index,true)+
       '<small>Local scores stay on this device. Record the round result separately.</small></div>':'')+
@@ -359,12 +387,12 @@ function editor(plan,editing,conflicted) {
     '<div class="ops-fields"><label>Round name<input name="roundTitle" required maxlength="80" value="'+e(r.title)+'"></label>'+
     '<label>Minutes<input type="number" name="minutes" min="1" max="180" required inputmode="numeric" value="'+e(r.minutes)+'"'+(heist&&i===lastJob?' readonly':'')+'></label>'+
     (heist?'':'<label>Points<input type="number" name="points" min="0" max="99" required inputmode="numeric" value="'+e(r.points)+'"></label>')+'</div>'+
-    '<label>Skirmesh mode<select name="modeId"><option value="">Detect from round name</option>'+
+    '<label>Skirmesh mode<select name="modeId"><option value="">'+(eventLayout(plan,i)===getawayId?'The Last Getaway · cash finale':'Detect from round name')+'</option>'+
     SKIRMESH_ROUND_MISSIONS.map(m=>'<option value="'+m.id+'" '+(r.modeId===m.id?'selected':'')+'>'+e(m.name)+'</option>').join('')+
     '<optgroup label="Box playtests · manual scoring">'+playtests.map(m=>'<option value="'+m.id+'" '+(r.modeId===m.id?'selected':'')+'>'+e(m.name)+'</option>').join('')+'</optgroup>'+
     '</select><small>For a custom event title, choose the game you’ll run in Skirmesh.</small></label>'+
-    '<div data-layout '+(layoutId(r)?'':'hidden')+'>'+button('open-map','Briefing map','',indexAttr(i))+
-      '<small>'+mapHint(layoutId(r))+'</small></div>'+
+    '<div data-layout '+(eventLayout(plan,i)?'':'hidden')+'>'+button('open-map','Briefing map','',indexAttr(i))+
+      '<small>'+mapHint(eventLayout(plan,i))+'</small></div>'+
     '<div class="ops-adjust"><details '+(r.briefing?'open':'')+'><summary>Referee briefing</summary><textarea name="briefing" rows="2" aria-label="Briefing for round '+(i+1)+'" maxlength="600">'+e(r.briefing)+'</textarea></details>'+
     (heist?'':group(...[['up','Move up',i===0],['down','Move down',i===plan.rounds.length-1],['remove','Remove',plan.rounds.length===1]].map(([action,label,disabled])=>
       button(action,label,'ops-link',indexAttr(i)+' aria-label="'+label+' round '+(i+1)+'"'+(disabled?' disabled':'')))))+'</div></fieldset>').join('');
@@ -383,20 +411,23 @@ function editor(plan,editing,conflicted) {
 function readPlan(form,previous) {
   const value=(area,name)=>area.querySelector('[name="'+name+'"]').value;
   const number=(area,name)=>value(area,name)===''?'':Number(value(area,name));
-  return {title:value(form,'title'),date:value(form,'date'),notes:value(form,'notes'),...(isHeist(form.dataset)?{format:'heist'}:{}),
+  const meta={date:value(form,'date'),...(isHeist(form.dataset)?{format:'heist'}:{})};
+  return {title:value(form,'title'),...meta,notes:value(form,'notes'),
     rounds:Array.from(form.querySelectorAll('[data-round]'),(r,i)=>{
       const round={title:value(r,'roundTitle'),minutes:number(r,'minutes'),points:isHeist(form.dataset)?0:number(r,'points'),briefing:value(r,'briefing'),
         ...(value(r,'modeId')?{modeId:value(r,'modeId')}:{})};
       const map=previous?.rounds[i]?.briefingMap;
       // A different game uses its own default objectives. Never move marks between games.
-      if(map && layoutId(round)===map.objectives?.modeId)round.briefingMap=map;
+      if(map && eventLayout(meta,i,round)===map.objectives?.modeId)round.briefingMap=map;
       return round;
     })};
 }
 function updateTotal(form) {
-  const rounds=readPlan(form).rounds;
+  const plan=readPlan(form),rounds=plan.rounds;
   form.querySelectorAll('[data-layout]').forEach((node,i)=>{
-    const modeId=layoutId(rounds[i]);
+    const modeId=eventLayout(plan,i);
+    const selector=node.parentElement.querySelector('[name=modeId]');
+    selector.options[0].textContent=modeId===getawayId?'The Last Getaway · cash finale':'Detect from round name';
     node.hidden=!modeId;
     node.querySelector('small').textContent=mapHint(modeId);
   });
@@ -588,7 +619,7 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
   }
   function openMap(index) {
     const plan=draft ? readPlan(find('form'),draft.plan) : event();
-    const round=plan.rounds[index],modeId=layoutId(round);
+    const round=plan.rounds[index],modeId=eventLayout(plan,index);
     if(!modeId)return;
     const started=!!round.startedAt,manual=isPlaytestMode(modeId);
     const map=round.briefingMap || {marks:[],view:{zoom:1,x:.5,y:.5},objectives:defaultObjectives(modeId)};
@@ -598,7 +629,7 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
     dialog.setAttribute('aria-label','Round '+(index+1)+' briefing map');
     const info=draft?'Apply your map, then save the event plan.':started?(manual?'Round underway. Scores stay on this device.':'Round underway. The map is locked.'):
       round.briefingActive?'Saving updates this briefing on Event TV when on air.':'Save the map, then start the briefing to show it on Event TV when on air.';
-    dialog.innerHTML='<header><small>Round '+(index+1)+' · '+e(layoutModes.find(mode=>mode.id===modeId).name)+'</small><h3>'+e(round.title||'Briefing map')+'</h3><p>'+info+'</p></header>'+
+    dialog.innerHTML='<header><small>Round '+(index+1)+' · '+(modeId===getawayId?'Cash finale':e(layoutModes.find(mode=>mode.id===modeId).name))+'</small><h3>'+e(round.title||'Briefing map')+'</h3><p>'+info+'</p></header>'+
       '<div data-map-host></div>'+group(button('dismiss',started?'Close':'Cancel'),
         started?'':button('confirm',draft?'Apply to plan':round.briefingActive?'Update briefing map':'Save map','ops-primary'));
     if(typeof dialog.showModal==='function')dialog.showModal();
@@ -765,8 +796,10 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
       dismiss();
       if(draft){
         // Pin a detected game when staff applies a map so renaming the round keeps the layout.
-        plan.rounds[index].modeId=layoutId(plan.rounds[index]);
-        body.querySelectorAll('[name=modeId]')[index].value=plan.rounds[index].modeId;
+        if(eventLayout(plan,index)!==getawayId) {
+          plan.rounds[index].modeId=layoutId(plan.rounds[index]);
+          body.querySelectorAll('[name=modeId]')[index].value=plan.rounds[index].modeId;
+        }
         plan.rounds[index].briefingMap=map;
         draft.plan=plan;dirty=true;
         message('Map applied. Save the plan to keep this change.');

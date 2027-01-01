@@ -8,6 +8,7 @@ import { AuthUserContext } from '../session';
 import AdminFieldTools from './AdminFieldTools';
 import AdminLayout from '../constants/admindrawer';
 import { mountOperationSeries } from './operation-series';
+import { defaultObjectives, layoutModes, objectivePoints, validObjectives } from './skirmesh-layouts';
 
 jest.mock('../Firebase', () => {
   const context = jest.requireActual('../Firebase/context');
@@ -467,7 +468,10 @@ test('offers the daytime Countdown Heist and a read-only TV preview from the eve
   expect(screen.getByDisplayValue('The Last Getaway')).toBeVisible();
   expect(rows[5].querySelector('[name="minutes"]')).toHaveAttribute('readonly');
   expect(rows[5].querySelector('[name="modeId"]')).toHaveValue('');
-  expect(rows[5].querySelector('[data-layout]')).not.toBeVisible();
+  expect(rows[5].querySelector('[data-layout]')).toBeVisible();
+  expect(rows[5].querySelector('[data-op="open-map"][data-index="5"]')).toBeEnabled();
+  expect(rows[5].querySelector('[name="modeId"] option').textContent).toBe('The Last Getaway · cash finale');
+  expect(rows[5].querySelector('[name="briefing"]').value).toContain('Bags 01–04 start at G–J');
   expect(rows[5].querySelector('[name="briefing"]').value).toMatch(/\$10,000.*5:00 left.*\$20,000 per bag.*No win bonus/);
   expect(document.querySelectorAll('[name="points"]')).toHaveLength(0);
   expect(screen.getByText(/one random job gets the .*Golden Jackpot/i)).toBeVisible();
@@ -492,6 +496,20 @@ test('offers the daytime Countdown Heist and a read-only TV preview from the eve
   ]);
   expect(plan.rounds[5]).not.toHaveProperty('modeId');
   expect(plan.rounds[5]).not.toHaveProperty('briefingMap');
+});
+
+test('the six-bag getaway map keeps its four readers and both late releases separate from ordinary games', () => {
+  const id = 'heist-last-getaway';
+  const objectives = defaultObjectives(id);
+  expect(layoutModes.some(mode => mode.id === id)).toBe(false);
+  expect(validObjectives(objectives, id)).toBe(true);
+  const points = objectivePoints(objectives);
+  expect(points.map(point => point.letter).join('')).toBe('ABCDEFGHIJ');
+  expect(points.slice(0, 6).map(point => point.id)).toEqual([62, 63, 44, 43, 8, 9]);
+  expect(points.slice(0, 4).map(point => point.device)).toEqual(['8B 1E', '8B 20', '8B 34', '8B 47']);
+  expect(points.slice(4).every(point => !point.device)).toBe(true);
+  expect(validObjectives({ ...objectives, j: objectives.a }, id)).toBe(false);
+  expect(validObjectives({ ...objectives, g: 0 }, id)).toBe(false);
 });
 
 test('the staff website submits slip owners to the shared service and retains cash during the TV blackout', async () => {
