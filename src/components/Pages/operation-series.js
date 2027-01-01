@@ -28,7 +28,18 @@ const cashRules = 'The crew with the most cash in its vault wins the day. Equal 
 const heistNotes = (text='')=>text.replace(priorRules,cashRules);
 const heistBrief = (text='')=>text.replace('one three-point case','one case worth three packets');
 const eventNotes = item=>cashEvent(item)?heistNotes(item.notes):item.notes;
-const briefFor = (item,r)=>cashEvent(item)?heistBrief(r.briefing):r.briefing;
+// Some Jan 1 plans were saved before the packet count changed. Only adapt
+// the original Job 4 text for staff, leaving custom briefings and history alone.
+const previousSplitBriefing = 'Four caches contain six tagged packets each. Carry one to your crew’s Blue Conex. A is Camo, B is Solid. Scan and hand it to the ref. Set it down on a hit. Each accepted delivery counts once. Packet 24 counts as three only in the referee tally. The higher tally wins. Ties draw. If all 24 arrive early, hunt hidden cash until the horn.';
+function scheduledBriefing(item,r) {
+  if (isHeist(item) && item.date===heistDate && (item.status==='planned'||item.status==='live') &&
+      item.rounds[3]===r && !r.result && r.title==='Split the Score' &&
+      r.modeId==='skirmesh-dead-drop' && r.briefing===previousSplitBriefing) {
+    return templates.heist().rounds[3].briefing;
+  }
+  return r.briefing;
+}
+const briefFor = (item,r)=>cashEvent(item)?heistBrief(scheduledBriefing(item,r)):scheduledBriefing(item,r);
 const formatDay = new Intl.DateTimeFormat('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
 const eventDate = item => formatDay.format(new Date(item.date+'T12:00:00Z'));
 const escapeText = text => String(text??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -48,7 +59,7 @@ const templates = {
       heistJob('The Counter-Heist','skirmesh-vault-shift',
         'Capture either Blue Conex to take one RAID bundle while your color is steady. Scan at your crew rack and leave it there. C is Camo, D is Solid. Either crew can steal from the open racks. Only a confirmed deposit moves credit. Drop carried loot if hit. Highest Unique Loot score wins. Ties draw. The safes stay protected.'),
       heistJob('Split the Score','skirmesh-dead-drop',
-        'Four caches contain six tagged packets each. Carry one to your crew’s Blue Conex. A is Camo, B is Solid. Scan and hand it to the ref. Set it down on a hit. Each accepted delivery counts once. Packet 24 counts as three only in the referee tally. The higher tally wins. Ties draw. If all 24 arrive early, hunt hidden cash until the horn.'),
+        'Two caches each hold four tagged cash packets. Carry one to your crew’s Blue Conex. A is Camo, B is Solid. Scan and hand it to the ref. Set it down on a hit. Each accepted delivery counts once. Packet 24 counts as three only in the referee tally. The higher tally wins. Ties draw. If all eight arrive early, hunt hidden cash until the horn.'),
       heistJob('Player’s Choice Job','skirmesh-ghost-run',
         'Players vote on direction before setup. Both crews run the winning route, C to D or D to C. A tie goes C to D. Use the same band at entry, both different Blue Conexes in either order and exit. Finish within 20 minutes and before the horn. Hits do not reset the clock. Re-enter for another attempt. The crew with more confirmed finishes wins. Equal totals draw.'),
       {...blankRound('The Last Getaway',
@@ -63,7 +74,11 @@ const templates = {
 function planOf(item) {
   const {title,date,notes}=item;
   return {title,date,notes:isHeist(item)?heistNotes(notes):notes,...(isHeist(item)?{format:'heist'}:{}),
-    rounds:item.rounds.map(({title,minutes,points,briefing,modeId,briefingMap})=>({title,minutes,points,briefing:isHeist(item)?heistBrief(briefing):briefing,modeId,briefingMap}))};
+    rounds:item.rounds.map(r=>{
+      const {title,minutes,points,modeId,briefingMap}=r;
+      const briefing=isHeist(item)?heistBrief(scheduledBriefing(item,r)):r.briefing;
+      return {title,minutes,points,briefing,modeId,briefingMap};
+    })};
 }
 function tally(item) {
   if(cashEvent(item))return heistTotals(item.rounds);
@@ -582,6 +597,7 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
     dialog.scrollTop=0;
     review.mapView=mountBriefingMap(dialog.querySelector('[data-map-host]'),{
       imageUrl:assetRoot+'field-map.jpg',map,pins:{},modeId,editable:!started,
+      heistDrop:isHeist(plan) && plan.date===heistDate && index===3 && !round.result && round.title==='Split the Score',
       scoreKey:draft||!manual?undefined:'event:'+plan.id+':'+index,
       onChange(next){review.map=next;review.changed=true;},
     });

@@ -162,7 +162,7 @@ const hints = {
 };
 let hintSerial = 0;
 
-export function mountBriefingMap(container, { imageUrl, map, pins, editable = false, onChange, modeId, scoreKey }) {
+export function mountBriefingMap(container, { imageUrl, map, pins, editable = false, onChange, modeId, scoreKey, heistDrop = false }) {
   const layout = modeId ?? map?.objectives?.modeId;
   function readState(value) {
     // The briefing may arrive before the catalog that defines its locations.
@@ -191,7 +191,7 @@ export function mountBriefingMap(container, { imageUrl, map, pins, editable = fa
   const gestureLayer = stage.querySelector('[data-layer="gesture"]'), hint = outer.querySelector('.rbm-hint');
   const overlay = state.objectives && mountObjectives({
     outer, legend, layer: stage.querySelector('[data-layer="objectives"]'), svg, editable, scoreKey,
-    initial: state.objectives,
+    initial: state.objectives, heistDrop,
     onChange(objectives) {
       state = {...state, objectives};
       paint();
