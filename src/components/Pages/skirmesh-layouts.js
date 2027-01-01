@@ -121,6 +121,15 @@ const original = [
     roles:['Relay','Relay','Relay','Shield + checkpoint'],suggested:'c'},
   {id:'sticky-bomb',name:'Sticky Bomb',c:8,d:9,roles:['Site A','Site B']},
 ];
+// This is a briefing for one cash finale. Keep it out of regular missions,
+// playtests, quick briefings and detection by round name.
+const getaway = {
+  id:'heist-last-getaway',
+  locations:{a:62,b:63,c:44,d:43,e:8,f:9,g:38,h:14,i:21,j:49},
+  roles:['Camo bank','Solid bank','Camo extraction','Solid extraction',
+    'Bag 05 · 5:00 left','Bag 06 · 5:00 left','Bag 01 · Start','Bag 02 · Start','Bag 03 · Start','Bag 04 · Start'],
+  suggested:'ghij'
+};
 const presets = [...original,...manual];
 export const layoutModes = presets.map(({id,name})=>({id,name}));
 export const isLayoutMode = id => presets.some(p=>p.id===id);
@@ -133,10 +142,12 @@ export function resolveLayoutMode(modeId,title) {
 // Sticky Bomb already stores its two readers under c/d. Other modes used to
 // imply both Conexes. Keep their old wire format until a reader moves.
 const conexDefaults = {a:8,b:9};
-export const locationKeys = id => id==='sticky-bomb' ? ['c','d'] :
+export const locationKeys = id => id===getaway.id ? Object.keys(getaway.locations) :
+  id==='sticky-bomb' ? ['c','d'] :
   id==='skirmesh-dead-drop' ? ['a','b','c','d','e','f'] : ['a','b','c','d'];
-const locationId = (value,key) => Object.hasOwn(value,key) ? value[key] : conexDefaults[key];
+const locationId = (value,key) => value.modeId===getaway.id || Object.hasOwn(value,key) ? value[key] : conexDefaults[key];
 export function defaultObjectives(modeId) {
+  if (modeId===getaway.id) return {modeId,...getaway.locations,call:0};
   const preset = presets.find(a=>a.id===modeId);
   return preset ? {modeId,c:preset.c,d:preset.d,...(preset.e!=null?{e:preset.e,f:preset.f}:{}),call:0} : null;
 }
@@ -243,7 +254,7 @@ watchFieldMap();
 
 export const timedCalls = id => id==='skirmesh-crosswire'||id==='skirmesh-switchback';
 function checkObjectives(value,modeId,allowPending) {
-  if (!value || typeof value!=='object'||Array.isArray(value)||!isLayoutMode(modeId)||value.modeId!==modeId) return false;
+  if (!value || typeof value!=='object'||Array.isArray(value)||(modeId!==getaway.id&&!isLayoutMode(modeId))||value.modeId!==modeId) return false;
   const keys=locationKeys(modeId);
   if (Object.keys(value).some(k=>k!=='modeId' && k!=='call' && !keys.includes(k)) || !Number.isInteger(value.call) ||
       value.call<0 || value.call>(timedCalls(modeId)?4:0)) return false;
@@ -266,23 +277,25 @@ export function normalizeObjectives(value,modeId) {
   if(result && validObjectives(value,modeId)){
     for(const key of locationKeys(modeId)){
       const id=locationId(value,key);
-      if(id!==conexDefaults[key]) result[key]=id;
+      if(modeId===getaway.id || id!==conexDefaults[key]) result[key]=id;
     }
     result.call=value.call;
   }
   return result;
 }
 export function objectivePoints(value) {
-  const preset=presets.find(p=>p.id===value.modeId);
+  const finale=value.modeId===getaway.id;
+  const preset=finale ? getaway : presets.find(p=>p.id===value.modeId);
   return locationKeys(value.modeId).map((key,i)=>{
     const id=locationId(value,key);
     const [title,x,y]=sites[id];
-    const letter='ABCDEF'[i];
+    const letter='ABCDEFGHIJ'[i];
     const role=preset?.roles?.[i] || playtestRole(value,letter);
     const cache=value.modeId==='skirmesh-dead-drop' && i>=2;
+    const defaults=finale ? getaway.locations : preset;
     return {letter,id,name:title,x:x/3000,y:y/1688,
-      key, role, suggested:!!preset?.suggested?.includes(key) && preset[key]===id,
-      device:cache?null:['8B 1E','8B 20','8B 34','8B 47'][i]};
+      key, role, suggested:!!preset?.suggested?.includes(key) && defaults[key]===id,
+      device:cache||i>=4 ? null : ['8B 1E','8B 20','8B 34','8B 47'][i]};
   });
 }
 export const objectiveNames = value => objectivePoints(value).map(p=>p.name);
@@ -305,6 +318,7 @@ export function objectiveCaption(objectives) {
   const {call,modeId}=objectives;
   const minutes=(call+1)*5+' min';
   switch(modeId) {
+    case getaway.id: return 'Bank $10,000 all game · At 5:00 left, bags 05–06 enter play and $20,000 extraction opens';
     case 'skirmesh-gridlock': return 'Hold any of the four points · All score equally';
     case 'skirmesh-dead-drop': return 'Six packs per cache · Bank one at a time at your team’s drop';
     case 'skirmesh-ghost-run': return 'Enter at C → visit A and B in either order → exit at D within 20 min';

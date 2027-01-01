@@ -19,6 +19,13 @@ export const objectiveCSS = `
 .rbm-objectives b {background:#f5f8fc;color:#102437;flex:none;border-radius:50%;width:1.65em;line-height:1.65;text-align:center}
 .rbm-objectives[data-items="2"]{grid-template-columns:repeat(2,minmax(0,1fr))}
 .rbm-objectives[data-items="6"]{grid-template-columns:repeat(3,minmax(0,1fr))}
+.rbm-objectives[data-items="10"]{grid-template-columns:repeat(2,minmax(0,1fr));text-align:left}
+.rbm-objectives[data-items="10"] strong{text-align:center}
+.rbm-objectives[data-items="10"] small{font-weight:700;color:var(--pin-color)}
+@container (min-width:940px){
+  .rbm-objectives[data-items="10"]{grid-template-columns:repeat(5,minmax(0,1fr));grid-template-rows:auto auto auto;grid-auto-flow:column}
+}
+#event-briefing .rbm-objectives[data-items="10"]{grid-template-columns:repeat(5,minmax(0,1fr));grid-template-rows:auto auto auto;grid-auto-flow:column;font-size:1.16em}
 .rbm-objectives span b{background:var(--pin-color,#f5f8fc)}
 .rbm-objectives small{display:block;font-size:.8em;color:#bad0e5;font-weight:500;line-height:1.1}
 .rbm-objectives span>div{min-width:0}
@@ -50,6 +57,7 @@ function add(parent,tag,text,attrs={}) {
 function pinColor(point) {
   if(point.role.startsWith('Camo')) return '#ffdf50';
   if(point.role.startsWith('Solid')) return '#7fceff';
+  if(point.role.startsWith('Bag')) return 'EF'.includes(point.letter)?'#ffab87':'#6de7cd';
   if(point.role.startsWith('Cache')) return '#6de7cd';
   if(point.role==='Entry') return '#69e7b7';
   if(point.role==='Exit' || point.role.startsWith('Shield')) return '#ffab87';
@@ -110,7 +118,8 @@ function drawObjectives(layer,points,value,zoom,svg) {
     const shape={d:footprint.d,transform:'scale('+1600/3000+' '+900/1688+')','stroke-linejoin':'round'};
     layer.append(svg('path',{...shape,fill:'none',stroke:'#06131e','stroke-width':18/zoom}));
     layer.append(svg('path',{...shape,fill:color,stroke:color,'stroke-width':(active?11:8)/zoom,
-      'data-landmark':point.id,'data-standby':value.modeId==='skirmesh-switchback' && !active}));
+      'data-landmark':point.id,'data-standby':value.modeId==='heist-last-getaway'
+        ? 'CDEF'.includes(point.letter) : value.modeId==='skirmesh-switchback' && !active}));
   }
   for(const point of positions){
     const {letter,x,y,name,role}=point;
@@ -242,6 +251,7 @@ export function mountObjectives({outer,legend,layer,svg,editable,scoreKey,initia
       const preset=defaultObjectives(modeId);
       const suggested=points.filter(p=>p.suggested).map(p=>p.letter);
       const detail=modeId==='sticky-bomb' ? 'Confirm both target sites with the ref.' :
+        modeId==='heist-last-getaway' ? 'Confirm four opening pickups at G–J. Use A and B all game. With 5:00 left, release bags at E and F and open C and D together.' :
         twoCaches ? 'A and B are team drops. Put four tagged cash packets at C and four at D. Neither cache needs a reader.' :
         modeId==='skirmesh-dead-drop' ? 'A and B are team drops. Caches C–F use six packs each and no readers.' :
         modeId==='skirmesh-shield-down' ? 'Keep target 8B 41 with the checkpoint at D.' :
@@ -249,7 +259,9 @@ export function mountObjectives({outer,legend,layer,svg,editable,scoreKey,initia
       note.dataset.warning=String(near||suggested.length>0||selects.some(({key})=>value[key]!==preset[key]));
       note.textContent=(near?'Check nearby pins for overlap. Zoom in to inspect. ':'')+
         (suggested.length?'Suggested locations for '+suggested.join(', ')+'. ':'')+
-        detail+' Move the readers and update Skirmesh separately.';
+        detail+(modeId==='heist-last-getaway'
+          ? ' Only A–D use readers. Match any reader changes in Skirmesh.'
+          : ' Move the readers and update Skirmesh separately.');
     }
     if(scoreKey && isPlaytestMode(modeId)){
       const names=points.map(p=>p.name);
