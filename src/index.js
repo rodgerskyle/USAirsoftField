@@ -3,6 +3,7 @@ import { render } from 'react-dom';
 import { createTheme, ThemeProvider } from '@mui/material/styles';
 import './index.css';
 import App from './App';
+import { guestFrameKey } from './guestWaiverV2';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import * as serviceWorker from './serviceWorker';
 import Firebase, { FirebaseContext } from './components/Firebase';
@@ -29,9 +30,12 @@ const fieldTheme = createTheme({
 
 // Some hosts rewrite nested HTML requests to the SPA entry point. Keep
 // verification separate from the authenticated site and all member routes.
-if (window.location.pathname === '/companion-verify/index.html' ||
+if (window.location.pathname === '/companion-verify/guest/index.html' ||
+    window.location.pathname === '/companion-verify/guest/') {
+  showWaiverVerification(guestFrameKey());
+} else if (window.location.pathname === '/companion-verify/index.html' ||
     window.location.pathname === '/companion-verify/') {
-  showWaiverVerification();
+  showWaiverVerification((process.env.REACT_APP_RECAPTCHA_V3_SITE_KEY || '').trim());
 } else {
   render(
     <React.StrictMode>
@@ -50,9 +54,8 @@ if (window.location.pathname === '/companion-verify/index.html' ||
   serviceWorker.unregister();
 }
 
-function showWaiverVerification() {
+function showWaiverVerification(sitekey) {
   document.title = 'Waiver verification | US Airsoft World';
-  const sitekey = (process.env.REACT_APP_RECAPTCHA_V3_SITE_KEY || '').trim();
   const root = document.getElementById('root');
   const status = document.createElement('p');
   status.id = 'status';
