@@ -60,7 +60,7 @@ const templates = {
         'Capture either Blue Conex to take one RAID bundle while your color is steady. Scan at your crew rack and leave it there. C is Camo, D is Solid. Either crew can steal from the open racks. Only a confirmed deposit moves credit. Drop carried loot if hit. Highest Unique Loot score wins. Ties draw. The safes stay protected.'),
       heistJob('Split the Score','skirmesh-dead-drop',
         'Two caches each hold four tagged cash packets. Carry one to your crew’s Blue Conex. A is Camo, B is Solid. Scan and hand it to the ref. Set it down on a hit. Each accepted delivery counts once. Packet 24 counts as three only in the referee tally. The higher tally wins. Ties draw. If all eight arrive early, hunt hidden cash until the horn.'),
-      heistJob('Player’s Choice Job','skirmesh-ghost-run',
+      heistJob('Beat the Lockdown','skirmesh-ghost-run',
         'Players vote on direction before setup. Both crews run the winning route, C to D or D to C. A tie goes C to D. Use the same band at entry, both different Blue Conexes in either order and exit. Finish within 20 minutes and before the horn. Hits do not reset the clock. Re-enter for another attempt. The crew with more confirmed finishes wins. Equal totals draw.'),
       {...blankRound('The Last Getaway',
         'Four bags start at neutral sites. Take one visible bag. Set it down on a hit. Either crew can recover it. A handoff at your bank pays $10,000 all game. With 5:00 left, two more bags appear, one per Blue Conex, and the special extraction opens for $20,000 per bag. One handoff per ID. Slips and any gold bar go to your bank only. Unbanked bags score zero. No win bonus. The crew with the most total event cash wins.',0),minutes:15},
@@ -71,6 +71,15 @@ const templates = {
   hive:()=>({title:'Operation Hivefall',date:'',notes:'First team to three sectors wins. Use the Hivefall controls for the sector display.',
     rounds:Array.from({length:5},(_,i)=>blankRound('Sector '+(i+1)))}),
 };
+// Show the new Job 5 title on saved Jan 1 plans without rewriting any event.
+function staffEvent(item) {
+  if (!isHeist(item) || item.date!==heistDate || !['planned','live'].includes(item.status)) return item;
+  const job=item.rounds[4];
+  if (!job || job.modeId!=='skirmesh-ghost-run' || job.title!=='Player’s Choice Job') return item;
+  const rounds=item.rounds.slice();
+  rounds[4]={...job,title:templates.heist().rounds[4].title};
+  return {...item,rounds};
+}
 function planOf(item) {
   const {title,date,notes}=item;
   return {title,date,notes:isHeist(item)?heistNotes(notes):notes,...(isHeist(item)?{format:'heist'}:{}),
@@ -672,9 +681,10 @@ export function mountOperationSeries(root,{view='events',request,links={},onView
           (command&&(response.changedId!==command.id||!response.events.some(x=>x.id===command.id))))throw Error('Invalid event response.');
       delta=Date.parse(response.serverNow)-Date.now();
       if(quiet&&(draft||review))return;
-      const changed=events.length!==response.events.length||response.events.some(x=>!events.some(v=>v.id===x.id&&v.revision===x.revision&&
+      const incoming=response.events.map(staffEvent);
+      const changed=events.length!==incoming.length||incoming.some(x=>!events.some(v=>v.id===x.id&&v.revision===x.revision&&
         v.onAir===x.onAir&&JSON.stringify(v.rounds)===JSON.stringify(x.rounds)));
-      events=response.events;
+      events=incoming;
       loaded=true;
       if(quiet&&!changed){tick();if(feedback.dataset.delayed)message('');delete feedback.dataset.delayed;return;}
       delete feedback.dataset.delayed;

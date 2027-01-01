@@ -452,7 +452,7 @@ test('offers the daytime Countdown Heist and a read-only TV preview from the eve
     ['Crack the Vault', 'skirmesh-shield-down', /10:00 left, freeze relays/],
     ['The Counter-Heist', 'skirmesh-vault-shift', /Unique Loot/],
     ['Split the Score', 'skirmesh-dead-drop', /Packet 24 counts as three/],
-    ['Player’s Choice Job', 'skirmesh-ghost-run', /C to D or D to C/],
+    ['Beat the Lockdown', 'skirmesh-ghost-run', /C to D or D to C/],
   ];
   const rows = document.querySelectorAll('[data-round]');
   expect(rows).toHaveLength(6);
